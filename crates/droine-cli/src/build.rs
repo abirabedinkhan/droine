@@ -1,0 +1,239 @@
+//! `droine build`, `run` and `doctor`.
+
+use crate::Res;
+use droine_apk::Apk;
+use droine_common::{AppMeta, Unsupported};
+use droine_installer::{png_to_ico, Builder};
+use droine_translate::{api::ApiIndex, dex::Dex};
+use std::collections::hash_map::DefaultHasher;
+use std::hash::{Hash, Hasher};
+use std::path::{Path, PathBuf};
+use std::{fs, process::Command};
+
+/// Directory with the host, stub, framework jar and JRE.
+pub fn home() -> Res<PathBuf> {
+    let exe = std::env::current_exe()?;
+    let dir = exe.parent().ok_or("no exe directory")?;
+    let mut tries: Vec<PathBuf> = std::env::var_os("DROINE_HOME")
+        .map(PathBuf::from)
+        .into_iter()
+        .collect();
+    tries.push(dir.into());
+    tries.push(dir.join("../../.tools/home"));
+    tries
+        .into_iter()
+        .find(|d| d.join("droine-framework.jar").exists())
+        .ok_or_else(|| "runtime files not found; run `cargo xtask dist` or set DROINE_HOME".into())
+}
+
+/// A translated app ready to be packed or run.
+pub struct App {
+    pub meta: AppMeta,
+    pub files: Vec<(String, Vec<u8>)>,
+    pub report: Report,
+}
+
+/// What will not work, as found at build time.
+#[derive(serde::Serialize)]
+pub struct Report {
+    pub package: String,
+    pub classes: usize,
+    pub methods: usize,
+    pub untranslated: Vec<Unsupported>,
+    pub missing_apis: Vec<Unsupported>,
+}
+
+pub fn prepare(apk_path: &Path, home: &Path) -> Res<App> {
+    let bytes = fs::read(apk_path).map_err(|e| format!("{}: {e}", apk_path.display()))?;
+    let mut apk = Apk::open(bytes)?;
+    let m = apk.manifest.clone();
+    if !AppMeta::valid_package(&m.package) {
+        return Err(format!("invalid package name {:?}", m.package).into());
+    }
+    if let Some(e) = droine_native::check_abis(&apk.abis()) {
+        return Err(Box::new(e));
+    }
+    let launcher = m
+        .launcher()
+        .ok_or("no MAIN/LAUNCHER activity: the app cannot be started")?;
+    let mut dexes = vec![];
+    for n in apk.dex_names() {
+        dexes.push(Dex::parse(&apk.read(&n)?).map_err(|e| format!("{n}: {e}"))?);
+    }
+    if dexes.is_empty() {
+        return Err("the APK contains no code".into());
+    }
+    let jar = fs::read(home.join("droine-framework.jar"))?;
+    let api = ApiIndex::from_jar(&jar)?;
+    let t = droine_translate::translate(&dexes, &api);
+    let report = Report {
+        package: m.package.clone(),
+        classes: t.classes.len(),
+        methods: t.methods,
+        missing_apis: api.scan(&dexes),
+        untranslated: t.problems,
+    };
+    let meta = AppMeta {
+        package: m.package.clone(),
+        label: apk.label(),
+        version_name: m.version_name.clone(),
+        version_code: m.version_code,
+        launcher_activity: launcher.name.clone(),
+        application_class: m.application.clone(),
+        permissions: m.permissions.clone(),
+        target_sdk: m.target_sdk,
+        activities: m
+            .components
+            .iter()
+            .filter(|c| c.kind == "activity")
+            .map(|c| (c.name.clone(), if c.theme != 0 { c.theme } else { m.theme }))
+            .collect(),
+        theme: m.theme,
+        runtime_version: runtime_version(home, &jar)?,
+    };
+    let mut files = vec![
+        ("app.json".to_owned(), serde_json::to_vec_pretty(&meta)?),
+        ("app.jar".to_owned(), droine_translate::pack(&t.classes)?),
+        ("base.apk".to_owned(), fs::read(apk_path)?),
+    ];
+    if let Some(png) = apk.icon_png() {
+        files.extend(png_to_ico(&png).map(|i| ("app.ico".to_owned(), i)));
+        files.push(("icon.png".to_owned(), png));
+    }
+    Ok(App {
+        meta,
+        files,
+        report,
+    })
+}
+
+/// Changes whenever the host or framework changes, so runtimes never mix.
+fn runtime_version(home: &Path, jar: &[u8]) -> Res<String> {
+    let mut h = DefaultHasher::new();
+    jar.hash(&mut h);
+    if let Ok(b) = fs::read(home.join("droine-host.exe")) {
+        b.hash(&mut h);
+    }
+    if let Ok(b) = fs::read(home.join("jre/release")) {
+        b.hash(&mut h);
+    }
+    Ok(format!("{}-{:016x}", env!("CARGO_PKG_VERSION"), h.finish()))
+}
+
+fn print_report(r: &Report) {
+    println!("translated {} classes, {} methods", r.classes, r.methods);
+    for (what, list) in [
+        ("untranslated methods", &r.untranslated),
+        ("missing framework APIs", &r.missing_apis),
+    ] {
+        if !list.is_empty() {
+            println!(
+                "warning: {} {what} (these parts will fail at run time)",
+                list.len()
+            );
+            for u in list.iter().take(15) {
+                println!("  {}: {}", u.api, u.reason);
+            }
+            if list.len() > 15 {
+                println!("  ... use --report <file> for the full list");
+            }
+        }
+    }
+}
+
+pub struct Options {
+    pub out_dir: PathBuf,
+    pub shared: bool,
+    pub report: Option<PathBuf>,
+    pub sign: Option<PathBuf>,
+}
+
+pub fn build(apk: &Path, o: &Options) -> Res {
+    let home = home()?;
+    let app = prepare(apk, &home)?;
+    print_report(&app.report);
+    if let Some(p) = &o.report {
+        fs::write(p, serde_json::to_vec_pretty(&app.report)?)?;
+    }
+    let read =
+        |n: &str| fs::read(home.join(n)).map_err(|e| format!("{n}: {e}; run `cargo xtask dist`"));
+    let mut b = Builder::default();
+    for (n, d) in app.files {
+        b.add(format!("app/{n}"), d);
+    }
+    if !o.shared {
+        b.add("runtime/droine-host.exe", read("droine-host.exe")?);
+        b.add(
+            "runtime/droine-framework.jar",
+            read("droine-framework.jar")?,
+        );
+        b.add_dir("runtime/jre", &home.join("jre"))?;
+    }
+    let exe = b.finish(&app.meta, &read("droine-installer-stub.exe")?, 12)?;
+    fs::create_dir_all(&o.out_dir)?;
+    let stem = apk.file_stem().ok_or("bad file name")?.to_string_lossy();
+    let out = o.out_dir.join(format!("{stem}_installer.exe"));
+    fs::write(&out, &exe)?;
+    if let Some(pfx) = &o.sign {
+        let mut c = Command::new("signtool");
+        c.args(["sign", "/fd", "sha256", "/f"]).arg(pfx);
+        if let Some(p) = std::env::var_os("DROINE_SIGN_PASSWORD") {
+            c.arg("/p").arg(p);
+        }
+        let s = c.arg(&out).status().map_err(|e| format!("signtool: {e}"))?;
+        if !s.success() {
+            return Err("signtool failed".into());
+        }
+    }
+    println!("wrote {} ({:.1} MB)", out.display(), exe.len() as f64 / 1e6);
+    Ok(())
+}
+
+pub fn run(apk: &Path) -> Res {
+    let home = home()?;
+    let app = prepare(apk, &home)?;
+    print_report(&app.report);
+    let dir = std::env::temp_dir().join(format!("droine-run-{}", app.meta.package));
+    fs::create_dir_all(&dir)?;
+    for (n, d) in &app.files {
+        fs::write(dir.join(n), d)?;
+    }
+    let s = Command::new(home.join("droine-host.exe"))
+        .arg(&dir)
+        .env("DROINE_HOME", &home)
+        .status()
+        .map_err(|e| format!("droine-host.exe: {e}; run `cargo xtask dist`"))?;
+    if !s.success() {
+        return Err(format!("the app ended with {s}").into());
+    }
+    Ok(())
+}
+
+pub fn doctor() -> Res {
+    let home = home()?;
+    println!("home       {}", home.display());
+    let mut ok = cfg!(windows);
+    println!(
+        "windows    {}",
+        if ok {
+            "ok"
+        } else {
+            "NO: apps run on Windows only"
+        }
+    );
+    for f in [
+        "droine-host.exe",
+        "droine-installer-stub.exe",
+        "droine-framework.jar",
+        "jre/bin/server/jvm.dll",
+    ] {
+        let e = home.join(f).exists();
+        ok &= e;
+        println!("{:<28} {}", f, if e { "ok" } else { "MISSING" });
+    }
+    if ok {
+        Ok(())
+    } else {
+        Err("environment is incomplete; run `cargo xtask dist`".into())
+    }
+}
