@@ -1,1 +1,150 @@
-//! Droine platform layer.
+//! L5: windows, input, rendering, and the JNI functions behind `dev.droine.host.Native`.
+#![warn(missing_docs)]
+
+pub mod bridge;
+pub mod render;
+pub mod text;
+pub mod window;
+
+use droine_apk::{arsc::Config, Apk};
+use render::Renderer;
+use std::sync::mpsc::{channel, Receiver, Sender};
+use std::sync::{Mutex, OnceLock};
+use tiny_skia::Pixmap;
+
+/// Wakes the window thread.
+#[derive(Debug, Clone)]
+pub enum Wake {
+    /// A frame is ready.
+    Frame,
+    /// Change the window title.
+    Title(String),
+    /// Close the window and end the process.
+    Quit,
+}
+
+type Waker = Box<dyn Fn(Wake) + Send>;
+
+/// State shared between the JVM threads and the window thread.
+pub struct Host {
+    events: Sender<Vec<u8>>,
+    inbox: Mutex<Receiver<Vec<u8>>>,
+    wake: Mutex<Option<Waker>>,
+    frame: Mutex<Option<Vec<u8>>>,
+    renderer: Mutex<Renderer>,
+    apk: Mutex<Apk>,
+    config: Mutex<Config>,
+    log: Mutex<Option<std::fs::File>>,
+}
+
+static HOST: OnceLock<Host> = OnceLock::new();
+
+/// Installs the host state. `log` receives logcat-style lines.
+pub fn install(apk: Apk, log: Option<std::fs::File>) {
+    let (tx, rx) = channel();
+    let cfg = droine_apk::arsc::Table::host_config("en", 160, 411, 731);
+    let _ = HOST.set(Host {
+        events: tx,
+        inbox: Mutex::new(rx),
+        wake: Mutex::new(None),
+        frame: Mutex::new(None),
+        renderer: Mutex::new(Renderer::default()),
+        apk: Mutex::new(apk),
+        config: Mutex::new(cfg),
+        log: Mutex::new(log),
+    });
+}
+
+/// The installed host.
+pub(crate) fn host() -> &'static Host {
+    HOST.get().expect("platform::install was not called")
+}
+
+/// Asks the window thread to finish.
+pub fn quit() {
+    host().wake(Wake::Quit);
+}
+
+fn lock<T>(m: &Mutex<T>) -> std::sync::MutexGuard<'_, T> {
+    // A panic while holding the lock leaves plain data behind, which is still usable.
+    m.lock().unwrap_or_else(|e| e.into_inner())
+}
+
+impl Host {
+    fn send(&self, e: Vec<u8>) {
+        let _ = self.events.send(e);
+    }
+    fn wake(&self, w: Wake) {
+        if let Some(f) = &*lock(&self.wake) {
+            f(w);
+        }
+    }
+    fn set_size(&self, w: u32, h: u32, scale: f32) {
+        let dp = |p: u32| (p as f32 / scale) as u16;
+        *lock(&self.config) =
+            droine_apk::arsc::Table::host_config("en", (scale * 160.0) as u16, dp(w), dp(h));
+        self.send(Event::resize(w, h, scale));
+    }
+    fn paint(&self, pm: &mut Pixmap) {
+        let f = lock(&self.frame).clone();
+        if let Some(f) = f {
+            lock(&self.renderer).render(&f, pm);
+        }
+    }
+}
+
+/// Encodes events for `dev.droine.host.Native.nextEvent`.
+pub(crate) struct Event;
+impl Event {
+    fn make(kind: u8, ints: &[i32], floats: &[f32], text: &str) -> Vec<u8> {
+        let mut v = vec![kind];
+        ints.iter().for_each(|i| v.extend(i.to_le_bytes()));
+        floats.iter().for_each(|f| v.extend(f.to_le_bytes()));
+        v.extend(text.as_bytes());
+        v
+    }
+    /// 1: action, x, y, scroll x, scroll y.
+    pub fn touch(action: i32, x: f32, y: f32, dx: f32, dy: f32) -> Vec<u8> {
+        Self::make(1, &[action], &[x, y, dx, dy], "")
+    }
+    /// 2: action, Android key code, meta state.
+    pub fn key(action: i32, code: i32, meta: i32) -> Vec<u8> {
+        Self::make(2, &[action, code, meta], &[], "")
+    }
+    /// 3: committed text.
+    pub fn text(s: &str) -> Vec<u8> {
+        Self::make(3, &[], &[], s)
+    }
+    /// 4: width, height, density.
+    pub fn resize(w: u32, h: u32, scale: f32) -> Vec<u8> {
+        Self::make(4, &[w as i32, h as i32], &[scale], "")
+    }
+    /// 5: window closed by the user.
+    pub fn close() -> Vec<u8> {
+        vec![5]
+    }
+    /// 6: focus gained or lost.
+    pub fn focus(on: bool) -> Vec<u8> {
+        vec![6, on as u8]
+    }
+}
+
+/// Asks the user a Yes/No question in a native dialog. Headless runs answer no.
+#[cfg(windows)]
+fn prompt(title: &str, msg: &str) -> bool {
+    use windows_sys::Win32::UI::WindowsAndMessaging as w;
+    if std::env::var_os("DROINE_HEADLESS").is_some() {
+        return false;
+    }
+    let z = |s: &str| s.encode_utf16().chain([0]).collect::<Vec<u16>>();
+    let (t, m) = (z(title), z(msg));
+    let style = w::MB_YESNO | w::MB_ICONQUESTION | w::MB_SETFOREGROUND | w::MB_DEFBUTTON2;
+    // SAFETY: both strings are NUL-terminated and outlive the call; no owner window is passed.
+    unsafe { w::MessageBoxW(std::ptr::null_mut(), m.as_ptr(), t.as_ptr(), style) == w::IDYES }
+}
+
+/// No prompt backend on this platform: deny.
+#[cfg(not(windows))]
+fn prompt(_: &str, _: &str) -> bool {
+    false
+}

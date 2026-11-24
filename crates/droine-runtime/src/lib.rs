@@ -1,1 +1,123 @@
-//! Droine runtime layer.
+//! L2: starts the bundled JVM in-process and runs a translated app.
+#![forbid(unsafe_code)]
+#![warn(missing_docs)]
+
+use droine_common::{AppMeta, Unsupported};
+use jni::objects::{JObject, JValue};
+use jni::{InitArgsBuilder, JNIVersion, JavaVM};
+use std::path::{Path, PathBuf};
+
+/// Everything a backend needs to run one app.
+#[derive(Debug, Clone)]
+pub struct LaunchSpec {
+    /// Directory with `jre/` and `droine-framework.jar`.
+    pub home: PathBuf,
+    /// Directory with `app.json`, `app.jar` and `base.apk`.
+    pub app: PathBuf,
+    /// Per-app writable data directory.
+    pub data: PathBuf,
+    /// App metadata.
+    pub meta: AppMeta,
+}
+
+/// A way of executing app code. Route J is [`JvmBackend`]; Route A would be ART.
+pub trait ExecutionBackend {
+    /// Runs the app on the calling thread until it finishes.
+    fn run(&self, spec: &LaunchSpec) -> Result<(), Box<dyn std::error::Error>>;
+}
+
+/// Route J: translated classes on HotSpot.
+#[derive(Debug, Default)]
+pub struct JvmBackend;
+
+/// Placeholder for Route A, see `docs/ROUTE-A-ART-PORT.md`.
+#[derive(Debug, Default)]
+pub struct ArtBackend;
+
+impl ExecutionBackend for ArtBackend {
+    fn run(&self, _: &LaunchSpec) -> Result<(), Box<dyn std::error::Error>> {
+        Err(Box::new(Unsupported {
+            api: "ART backend".into(),
+            reason: "ART has not been ported to Windows".into(),
+            tracking_doc: "docs/ROUTE-A-ART-PORT.md".into(),
+        }))
+    }
+}
+
+/// Path of the JVM library inside a runtime image.
+pub fn jvm_library(home: &Path) -> PathBuf {
+    if cfg!(windows) {
+        home.join("jre/bin/server/jvm.dll")
+    } else {
+        home.join("jre/lib/server/libjvm.so")
+    }
+}
+
+impl ExecutionBackend for JvmBackend {
+    fn run(&self, s: &LaunchSpec) -> Result<(), Box<dyn std::error::Error>> {
+        let dll = jvm_library(&s.home);
+        if !dll.exists() {
+            return Err(format!("runtime is incomplete: {} not found", dll.display()).into());
+        }
+        // jvm.dll needs vcruntime and friends from jre/bin.
+        let mut path = s.home.join("jre/bin").into_os_string();
+        path.push(if cfg!(windows) { ";" } else { ":" });
+        path.push(std::env::var_os("PATH").unwrap_or_default());
+        std::env::set_var("PATH", path);
+
+        let sep = if cfg!(windows) { ';' } else { ':' };
+        let cp = format!(
+            "-Djava.class.path={}{sep}{}",
+            s.home.join("droine-framework.jar").display(),
+            s.app.join("app.jar").display()
+        );
+        let m = &s.meta;
+        let acts: Vec<String> = m
+            .activities
+            .iter()
+            .map(|(n, t)| format!("{n}={t}"))
+            .collect();
+        let props = [
+            ("package", m.package.clone()),
+            ("label", m.label.clone()),
+            ("versionName", m.version_name.clone()),
+            ("versionCode", m.version_code.to_string()),
+            ("launcher", m.launcher_activity.clone()),
+            (
+                "application",
+                m.application_class.clone().unwrap_or_default(),
+            ),
+            ("permissions", m.permissions.join(",")),
+            ("activities", acts.join(",")),
+            ("theme", m.theme.to_string()),
+            ("targetSdk", m.target_sdk.to_string()),
+            ("data", s.data.display().to_string()),
+            ("apk", s.app.join("base.apk").display().to_string()),
+        ];
+        let mut b = InitArgsBuilder::new()
+            .version(JNIVersion::V8)
+            .option(cp)
+            .option("-XX:+UseSerialGC")
+            .option("-XX:MaxRAMPercentage=25")
+            .option("-Dfile.encoding=UTF-8")
+            .option("-Djava.awt.headless=true");
+        for (k, v) in props {
+            b = b.option(format!("-Ddroine.{k}={v}"));
+        }
+        let vm = JavaVM::with_libjvm(b.build()?, || Ok(dll.clone()))?;
+        let mut env = vm.attach_current_thread()?;
+        droine_platform::bridge::register(&mut env)?;
+        let main = env.find_class("dev/droine/host/Main")?;
+        let r = env.call_static_method(
+            main,
+            "main",
+            "([Ljava/lang/String;)V",
+            &[JValue::Object(&JObject::null())],
+        );
+        if env.exception_check()? {
+            let _ = env.exception_describe();
+            env.exception_clear()?;
+        }
+        Ok(r.map(drop)?)
+    }
+}

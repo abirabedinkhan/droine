@@ -9,5 +9,10 @@ publish.workspace = true
 [dependencies]
 droine-common.workspace = true
 droine-platform.workspace = true
-tracing.workspace = true
 serde_json.workspace = true
+droine-apk.workspace = true
+jni = { version = "0.21", features = ["invocation"] }
+
+[[bin]]
+name = "droine-host"
+path = "src/main.rs"
