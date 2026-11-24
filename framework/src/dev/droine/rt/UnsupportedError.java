@@ -1,0 +1,13 @@
+package dev.droine.rt;
+
+/** Thrown when an app reaches something Droine does not implement. */
+public class UnsupportedError extends UnsupportedOperationException {
+    public UnsupportedError(String api, String reason) {
+        super("Unsupported: " + api + ": " + reason + " (see docs/COMPATIBILITY.md)");
+    }
+
+    /** Called by method bodies the translator had to reject. */
+    public static Error untranslated(String what) {
+        return new InternalError("Unsupported: not translated: " + what);
+    }
+}

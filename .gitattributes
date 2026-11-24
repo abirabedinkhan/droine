@@ -1,3 +1,5 @@
 * text=auto eol=lf
 *.apk binary
 *.ttf binary
+*.dex binary
+*.expected binary
