@@ -1,0 +1,174 @@
+package android.view;
+
+import android.content.Context;
+import android.content.res.TypedArray;
+import android.graphics.Canvas;
+import android.util.AttributeSet;
+import java.util.ArrayList;
+import java.util.List;
+
+public abstract class ViewGroup extends View implements ViewParent, ViewManager {
+    public static final int FOCUS_BEFORE_DESCENDANTS = 0x20000, FOCUS_AFTER_DESCENDANTS = 0x40000, FOCUS_BLOCK_DESCENDANTS = 0x60000;
+    public interface OnHierarchyChangeListener { void onChildViewAdded(View p, View c); void onChildViewRemoved(View p, View c); }
+    private static final int[] LP = {android.R.attr.layout_width, android.R.attr.layout_height, android.R.attr.layout_margin, android.R.attr.layout_marginLeft, android.R.attr.layout_marginTop, android.R.attr.layout_marginRight,
+        android.R.attr.layout_marginBottom, android.R.attr.layout_marginStart, android.R.attr.layout_marginEnd, android.R.attr.layout_marginHorizontal, android.R.attr.layout_marginVertical};
+    public static class LayoutParams {
+        public static final int MATCH_PARENT = -1, FILL_PARENT = -1, WRAP_CONTENT = -2;
+        public int width, height;
+        public LayoutParams(int w, int h) { width = w; height = h; }
+        public LayoutParams(LayoutParams p) { width = p.width; height = p.height; }
+        public LayoutParams(Context c, AttributeSet s) {
+            TypedArray a = c.obtainStyledAttributes(s, LP);
+            width = a.getLayoutDimension(0, "layout_width");
+            height = a.getLayoutDimension(1, "layout_height");
+        }
+    }
+    public static class MarginLayoutParams extends LayoutParams {
+        public int leftMargin, topMargin, rightMargin, bottomMargin;
+        public MarginLayoutParams(int w, int h) { super(w, h); }
+        public MarginLayoutParams(LayoutParams p) { super(p); if (p instanceof MarginLayoutParams m) setMargins(m.leftMargin, m.topMargin, m.rightMargin, m.bottomMargin); }
+        public MarginLayoutParams(MarginLayoutParams p) { this((LayoutParams) p); }
+        public MarginLayoutParams(Context c, AttributeSet s) {
+            super(c, s);
+            TypedArray a = c.obtainStyledAttributes(s, LP);
+            int m = a.getDimensionPixelSize(2, 0), h = a.getDimensionPixelSize(9, m), v = a.getDimensionPixelSize(10, m);
+            setMargins(a.getDimensionPixelSize(7, a.getDimensionPixelSize(3, h)), a.getDimensionPixelSize(4, v), a.getDimensionPixelSize(8, a.getDimensionPixelSize(5, h)), a.getDimensionPixelSize(6, v));
+        }
+        public void setMargins(int l, int t, int r, int b) { leftMargin = l; topMargin = t; rightMargin = r; bottomMargin = b; }
+        public void setMarginStart(int m) { leftMargin = m; }
+        public void setMarginEnd(int m) { rightMargin = m; }
+        public int getMarginStart() { return leftMargin; }
+        public int getMarginEnd() { return rightMargin; }
+    }
+    private final List<View> kids = new ArrayList<>();
+    private View target;
+    private boolean disallow, clip = true;
+    private OnHierarchyChangeListener hierarchy;
+    public ViewGroup(Context c) { super(c); }
+    public ViewGroup(Context c, AttributeSet a) { super(c, a); }
+    public ViewGroup(Context c, AttributeSet a, int d) { super(c, a, d); }
+    public ViewGroup(Context c, AttributeSet a, int d, int r) { super(c, a, d, r); }
+    @Override protected abstract void onLayout(boolean c, int l, int t, int r, int b);
+    public int getChildCount() { return kids.size(); }
+    public View getChildAt(int i) { return i >= 0 && i < kids.size() ? kids.get(i) : null; }
+    public int indexOfChild(View v) { return kids.indexOf(v); }
+    protected LayoutParams generateDefaultLayoutParams() { return new LayoutParams(-2, -2); }
+    public LayoutParams generateLayoutParams(AttributeSet a) { return new LayoutParams(getContext(), a); }
+    protected LayoutParams generateLayoutParams(LayoutParams p) { return p; }
+    protected boolean checkLayoutParams(LayoutParams p) { return p != null; }
+    public void addView(View v) { addView(v, -1); }
+    public void addView(View v, int i) { addView(v, i, v.getLayoutParams() != null ? v.getLayoutParams() : generateDefaultLayoutParams()); }
+    public void addView(View v, int w, int h) { LayoutParams p = generateDefaultLayoutParams(); p.width = w; p.height = h; addView(v, -1, p); }
+    public void addView(View v, LayoutParams p) { addView(v, -1, p); }
+    public void addView(View v, int i, LayoutParams p) {
+        if (v == null) throw new IllegalArgumentException("Cannot add a null child view to a ViewGroup");
+        if (v.parent != null) throw new IllegalStateException("The specified child already has a parent. You must call removeView() on the child's parent first.");
+        v.parent = this;
+        v.setLayoutParams(checkLayoutParams(p) ? p : generateLayoutParams(p));
+        kids.add(i < 0 ? kids.size() : i, v);
+        if (isAttachedToWindow()) v.dispatchAttachedToWindow();
+        onViewAdded(v);
+        if (hierarchy != null) hierarchy.onChildViewAdded(this, v);
+        requestLayout();
+    }
+    public void onViewAdded(View v) {}
+    public void onViewRemoved(View v) {}
+    public void setOnHierarchyChangeListener(OnHierarchyChangeListener l) { hierarchy = l; }
+    public void updateViewLayout(View v, LayoutParams p) { v.setLayoutParams(p); }
+    public void removeView(View v) { int i = kids.indexOf(v); if (i >= 0) removeViewAt(i); }
+    public void removeViewAt(int i) {
+        View v = kids.remove(i);
+        if (target == v) target = null;
+        if (v.hasFocus()) dev.droine.host.Screen.get().focus(null);
+        v.parent = null;
+        v.dispatchDetachedFromWindow();
+        onViewRemoved(v);
+        if (hierarchy != null) hierarchy.onChildViewRemoved(this, v);
+        requestLayout();
+    }
+    public void removeAllViews() { while (!kids.isEmpty()) removeViewAt(kids.size() - 1); }
+    public void removeViews(int s, int n) { for (int i = 0; i < n; i++) removeViewAt(s); }
+    public void removeAllViewsInLayout() { removeAllViews(); }
+    public void bringChildToFront(View v) { if (kids.remove(v)) { kids.add(v); requestLayout(); } }
+    @Override public void forceLayout() { super.forceLayout(); kids.forEach(View::forceLayout); }
+    @Override protected View find(int i) { View r = super.find(i); for (int k = 0; r == null && k < kids.size(); k++) r = kids.get(k).find(i); return r; }
+    @Override protected View findTag(Object t) { View r = super.findTag(t); for (int k = 0; r == null && k < kids.size(); k++) r = kids.get(k).findTag(t); return r; }
+    @Override public View findFocus() { View r = super.findFocus(); for (int k = 0; r == null && k < kids.size(); k++) r = kids.get(k).findFocus(); return r; }
+    public View getFocusedChild() { for (View v : kids) if (v.hasFocus()) return v; return null; }
+    public void setDescendantFocusability(int f) {}
+    public void setClipChildren(boolean b) { clip = b; }
+    public void setClipToPadding(boolean b) {}
+    public void setMotionEventSplittingEnabled(boolean b) {}
+    @Override public void dispatchAttachedToWindow() { super.dispatchAttachedToWindow(); for (View v : new ArrayList<>(kids)) v.dispatchAttachedToWindow(); }
+    @Override public void dispatchDetachedFromWindow() { for (View v : new ArrayList<>(kids)) v.dispatchDetachedFromWindow(); super.dispatchDetachedFromWindow(); }
+    @Override protected void dispatchDraw(Canvas c) { for (int i = 0; i < kids.size(); i++) drawChild(c, kids.get(i), 0); }
+    protected boolean drawChild(Canvas c, View v, long t) { v.drawIn(c, clip); return false; }
+
+    // Measuring.
+    public static int getChildMeasureSpec(int spec, int pad, int dim) {
+        int mode = MeasureSpec.getMode(spec), size = Math.max(0, MeasureSpec.getSize(spec) - pad);
+        if (dim >= 0) return MeasureSpec.makeMeasureSpec(dim, MeasureSpec.EXACTLY);
+        if (mode == MeasureSpec.UNSPECIFIED) return MeasureSpec.makeMeasureSpec(size, MeasureSpec.UNSPECIFIED);
+        return MeasureSpec.makeMeasureSpec(size, dim == LayoutParams.MATCH_PARENT ? mode : MeasureSpec.AT_MOST);
+    }
+    protected void measureChild(View v, int w, int h) {
+        LayoutParams p = v.getLayoutParams();
+        v.measure(getChildMeasureSpec(w, pl + pr, p.width), getChildMeasureSpec(h, pt + pb, p.height));
+    }
+    protected void measureChildren(int w, int h) { for (View v : kids) if (v.getVisibility() != GONE) measureChild(v, w, h); }
+    protected void measureChildWithMargins(View v, int w, int uw, int h, int uh) {
+        MarginLayoutParams p = (MarginLayoutParams) v.getLayoutParams();
+        v.measure(getChildMeasureSpec(w, pl + pr + p.leftMargin + p.rightMargin + uw, p.width), getChildMeasureSpec(h, pt + pb + p.topMargin + p.bottomMargin + uh, p.height));
+    }
+
+    // Input.
+    public boolean onInterceptTouchEvent(MotionEvent e) { return false; }
+    public void requestDisallowInterceptTouchEvent(boolean b) { disallow = b; if (parent != null) parent.requestDisallowInterceptTouchEvent(b); }
+    private boolean hit(View v, float x, float y) {
+        float cx = x + getScrollX() - v.getX(), cy = y + getScrollY() - v.getY();
+        return v.getVisibility() == VISIBLE && cx >= 0 && cy >= 0 && cx < v.getWidth() && cy < v.getHeight();
+    }
+    private boolean send(View v, MotionEvent e) {
+        float dx = getScrollX() - v.getX(), dy = getScrollY() - v.getY();
+        e.offsetLocation(dx, dy);
+        boolean r = v.dispatchTouchEvent(e);
+        e.offsetLocation(-dx, -dy);
+        return r;
+    }
+    @Override public boolean dispatchTouchEvent(MotionEvent e) {
+        int a = e.getActionMasked();
+        if (a == MotionEvent.ACTION_DOWN) { target = null; disallow = false; }
+        boolean steal = (a == MotionEvent.ACTION_DOWN || target != null) && !disallow && onInterceptTouchEvent(e);
+        if (a == MotionEvent.ACTION_DOWN && !steal) {
+            for (int i = kids.size() - 1; i >= 0; i--) {
+                View v = kids.get(i);
+                if (hit(v, e.getX(), e.getY()) && send(v, e)) { target = v; return true; }
+            }
+        } else if (target != null) {
+            View t = target;
+            if (a == MotionEvent.ACTION_UP || a == MotionEvent.ACTION_CANCEL || steal) target = null;
+            if (!steal) return send(t, e);
+            e.setAction(MotionEvent.ACTION_CANCEL);
+            send(t, e);
+            e.setAction(a);
+            return true;
+        }
+        return super.dispatchTouchEvent(e);
+    }
+    @Override public boolean dispatchGenericMotionEvent(MotionEvent e) {
+        for (int i = kids.size() - 1; i >= 0; i--) {
+            View v = kids.get(i);
+            if (!hit(v, e.getX(), e.getY())) continue;
+            float dx = getScrollX() - v.getX(), dy = getScrollY() - v.getY();
+            e.offsetLocation(dx, dy);
+            boolean r = v.dispatchGenericMotionEvent(e);
+            e.offsetLocation(-dx, -dy);
+            if (r) return true;
+        }
+        return super.dispatchGenericMotionEvent(e);
+    }
+    @Override public boolean dispatchKeyEvent(KeyEvent e) {
+        View f = getFocusedChild();
+        return f != null && f.dispatchKeyEvent(e) || super.dispatchKeyEvent(e);
+    }
+}

@@ -1,0 +1,74 @@
+package android.graphics;
+
+import dev.droine.host.Native;
+
+public class Paint {
+    public static final int ANTI_ALIAS_FLAG = 1, FILTER_BITMAP_FLAG = 2, DITHER_FLAG = 4, SUBPIXEL_TEXT_FLAG = 128;
+    public enum Style { FILL, STROKE, FILL_AND_STROKE }
+    public enum Align { LEFT, CENTER, RIGHT }
+    public enum Cap { BUTT, ROUND, SQUARE }
+    public enum Join { MITER, ROUND, BEVEL }
+    public static class FontMetrics { public float top, ascent, descent, bottom, leading; }
+    public static class FontMetricsInt { public int top, ascent, descent, bottom, leading; }
+    private int color = 0xff000000, flags;
+    private Style style = Style.FILL;
+    private Align align = Align.LEFT;
+    private float width, size = 12;
+    private Typeface face = Typeface.DEFAULT;
+    private Shader shader;
+    private boolean fakeBold;
+    public Paint() {}
+    public Paint(int f) { flags = f; }
+    public Paint(Paint p) { set(p); }
+    public void set(Paint p) { color = p.color; flags = p.flags; style = p.style; align = p.align; width = p.width; size = p.size; face = p.face; shader = p.shader; fakeBold = p.fakeBold; }
+    public void reset() { set(new Paint()); }
+    public int getFlags() { return flags; }
+    public void setFlags(int f) { flags = f; }
+    public void setAntiAlias(boolean b) {}
+    public boolean isAntiAlias() { return true; }
+    public void setDither(boolean b) {}
+    public void setFilterBitmap(boolean b) {}
+    public int getColor() { return color; }
+    public void setColor(int c) { color = c; }
+    public int getAlpha() { return color >>> 24; }
+    public void setAlpha(int a) { color = color & 0xffffff | a << 24; }
+    public void setARGB(int a, int r, int g, int b) { color = Color.argb(a, r, g, b); }
+    public Style getStyle() { return style; }
+    public void setStyle(Style s) { style = s; }
+    public float getStrokeWidth() { return width; }
+    public void setStrokeWidth(float w) { width = w; }
+    public void setStrokeCap(Cap c) {}
+    public void setStrokeJoin(Join j) {}
+    public Shader getShader() { return shader; }
+    public Shader setShader(Shader s) { return shader = s; }
+    public ColorFilter setColorFilter(ColorFilter f) { return f; }
+    public Align getTextAlign() { return align; }
+    public void setTextAlign(Align a) { align = a; }
+    public float getTextSize() { return size; }
+    public void setTextSize(float s) { size = s; }
+    public Typeface getTypeface() { return face; }
+    public Typeface setTypeface(Typeface t) { face = t == null ? Typeface.DEFAULT : t; return t; }
+    public void setFakeBoldText(boolean b) { fakeBold = b; }
+    public void setUnderlineText(boolean b) {}
+    int fontFlags() { return face.flags | (fakeBold ? 1 : 0); }
+    // Roboto's vertical metrics in em.
+    public float ascent() { return -0.9277f * size; }
+    public float descent() { return 0.2441f * size; }
+    public float getFontSpacing() { return descent() - ascent(); }
+    public float getFontMetrics(FontMetrics m) { if (m != null) { m.top = -1.0562f * size; m.ascent = ascent(); m.descent = descent(); m.bottom = 0.271f * size; m.leading = 0; } return getFontSpacing(); }
+    public FontMetrics getFontMetrics() { FontMetrics m = new FontMetrics(); getFontMetrics(m); return m; }
+    public FontMetricsInt getFontMetricsInt() { FontMetricsInt m = new FontMetricsInt(); m.top = (int) Math.floor(-1.0562f * size); m.ascent = Math.round(ascent()); m.descent = Math.round(descent()); m.bottom = (int) Math.ceil(0.271f * size); return m; }
+    /** Cumulative advances: entry i is the x offset of character i. */
+    public float[] advances(String s) { return s.isEmpty() ? new float[1] : Native.advances(s, size, fontFlags()); }
+    public float measureText(String s) { float[] a = advances(s); return a[a.length - 1]; }
+    public float measureText(CharSequence s, int b, int e) { return measureText(s.subSequence(b, e).toString()); }
+    public float measureText(String s, int b, int e) { return measureText(s.substring(b, e)); }
+    public void getTextBounds(String s, int b, int e, Rect r) { r.set(0, Math.round(-0.72f * size), (int) Math.ceil(measureText(s, b, e)), 0); }
+    public int breakText(String s, boolean fwd, float max, float[] w) {
+        float[] a = advances(s);
+        int n = 0;
+        while (n < s.length() && a[n + 1] <= max) n++;
+        if (w != null) w[0] = a[n];
+        return n;
+    }
+}

@@ -1,0 +1,54 @@
+package android.graphics;
+
+import dev.droine.host.Native;
+import java.io.OutputStream;
+import java.util.concurrent.atomic.AtomicInteger;
+
+/** ARGB bitmap. Pixels live in Java and are uploaded to the renderer when drawn. */
+public final class Bitmap {
+    public enum Config { ALPHA_8, RGB_565, ARGB_4444, ARGB_8888, RGBA_F16, HARDWARE }
+    public enum CompressFormat { JPEG, PNG, WEBP }
+    private static final AtomicInteger IDS = new AtomicInteger(1);
+    private static final java.lang.ref.Cleaner CLEANER = java.lang.ref.Cleaner.create();
+    private final int w, h, id = IDS.getAndIncrement();
+    private final int[] px;
+    private boolean dirty = true, recycled;
+    private Bitmap(int w, int h, int[] p) {
+        if (w <= 0 || h <= 0) throw new IllegalArgumentException("width and height must be > 0");
+        this.w = w; this.h = h; px = p;
+        int n = id;
+        CLEANER.register(this, () -> Native.freeImage(n));
+    }
+    static Bitmap of(int[] d) { return new Bitmap(d[0], d[1], java.util.Arrays.copyOfRange(d, 2, d.length)); }
+    public static Bitmap createBitmap(int w, int h, Config c) { return new Bitmap(w, h, new int[w * h]); }
+    public static Bitmap createBitmap(int[] p, int w, int h, Config c) { return new Bitmap(w, h, p.clone()); }
+    public static Bitmap createBitmap(Bitmap s) { return s; }
+    public static Bitmap createBitmap(Bitmap s, int x, int y, int w, int h) {
+        int[] p = new int[w * h];
+        for (int j = 0; j < h; j++) System.arraycopy(s.px, (y + j) * s.w + x, p, j * w, w);
+        return new Bitmap(w, h, p);
+    }
+    public static Bitmap createScaledBitmap(Bitmap s, int w, int h, boolean filter) {
+        int[] p = new int[w * h];
+        for (int j = 0; j < h; j++) for (int i = 0; i < w; i++) p[j * w + i] = s.px[j * s.h / h * s.w + i * s.w / w];
+        return new Bitmap(w, h, p);
+    }
+    /** Renderer handle, uploading changed pixels first. */
+    int handle() { if (dirty) { Native.putImage(id, w, h, px); dirty = false; } return id; }
+    public int getWidth() { return w; }
+    public int getHeight() { return h; }
+    public int getByteCount() { return w * h * 4; }
+    public Config getConfig() { return Config.ARGB_8888; }
+    public boolean isMutable() { return true; }
+    public boolean hasAlpha() { return true; }
+    public int getDensity() { return 160; }
+    public int getPixel(int x, int y) { return px[y * w + x]; }
+    public void setPixel(int x, int y, int c) { px[y * w + x] = c; dirty = true; }
+    public void getPixels(int[] o, int off, int stride, int x, int y, int n, int m) { for (int j = 0; j < m; j++) System.arraycopy(px, (y + j) * w + x, o, off + j * stride, n); }
+    public void setPixels(int[] s, int off, int stride, int x, int y, int n, int m) { for (int j = 0; j < m; j++) System.arraycopy(s, off + j * stride, px, (y + j) * w + x, n); dirty = true; }
+    public void eraseColor(int c) { java.util.Arrays.fill(px, c); dirty = true; }
+    public Bitmap copy(Config c, boolean m) { return new Bitmap(w, h, px.clone()); }
+    public void recycle() { recycled = true; }
+    public boolean isRecycled() { return recycled; }
+    public boolean compress(CompressFormat f, int q, OutputStream o) { throw new dev.droine.rt.UnsupportedError("Bitmap.compress", "no encoder"); }
+}

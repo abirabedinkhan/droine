@@ -1,0 +1,246 @@
+package android.widget;
+
+import android.content.Context;
+import android.content.res.ColorStateList;
+import android.content.res.TypedArray;
+import android.graphics.*;
+import android.graphics.drawable.Drawable;
+import android.text.*;
+import android.util.AttributeSet;
+import android.util.TypedValue;
+import android.view.Gravity;
+import android.view.KeyEvent;
+import android.view.View;
+import java.util.ArrayList;
+import java.util.List;
+
+public class TextView extends View {
+    public enum BufferType { NORMAL, SPANNABLE, EDITABLE }
+    public interface OnEditorActionListener { boolean onEditorAction(TextView v, int id, KeyEvent e); }
+    private static final int[] A = {android.R.attr.text, android.R.attr.textSize, android.R.attr.textColor, android.R.attr.textStyle, android.R.attr.gravity, android.R.attr.hint, android.R.attr.textColorHint, android.R.attr.maxLines, android.R.attr.lines,
+        android.R.attr.singleLine, android.R.attr.textAllCaps, android.R.attr.inputType, android.R.attr.typeface, android.R.attr.lineSpacingExtra, android.R.attr.lineSpacingMultiplier, android.R.attr.textAppearance, android.R.attr.ellipsize,
+        android.R.attr.drawableLeft, android.R.attr.drawableStart, android.R.attr.drawablePadding, android.R.attr.password, android.R.attr.minLines, android.R.attr.maxLength, android.R.attr.fontFamily, android.R.attr.imeOptions, android.R.attr.drawableTop};
+    private static final int[] APPEARANCE = {android.R.attr.textSize, android.R.attr.textColor, android.R.attr.textStyle, android.R.attr.textAllCaps};
+    /** A laid-out line: characters [b, e) of the shown text. */
+    record Line(int b, int e, float width) {}
+    final TextPaint paint = new TextPaint();
+    CharSequence text = "";
+    private CharSequence hint;
+    private ColorStateList color, hintColor;
+    private int gravity = Gravity.TOP | Gravity.LEFT, maxLines = Integer.MAX_VALUE, minLines = 1, inputType, maxLength = Integer.MAX_VALUE, drawPad, imeOptions;
+    private boolean caps, single;
+    private TextUtils.TruncateAt ellipsize;
+    private float spAdd, spMul = 1;
+    private Drawable left, top;
+    List<Line> lines = List.of();
+    private int lineWidth = -1;
+    private final List<TextWatcher> watchers = new ArrayList<>();
+    OnEditorActionListener editorAction;
+
+    public TextView(Context c) { this(c, null); }
+    public TextView(Context c, AttributeSet a) { this(c, a, android.R.attr.textViewStyle); }
+    public TextView(Context c, AttributeSet a, int d) { this(c, a, d, 0); }
+    public TextView(Context c, AttributeSet set, int d, int res) {
+        super(c, set, d, res);
+        paint.setTextSize(sp(14));
+        TypedArray th = c.obtainStyledAttributes(new int[] {android.R.attr.textColorPrimary, android.R.attr.textColorHint});
+        color = th.getColorStateList(0);
+        hintColor = th.getColorStateList(1);
+        TypedArray a = c.obtainStyledAttributes(set, A, d, res);
+        int ap = a.getResourceId(15, 0);
+        if (ap != 0) setTextAppearance(ap);
+        if (a.hasValue(1)) paint.setTextSize(a.getDimension(1, 0));
+        if (a.getColorStateList(2) != null) color = a.getColorStateList(2);
+        int style = a.getInt(3, -1), face = a.getInt(12, 0);
+        String fam = a.getString(23);
+        if (style >= 0 || face == 3 || fam != null) paint.setTypeface(face == 3 || "monospace".equals(fam) ? Typeface.create("monospace", Math.max(0, style)) : Typeface.defaultFromStyle(fam != null && fam.contains("medium") && style <= 0 ? 1 : Math.max(0, style)));
+        gravity = a.getInt(4, gravity);
+        hint = a.getText(5);
+        if (a.getColorStateList(6) != null) hintColor = a.getColorStateList(6);
+        maxLines = a.getInt(7, maxLines);
+        minLines = a.getInt(21, 1);
+        if (a.hasValue(8)) minLines = maxLines = a.getInt(8, 1);
+        single = a.getBoolean(9, false);
+        caps = a.getBoolean(10, caps);
+        inputType = a.getInt(11, a.getBoolean(20, false) ? 0x81 : 0);
+        spAdd = a.getDimension(13, 0);
+        spMul = a.getFloat(14, 1);
+        int el = a.getInt(16, 0);
+        if (el > 0 && el <= 4) ellipsize = TextUtils.TruncateAt.values()[el - 1];
+        left = a.getDrawable(18) != null ? a.getDrawable(18) : a.getDrawable(17);
+        top = a.getDrawable(25);
+        drawPad = a.getDimensionPixelSize(19, 0);
+        maxLength = a.getInt(22, maxLength);
+        imeOptions = a.getInt(24, 0);
+        if (inputType != 0 && (inputType & InputType.TYPE_TEXT_FLAG_MULTI_LINE) == 0 && this instanceof EditText) single = true;
+        if (a.getText(0) != null) setText(a.getText(0));
+    }
+    private float sp(float v) { return TypedValue.applyDimension(TypedValue.COMPLEX_UNIT_SP, v, getResources().getDisplayMetrics()); }
+    private void relayout() { lineWidth = -1; requestLayout(); invalidate(); }
+
+    public CharSequence getText() { return text; }
+    public final void setText(CharSequence t) { setText(t, BufferType.NORMAL); }
+    public void setText(CharSequence t, BufferType b) {
+        if (t == null) t = "";
+        if (t.length() > maxLength) t = t.subSequence(0, maxLength);
+        CharSequence old = text;
+        change(old, t.toString(), () -> { });
+    }
+    public final void setText(int id) { setText(getContext().getText(id)); }
+    public final void setText(char[] c, int off, int n) { setText(new String(c, off, n)); }
+    public final void append(CharSequence t) { setText(text.toString() + t); }
+    /** Stores new text and notifies watchers. */
+    void change(CharSequence old, String now, Runnable after) {
+        for (TextWatcher w : new ArrayList<>(watchers)) w.beforeTextChanged(old, 0, old.length(), now.length());
+        text = wrap(now);
+        after.run();
+        relayout();
+        onTextChanged(text, 0, old.length(), now.length());
+        for (TextWatcher w : new ArrayList<>(watchers)) w.onTextChanged(text, 0, old.length(), now.length());
+        for (TextWatcher w : new ArrayList<>(watchers)) w.afterTextChanged(text instanceof Editable e ? e : new SpannableStringBuilder(text));
+    }
+    CharSequence wrap(String s) { return s; }
+    protected void onTextChanged(CharSequence s, int b, int before, int n) {}
+    public int length() { return text.length(); }
+    public void addTextChangedListener(TextWatcher w) { watchers.add(w); }
+    public void removeTextChangedListener(TextWatcher w) { watchers.remove(w); }
+    public CharSequence getHint() { return hint; }
+    public final void setHint(CharSequence h) { hint = h; relayout(); }
+    public final void setHint(int id) { setHint(getContext().getText(id)); }
+    public TextPaint getPaint() { return paint; }
+    public float getTextSize() { return paint.getTextSize(); }
+    public void setTextSize(float s) { setTextSize(TypedValue.COMPLEX_UNIT_SP, s); }
+    public void setTextSize(int unit, float s) { paint.setTextSize(TypedValue.applyDimension(unit, s, getResources().getDisplayMetrics())); relayout(); }
+    public void setTextColor(int c) { color = ColorStateList.valueOf(c); invalidate(); }
+    public void setTextColor(ColorStateList c) { color = c; invalidate(); }
+    public final ColorStateList getTextColors() { return color; }
+    public final int getCurrentTextColor() { return color.getColorForState(getDrawableState(), color.getDefaultColor()); }
+    public final void setHintTextColor(int c) { hintColor = ColorStateList.valueOf(c); invalidate(); }
+    public Typeface getTypeface() { return paint.getTypeface(); }
+    public void setTypeface(Typeface t) { paint.setTypeface(t); relayout(); }
+    public void setTypeface(Typeface t, int style) { setTypeface(Typeface.create(t, style)); }
+    public void setTextAppearance(int res) {
+        TypedArray a = getContext().obtainStyledAttributes(res, APPEARANCE);
+        if (a.hasValue(0)) paint.setTextSize(a.getDimension(0, 0));
+        if (a.getColorStateList(1) != null) color = a.getColorStateList(1);
+        if (a.hasValue(2)) paint.setTypeface(Typeface.defaultFromStyle(a.getInt(2, 0)));
+        caps = a.getBoolean(3, caps);
+        relayout();
+    }
+    public void setTextAppearance(Context c, int res) { setTextAppearance(res); }
+    public int getGravity() { return gravity; }
+    public void setGravity(int g) { gravity = g; invalidate(); }
+    public void setMaxLines(int n) { maxLines = n; relayout(); }
+    public int getMaxLines() { return maxLines; }
+    public void setMinLines(int n) { minLines = n; relayout(); }
+    public void setLines(int n) { minLines = maxLines = n; relayout(); }
+    public void setSingleLine() { setSingleLine(true); }
+    public void setSingleLine(boolean b) { single = b; relayout(); }
+    public boolean isSingleLine() { return single; }
+    public void setAllCaps(boolean b) { caps = b; relayout(); }
+    public void setEllipsize(TextUtils.TruncateAt t) { ellipsize = t; relayout(); }
+    public void setLineSpacing(float add, float mul) { spAdd = add; spMul = mul; relayout(); }
+    public int getLineHeight() { return Math.round(paint.getFontSpacing() * spMul + spAdd); }
+    public int getLineCount() { return lines.size(); }
+    public int getInputType() { return inputType; }
+    public void setInputType(int t) { inputType = t; relayout(); }
+    public void setImeOptions(int o) { imeOptions = o; }
+    public int getImeOptions() { return imeOptions; }
+    public void setMinWidth(int w) { setMinimumWidth(w); }
+    public void setMinHeight(int h) { setMinimumHeight(h); }
+    public void setOnEditorActionListener(OnEditorActionListener l) { editorAction = l; }
+    public void setCompoundDrawablePadding(int p) { drawPad = p; relayout(); }
+    public void setCompoundDrawablesWithIntrinsicBounds(Drawable l, Drawable t, Drawable r, Drawable b) { left = l; top = t; relayout(); }
+    public void setCompoundDrawablesWithIntrinsicBounds(int l, int t, int r, int b) { left = l == 0 ? null : getContext().getDrawable(l); top = t == 0 ? null : getContext().getDrawable(t); relayout(); }
+    public void setTextIsSelectable(boolean b) {}
+    public void setError(CharSequence e) { throw new dev.droine.rt.UnsupportedError("TextView.setError", "not implemented"); }
+    public void setIncludeFontPadding(boolean b) {}
+    public void setPaintFlags(int f) { paint.setFlags(f); }
+    public int getPaintFlags() { return paint.getFlags(); }
+    boolean isPassword() { int v = inputType & 0xff0, k = inputType & 15; return k == 1 && v == 0x80 || k == 2 && v == 0x10; }
+
+    /** Text as displayed. */
+    String shown() {
+        String s = text.toString();
+        if (isPassword()) s = "•".repeat(s.length());
+        if (single) s = s.replace('\n', ' ');
+        return caps ? s.toUpperCase() : s;
+    }
+    int extraLeft() { return left == null ? 0 : left.getIntrinsicWidth() + drawPad; }
+    int extraTop() { return top == null ? 0 : top.getIntrinsicHeight() + drawPad; }
+    private List<Line> breakLines(String s, int width) {
+        List<Line> out = new ArrayList<>();
+        int at = 0;
+        for (String para : s.split("\n", -1)) {
+            float[] adv = paint.advances(para);
+            int b = 0, n = para.length();
+            do {
+                int e = n;
+                if (!single && adv[n] - adv[b] > width) {
+                    e = b;
+                    while (e < n && adv[e + 1] - adv[b] <= width) e++;
+                    int sp = e;
+                    while (sp > b && !(sp < n && para.charAt(sp) == ' ') && para.charAt(sp - 1) != ' ' && para.charAt(sp - 1) != '-') sp--;
+                    if (sp > b) { e = sp; while (e < n && para.charAt(e) == ' ') e++; }
+                    if (e == b) e++;
+                    if (e < n && Character.isLowSurrogate(para.charAt(e))) e++;
+                }
+                int trim = e;
+                while (e < n && trim > b && para.charAt(trim - 1) == ' ') trim--;
+                out.add(new Line(at + b, at + e, adv[trim] - adv[b]));
+                b = e;
+            } while (b < n);
+            at += n + 1;
+        }
+        return out;
+    }
+    private void ensure(int width) {
+        if (lineWidth == width) return;
+        lineWidth = width;
+        String s = shown();
+        lines = breakLines(s.isEmpty() && hint != null ? hint.toString() : s, width);
+    }
+    private int shownLines() { return single ? 1 : Math.max(minLines, Math.min(maxLines, lines.size())); }
+    @Override protected void onMeasure(int ws, int hs) {
+        int padW = getPaddingLeft() + getPaddingRight() + extraLeft(), padH = getPaddingTop() + getPaddingBottom() + extraTop();
+        int avail = MeasureSpec.getMode(ws) == MeasureSpec.UNSPECIFIED ? 1 << 28 : Math.max(0, MeasureSpec.getSize(ws) - padW);
+        ensure(avail);
+        float w = 0;
+        for (Line l : lines) w = Math.max(w, l.width);
+        if (top != null) w = Math.max(w, top.getIntrinsicWidth());
+        int mw = resolveSize(Math.max((int) Math.ceil(w) + padW, getSuggestedMinimumWidth()), ws);
+        int mh = Math.max(Math.round(shownLines() * (paint.getFontSpacing() * spMul + spAdd)) + padH, left == null ? 0 : left.getIntrinsicHeight() + padH);
+        setMeasuredDimension(mw, resolveSize(Math.max(mh, getSuggestedMinimumHeight()), hs));
+    }
+    float lineTop(int i) {
+        float lh = paint.getFontSpacing() * spMul + spAdd, total = Math.min(Math.max(lines.size(), 1), single ? 1 : maxLines) * lh;
+        int room = getHeight() - getPaddingTop() - getPaddingBottom() - extraTop();
+        return getPaddingTop() + extraTop() + Math.max(0, Gravity.v(gravity, room, Math.round(total))) + i * lh;
+    }
+    float lineLeft(Line l) { int room = getWidth() - getPaddingLeft() - getPaddingRight() - extraLeft(); return getPaddingLeft() + extraLeft() + Math.max(0, Gravity.h(gravity, room, Math.round(l.width))); }
+    @Override protected void onDraw(Canvas c) {
+        int avail = getWidth() - getPaddingLeft() - getPaddingRight() - extraLeft();
+        if (lineWidth < avail || lineWidth > avail) ensure(avail);
+        String s = shown();
+        boolean hinting = s.isEmpty() && hint != null;
+        if (hinting) s = hint.toString();
+        ColorStateList cl = hinting ? hintColor : color;
+        int col = cl == null ? 0xff000000 : cl.getColorForState(getDrawableState(), cl.getDefaultColor());
+        if (!isEnabled() && (cl == null || !cl.isStateful())) col = col & 0xffffff | (col >>> 24) / 2 << 24;
+        paint.setColor(col);
+        if (left != null) { int h = left.getIntrinsicHeight(), y = (getHeight() - h) / 2; left.setBounds(getPaddingLeft(), y, getPaddingLeft() + left.getIntrinsicWidth(), y + h); left.draw(c); }
+        if (top != null) { int w = top.getIntrinsicWidth(), x = (getWidth() - w) / 2; top.setBounds(x, getPaddingTop(), x + w, getPaddingTop() + top.getIntrinsicHeight()); top.draw(c); }
+        int n = Math.min(lines.size(), single ? 1 : maxLines);
+        for (int i = 0; i < n; i++) {
+            Line l = lines.get(i);
+            String t = s.substring(Math.min(l.b, s.length()), Math.min(l.e, s.length()));
+            boolean cut = i == n - 1 && n < lines.size();
+            if (ellipsize == TextUtils.TruncateAt.END && (cut || l.width > avail)) {
+                float dots = paint.measureText("…");
+                int k = paint.breakText(t, true, Math.max(0, avail - dots), null);
+                if (k < t.length() || cut) t = t.substring(0, k).stripTrailing() + "…";
+            }
+            c.drawText(t, lineLeft(l), lineTop(i) - paint.ascent(), paint);
+        }
+    }
+}

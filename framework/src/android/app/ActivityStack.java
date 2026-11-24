@@ -1,0 +1,250 @@
+package android.app;
+
+import android.content.*;
+import android.content.res.Resources;
+import android.net.Uri;
+import android.os.Bundle;
+import android.os.Handler;
+import android.os.Looper;
+import android.util.Log;
+import android.view.KeyEvent;
+import android.view.MotionEvent;
+import dev.droine.host.Native;
+import dev.droine.host.Screen;
+import java.nio.ByteBuffer;
+import java.nio.ByteOrder;
+import java.nio.charset.StandardCharsets;
+import java.util.ArrayList;
+import java.util.HashMap;
+import java.util.List;
+import java.util.Map;
+import java.util.function.Consumer;
+
+/** The single task: activity lifecycle, results and event routing. */
+public final class ActivityStack {
+    private static final ActivityStack INSTANCE = new ActivityStack();
+    private final List<Activity> stack = new ArrayList<>();
+    private final Map<String, Integer> themes = new HashMap<>();
+    private Handler handler;
+    private boolean launched;
+    private Activity front;
+
+    public static ActivityStack get() { return INSTANCE; }
+
+    static Object make(String cls) {
+        try {
+            return Class.forName(cls).getDeclaredConstructor().newInstance();
+        } catch (ReflectiveOperationException e) {
+            throw new RuntimeException("Unable to instantiate " + cls, e);
+        }
+    }
+
+    public void boot() {
+        handler = new Handler(Looper.getMainLooper());
+        for (String s : System.getProperty("droine.activities").split(",")) {
+            String[] kv = s.split("=");
+            if (kv.length == 2) themes.put(kv[0], Integer.parseUnsignedInt(kv[1]));
+        }
+    }
+
+    /** Runs once the window size is known. */
+    private void launch() {
+        String cls = System.getProperty("droine.application");
+        Application a = cls.isEmpty() ? new Application() : (Application) make(cls);
+        ContextImpl.app = a;
+        a.attach(new ContextImpl());
+        a.onCreate();
+        Intent i = new Intent(Intent.ACTION_MAIN).addCategory(Intent.CATEGORY_LAUNCHER).setClassName(System.getProperty("droine.package"), System.getProperty("droine.launcher"));
+        start(i, null, -1);
+    }
+
+    private void each(Consumer<Application.ActivityLifecycleCallbacks> f) { new ArrayList<>(ContextImpl.app.callbacks).forEach(f); }
+
+    void start(Intent i, Activity caller, int req) {
+        Intent it = new Intent(i);
+        if (Intent.ACTION_CHOOSER.equals(it.getAction())) it = i.getParcelableExtra(Intent.EXTRA_INTENT);
+        ComponentName c = it.getComponent();
+        if (c == null) { external(it); return; }
+        if (!themes.containsKey(c.getClassName())) throw new ActivityNotFoundException("Unable to find explicit activity class " + c + "; have you declared this activity in your AndroidManifest.xml?");
+        Intent go = it;
+        handler.post(() -> {
+            Activity top = top();
+            if ((go.getFlags() & Intent.FLAG_ACTIVITY_CLEAR_TASK) != 0) for (Activity x : new ArrayList<>(stack)) { x.finished = true; destroy(x); }
+            if ((go.getFlags() & Intent.FLAG_ACTIVITY_CLEAR_TOP) != 0 && stack.stream().anyMatch(x -> x.component.equals(c))) {
+                while (!top().component.equals(c)) { Activity x = top(); x.finished = true; destroy(x); }
+                top().onNewIntent(go);
+                settle();
+                return;
+            }
+            if ((go.getFlags() & Intent.FLAG_ACTIVITY_SINGLE_TOP) != 0 && top != null && top.component.equals(c)) { top.onNewIntent(go); return; }
+            if (front != null) pause();
+            Activity a = (Activity) make(c.getClassName());
+            a.caller = caller;
+            a.requestCode = req;
+            a.attach(new ContextImpl(), go, c, themes.get(c.getClassName()));
+            stack.add(a);
+            create(a, null);
+            settle();
+            if (top != null && stack.contains(top) && !top.finished) stop(top);
+        });
+    }
+
+    private void external(Intent i) {
+        Uri u = i.getData();
+        String s = u == null ? null : u.getScheme();
+        boolean web = Intent.ACTION_VIEW.equals(i.getAction()) && ("http".equals(s) || "https".equals(s));
+        if (!web) throw new ActivityNotFoundException("No Activity found to handle " + i);
+        // Opening the browser leaves the app's sandbox, so the user decides.
+        if (Native.ask(System.getProperty("droine.label"), "Open this link in your browser?\n\n" + u)) {
+            try {
+                new ProcessBuilder("rundll32", "url.dll,FileProtocolHandler", u.toString()).start();
+            } catch (java.io.IOException e) {
+                throw new ActivityNotFoundException(e.getMessage());
+            }
+        }
+    }
+
+    private Activity top() { return stack.isEmpty() ? null : stack.get(stack.size() - 1); }
+
+    private void create(Activity a, Bundle b) {
+        a.create(b);
+        each(x -> x.onActivityCreated(a, b));
+        a.onStart();
+        each(x -> x.onActivityStarted(a));
+        if (b != null) a.onRestoreInstanceState(b);
+    }
+
+    private void pause() {
+        Activity a = front;
+        front = null;
+        a.resumed = false;
+        a.onPause();
+        each(x -> x.onActivityPaused(a));
+    }
+
+    private void stop(Activity a) {
+        Screen.get().remove(a.window.getDecorView());
+        Bundle b = new Bundle();
+        a.onSaveInstanceState(b);
+        each(x -> x.onActivitySaveInstanceState(a, b));
+        a.onStop();
+        each(x -> x.onActivityStopped(a));
+    }
+
+    private void destroy(Activity a) {
+        if (a == front) pause();
+        Screen.get().remove(a.window.getDecorView());
+        a.onStop();
+        each(x -> x.onActivityStopped(a));
+        a.onDestroy();
+        a.destroyed = true;
+        each(x -> x.onActivityDestroyed(a));
+        Screen.get().removeOwned(a);
+        stack.remove(a);
+    }
+
+    /** Brings the top activity to the resumed state, dropping finished ones. */
+    private void settle() {
+        Activity a;
+        while ((a = top()) != null && a.finished) destroy(a);
+        if (a == null) { Log.i("droine", "last activity finished"); quit(); return; }
+        if (a == front) return;
+        Activity t = a;
+        if (!Screen.get().has(a.window.getDecorView())) {
+            if (a.window.wasShown) { a.onRestart(); a.onStart(); each(x -> x.onActivityStarted(t)); }
+            a.window.wasShown = true;
+            Screen.get().addActivity(a);
+        }
+        front = a;
+        a.onResume();
+        a.resumed = true;
+        a.onPostResume();
+        each(x -> x.onActivityResumed(t));
+        Log.i("droine", "resumed " + a.component.getClassName());
+        a.onWindowFocusChanged(true);
+        retitle();
+    }
+
+    void finish(Activity a) {
+        handler.post(() -> {
+            if (!stack.contains(a)) return;
+            Activity c = a.caller;
+            if (a == front) pause();
+            if (c != null && a.requestCode >= 0 && stack.contains(c)) c.onActivityResult(a.requestCode, a.resultCode, a.resultData);
+            destroy(a);
+            settle();
+        });
+    }
+
+    void recreate(Activity a) {
+        handler.post(() -> {
+            int i = stack.indexOf(a);
+            if (i < 0) return;
+            Bundle b = new Bundle();
+            a.onSaveInstanceState(b);
+            destroy(a);
+            Activity n = (Activity) make(a.component.getClassName());
+            n.caller = a.caller;
+            n.requestCode = a.requestCode;
+            n.attach(new ContextImpl(), a.intent, a.component, themes.get(a.component.getClassName()));
+            stack.add(i, n);
+            create(n, b);
+            settle();
+        });
+    }
+
+    void finishAll() { handler.post(() -> { stack.forEach(a -> a.finished = true); settle(); }); }
+    boolean isRoot(Activity a) { return !stack.isEmpty() && stack.get(0) == a; }
+    void retitle() {
+        String label = System.getProperty("droine.label");
+        CharSequence t = front == null ? label : front.getTitle();
+        Native.setTitle(t == null || t.length() == 0 ? label : t.toString());
+    }
+    private void quit() { Looper.getMainLooper().quit(); Native.quit(); }
+
+    /** Runs on the input thread: decodes host events and posts them to the main looper. */
+    public void inputLoop() {
+        for (byte[] e; (e = Native.nextEvent()) != null; ) {
+            ByteBuffer b = ByteBuffer.wrap(e).order(ByteOrder.LITTLE_ENDIAN);
+            switch (b.get()) {
+                case 1 -> {
+                    int a = b.getInt();
+                    float x = b.getFloat(), y = b.getFloat(), dx = b.getFloat(), dy = b.getFloat();
+                    handler.post(() -> Screen.get().touch(new MotionEvent(a, x, y, dx, dy)));
+                }
+                case 2 -> {
+                    KeyEvent k = new KeyEvent(b.getInt(), b.getInt(), b.getInt());
+                    handler.post(() -> Screen.get().key(k));
+                }
+                case 3 -> {
+                    String s = StandardCharsets.UTF_8.decode(b).toString();
+                    handler.post(() -> Screen.get().text(s));
+                }
+                case 4 -> {
+                    int w = b.getInt(), h = b.getInt();
+                    float d = b.getFloat();
+                    handler.post(() -> resize(w, h, d));
+                }
+                case 5 -> handler.post(this::finishAll);
+                case 6 -> {
+                    boolean on = b.get() != 0;
+                    handler.post(() -> { if (front != null) front.onWindowFocusChanged(on); });
+                }
+                default -> Log.w("droine", "unknown event");
+            }
+        }
+    }
+
+    private void resize(int w, int h, float d) {
+        Resources.getSystem().update(w, h, d);
+        Screen.get().resize();
+        if (!launched) {
+            launched = true;
+            launch();
+        } else if (front != null) {
+            // Windows resize continuously, so activities always get the callback, never a restart.
+            ContextImpl.app.onConfigurationChanged(Resources.getSystem().getConfiguration());
+            front.onConfigurationChanged(Resources.getSystem().getConfiguration());
+        }
+    }
+}

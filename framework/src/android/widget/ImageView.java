@@ -1,0 +1,77 @@
+package android.widget;
+
+import android.content.Context;
+import android.content.res.ColorStateList;
+import android.content.res.TypedArray;
+import android.graphics.*;
+import android.graphics.drawable.*;
+import android.util.AttributeSet;
+import android.view.View;
+
+public class ImageView extends View {
+    public enum ScaleType { MATRIX, FIT_XY, FIT_START, FIT_CENTER, FIT_END, CENTER, CENTER_CROP, CENTER_INSIDE }
+    private static final int[] A = {android.R.attr.src, android.R.attr.scaleType, android.R.attr.adjustViewBounds, android.R.attr.tint};
+    private Drawable d;
+    private ScaleType st = ScaleType.FIT_CENTER;
+    private boolean adjust;
+    private Matrix matrix = new Matrix();
+    private ColorStateList tint;
+    public ImageView(Context c) { super(c); }
+    public ImageView(Context c, AttributeSet a) { this(c, a, 0); }
+    public ImageView(Context c, AttributeSet set, int def) {
+        super(c, set, def);
+        TypedArray a = c.obtainStyledAttributes(set, A, def, 0);
+        st = ScaleType.values()[a.getInt(1, 3)];
+        adjust = a.getBoolean(2, false);
+        tint = a.getColorStateList(3);
+        setImageDrawable(a.getDrawable(0));
+    }
+    public Drawable getDrawable() { return d; }
+    public void setImageDrawable(Drawable x) {
+        d = x;
+        if (d != null) { d.setCallback(this); d.setState(getDrawableState()); if (tint != null) d.setTintList(tint); }
+        requestLayout();
+        invalidate();
+    }
+    public void setImageResource(int id) { setImageDrawable(id == 0 ? null : getContext().getDrawable(id)); }
+    public void setImageBitmap(Bitmap b) { setImageDrawable(b == null ? null : new BitmapDrawable(b)); }
+    public void setScaleType(ScaleType s) { st = s; invalidate(); }
+    public ScaleType getScaleType() { return st; }
+    public void setAdjustViewBounds(boolean b) { adjust = b; requestLayout(); }
+    public void setImageMatrix(Matrix m) { matrix = m; invalidate(); }
+    public Matrix getImageMatrix() { return matrix; }
+    public void setImageTintList(ColorStateList c) { tint = c; if (d != null) d.setTintList(c); invalidate(); }
+    public void setColorFilter(int c) { setImageTintList(ColorStateList.valueOf(c)); }
+    public void setColorFilter(int c, PorterDuff.Mode m) { setColorFilter(c); }
+    public void clearColorFilter() { setImageTintList(null); }
+    public void setImageAlpha(int a) { if (d != null) d.setAlpha(a); invalidate(); }
+    @Override protected void drawableStateChanged() { super.drawableStateChanged(); if (d != null && d.isStateful()) d.setState(getDrawableState()); }
+    @Override protected void onMeasure(int w, int h) {
+        int iw = d == null ? 0 : Math.max(0, d.getIntrinsicWidth()), ih = d == null ? 0 : Math.max(0, d.getIntrinsicHeight()), pw = getPaddingLeft() + getPaddingRight(), ph = getPaddingTop() + getPaddingBottom();
+        int mw = resolveSize(Math.max(iw + pw, getSuggestedMinimumWidth()), w), mh = resolveSize(Math.max(ih + ph, getSuggestedMinimumHeight()), h);
+        if (adjust && iw > 0 && ih > 0) {
+            if (MeasureSpec.getMode(h) != MeasureSpec.EXACTLY) mh = resolveSize((mw - pw) * ih / iw + ph, h);
+            if (MeasureSpec.getMode(w) != MeasureSpec.EXACTLY) mw = resolveSize((mh - ph) * iw / ih + pw, w);
+        }
+        setMeasuredDimension(mw, mh);
+    }
+    @Override protected void onDraw(Canvas c) {
+        if (d == null) return;
+        int vw = getWidth() - getPaddingLeft() - getPaddingRight(), vh = getHeight() - getPaddingTop() - getPaddingBottom(), iw = d.getIntrinsicWidth(), ih = d.getIntrinsicHeight();
+        if (iw <= 0 || ih <= 0 || st == ScaleType.FIT_XY) { iw = vw; ih = vh; }
+        float kx = vw / (float) Math.max(1, iw), ky = vh / (float) Math.max(1, ih), k = switch (st) {
+            case FIT_START, FIT_CENTER, FIT_END -> Math.min(kx, ky);
+            case CENTER_CROP -> Math.max(kx, ky);
+            case CENTER_INSIDE -> Math.min(1, Math.min(kx, ky));
+            default -> 1;
+        };
+        float w = iw * k, h = ih * k, pos = st == ScaleType.FIT_START || st == ScaleType.MATRIX ? 0 : st == ScaleType.FIT_END ? 1 : .5f;
+        c.save();
+        c.clipRect(getPaddingLeft(), getPaddingTop(), getPaddingLeft() + vw, getPaddingTop() + vh);
+        c.translate(getPaddingLeft() + (vw - w) * pos, getPaddingTop() + (vh - h) * pos);
+        if (st == ScaleType.MATRIX) c.concat(matrix);
+        d.setBounds(0, 0, Math.round(w), Math.round(h));
+        d.draw(c);
+        c.restore();
+    }
+}

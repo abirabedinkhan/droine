@@ -1,0 +1,425 @@
+package android.view;
+
+import android.content.Context;
+import android.content.ContextWrapper;
+import android.content.res.ColorStateList;
+import android.content.res.Resources;
+import android.content.res.TypedArray;
+import android.graphics.*;
+import android.graphics.drawable.ColorDrawable;
+import android.graphics.drawable.Drawable;
+import android.os.Handler;
+import android.os.IBinder;
+import android.os.Looper;
+import android.util.AttributeSet;
+import dev.droine.host.Screen;
+import java.lang.reflect.InvocationTargetException;
+import java.lang.reflect.Method;
+import java.util.Arrays;
+import java.util.concurrent.atomic.AtomicInteger;
+
+public class View implements Drawable.Callback, KeyEvent.Callback {
+    public static final int VISIBLE = 0, INVISIBLE = 4, GONE = 8, NO_ID = -1, LAYOUT_DIRECTION_LTR = 0, LAYOUT_DIRECTION_RTL = 1, OVER_SCROLL_NEVER = 2, LAYER_TYPE_NONE = 0, LAYER_TYPE_SOFTWARE = 1, LAYER_TYPE_HARDWARE = 2,
+        TEXT_ALIGNMENT_CENTER = 4, FOCUS_UP = 33, FOCUS_DOWN = 130, FOCUS_LEFT = 17, FOCUS_RIGHT = 66, IMPORTANT_FOR_ACCESSIBILITY_NO = 2, SYSTEM_UI_FLAG_FULLSCREEN = 4, SYSTEM_UI_FLAG_VISIBLE = 0;
+    public interface OnClickListener { void onClick(View v); }
+    public interface OnLongClickListener { boolean onLongClick(View v); }
+    public interface OnTouchListener { boolean onTouch(View v, MotionEvent e); }
+    public interface OnKeyListener { boolean onKey(View v, int c, KeyEvent e); }
+    public interface OnFocusChangeListener { void onFocusChange(View v, boolean f); }
+    public interface OnLayoutChangeListener { void onLayoutChange(View v, int l, int t, int r, int b, int ol, int ot, int or, int ob); }
+    public interface OnAttachStateChangeListener { void onViewAttachedToWindow(View v); void onViewDetachedFromWindow(View v); }
+    public static class MeasureSpec {
+        public static final int UNSPECIFIED = 0, EXACTLY = 1 << 30, AT_MOST = 2 << 30;
+        public static int makeMeasureSpec(int size, int mode) { return size & 0x3fffffff | mode; }
+        public static int getMode(int s) { return s & 0xc0000000; }
+        public static int getSize(int s) { return s & 0x3fffffff; }
+    }
+    private static final int[] ATTRS = {android.R.attr.id, android.R.attr.background, android.R.attr.padding, android.R.attr.paddingLeft, android.R.attr.paddingTop, android.R.attr.paddingRight, android.R.attr.paddingBottom,
+        android.R.attr.visibility, android.R.attr.onClick, android.R.attr.enabled, android.R.attr.clickable, android.R.attr.focusable, android.R.attr.minWidth, android.R.attr.minHeight, android.R.attr.alpha, android.R.attr.tag,
+        android.R.attr.contentDescription, android.R.attr.paddingStart, android.R.attr.paddingEnd, android.R.attr.backgroundTint, android.R.attr.longClickable, android.R.attr.rotation, android.R.attr.scaleX, android.R.attr.scaleY,
+        android.R.attr.translationX, android.R.attr.translationY, android.R.attr.paddingHorizontal, android.R.attr.paddingVertical};
+    private static final AtomicInteger IDS = new AtomicInteger(1);
+    private static final Handler HANDLER = new Handler(Looper.getMainLooper());
+    protected final Context mContext;
+    ViewGroup parent;
+    private int id = NO_ID, visibility, left, top, right, bottom, mw, mh, minW, minH, oldW = -1, oldH = -1, sx, sy;
+    int pl, pt, pr, pb;
+    private Drawable bg;
+    private boolean enabled = true, clickable, longClickable, focusable, focusTouch, pressed, selected, activated, forced = true, longFired, attached, willNotDraw;
+    private float alpha = 1, tx, ty, scx = 1, scy = 1, rot, pivotX = Float.NaN, pivotY = Float.NaN, elevation;
+    private Object tag;
+    private java.util.Map<Integer, Object> tags;
+    private CharSequence desc;
+    private OnClickListener click;
+    private OnLongClickListener longClick;
+    private OnTouchListener touch;
+    private OnKeyListener key;
+    private OnFocusChangeListener focus;
+    private java.util.List<OnLayoutChangeListener> layoutListeners;
+    private java.util.List<OnAttachStateChangeListener> attachListeners;
+    private ViewTreeObserver observer;
+    private ViewGroup.LayoutParams lp;
+    private final Runnable longPress = () -> { if (pressed && performLongClick()) longFired = true; };
+    private float downX, downY;
+
+    public View(Context c) { mContext = c; }
+    public View(Context c, AttributeSet a) { this(c, a, 0); }
+    public View(Context c, AttributeSet a, int def) { this(c, a, def, 0); }
+    public View(Context c, AttributeSet set, int def, int res) {
+        mContext = c;
+        TypedArray a = c.obtainStyledAttributes(set, ATTRS, def, res);
+        id = a.getResourceId(0, NO_ID);
+        int p = a.getDimensionPixelSize(2, -1), ph = a.getDimensionPixelSize(26, p), pv = a.getDimensionPixelSize(27, p);
+        if (a.hasValue(1)) setBackground(a.getDrawable(1));
+        if (a.hasValue(19) && bg != null) bg.setTintList(a.getColorStateList(19));
+        int l = a.getDimensionPixelSize(17, a.getDimensionPixelSize(3, ph)), r = a.getDimensionPixelSize(18, a.getDimensionPixelSize(5, ph));
+        int t = a.getDimensionPixelSize(4, pv), b = a.getDimensionPixelSize(6, pv);
+        setPadding(l < 0 ? pl : l, t < 0 ? pt : t, r < 0 ? pr : r, b < 0 ? pb : b);
+        visibility = new int[] {VISIBLE, INVISIBLE, GONE}[a.getInt(7, 0) & 3];
+        enabled = a.getBoolean(9, true);
+        clickable = a.getBoolean(10, false);
+        longClickable = a.getBoolean(20, false);
+        focusable = a.getBoolean(11, false);
+        minW = a.getDimensionPixelSize(12, 0);
+        minH = a.getDimensionPixelSize(13, 0);
+        alpha = a.getFloat(14, 1);
+        tag = a.getString(15);
+        desc = a.getText(16);
+        rot = a.getFloat(21, 0);
+        scx = a.getFloat(22, 1);
+        scy = a.getFloat(23, 1);
+        tx = a.getDimension(24, 0);
+        ty = a.getDimension(25, 0);
+        String m = a.getString(8);
+        if (m != null) setOnClickListener(v -> call(m));
+    }
+    private void call(String m) {
+        Context c = mContext;
+        while (c != null) {
+            try {
+                Method f = c.getClass().getMethod(m, View.class);
+                f.invoke(c, this);
+                return;
+            } catch (NoSuchMethodException e) {
+                c = c instanceof ContextWrapper w ? w.getBaseContext() : null;
+            } catch (InvocationTargetException e) {
+                throw new IllegalStateException("Could not execute method for android:onClick", e.getCause());
+            } catch (IllegalAccessException e) {
+                throw new IllegalStateException(e);
+            }
+        }
+        throw new IllegalStateException("Could not find method " + m + "(View) in a parent or ancestor Context for android:onClick");
+    }
+    public static int generateViewId() { return IDS.getAndIncrement(); }
+    public static View inflate(Context c, int res, ViewGroup root) { return LayoutInflater.from(c).inflate(res, root); }
+    public final Context getContext() { return mContext; }
+    public Resources getResources() { return mContext.getResources(); }
+    protected final float dp(float v) { return v * getResources().getDisplayMetrics().density; }
+    public int getId() { return id; }
+    public void setId(int i) { id = i; }
+    public Object getTag() { return tag; }
+    public void setTag(Object o) { tag = o; }
+    public Object getTag(int k) { return tags == null ? null : tags.get(k); }
+    public void setTag(int k, Object o) { if (tags == null) tags = new java.util.HashMap<>(); tags.put(k, o); }
+    @SuppressWarnings("unchecked") public final <T extends View> T findViewById(int i) { return i == NO_ID ? null : (T) find(i); }
+    public final <T extends View> T requireViewById(int i) { T v = findViewById(i); if (v == null) throw new IllegalArgumentException("ID does not reference a View inside this View"); return v; }
+    protected View find(int i) { return id == i ? this : null; }
+    @SuppressWarnings("unchecked") public final <T extends View> T findViewWithTag(Object t) { return (T) findTag(t); }
+    protected View findTag(Object t) { return t != null && t.equals(tag) ? this : null; }
+    public CharSequence getContentDescription() { return desc; }
+    public void setContentDescription(CharSequence c) { desc = c; }
+    public final ViewParent getParent() { return parent; }
+    public View getRootView() { View v = this; while (v.parent != null) v = v.parent; return v; }
+    public ViewGroup.LayoutParams getLayoutParams() { return lp; }
+    public void setLayoutParams(ViewGroup.LayoutParams p) { lp = p; requestLayout(); }
+    public ViewTreeObserver getViewTreeObserver() { if (observer == null) observer = new ViewTreeObserver(); return observer; }
+    public IBinder getWindowToken() { return null; }
+    public Handler getHandler() { return HANDLER; }
+    public boolean post(Runnable r) { return HANDLER.post(r); }
+    public boolean postDelayed(Runnable r, long ms) { return HANDLER.postDelayed(r, ms); }
+    public boolean removeCallbacks(Runnable r) { HANDLER.removeCallbacks(r); return true; }
+    public void postOnAnimation(Runnable r) { Choreographer.getInstance().postFrameCallback(n -> r.run()); }
+
+    // Drawing state.
+    public void invalidate() { Screen.get().invalidate(); }
+    public void invalidate(Rect r) { invalidate(); }
+    public void invalidate(int l, int t, int r, int b) { invalidate(); }
+    public void postInvalidate() { HANDLER.post(this::invalidate); }
+    public void postInvalidateDelayed(long ms) { HANDLER.postDelayed(this::invalidate, ms); }
+    public void postInvalidateOnAnimation() { postInvalidate(); }
+    public void invalidateDrawable(Drawable d) { invalidate(); }
+    public void scheduleDrawable(Drawable d, Runnable r, long when) { HANDLER.postAtTime(r, when); }
+    public void unscheduleDrawable(Drawable d, Runnable r) { HANDLER.removeCallbacks(r); }
+    protected boolean verifyDrawable(Drawable d) { return d == bg; }
+    public void requestLayout() {
+        forced = true;
+        if (parent != null) parent.requestLayout(); else Screen.get().requestLayout();
+    }
+    public void forceLayout() { forced = true; }
+    public boolean isLayoutRequested() { return forced; }
+    public boolean isInLayout() { return false; }
+    public void setWillNotDraw(boolean b) { willNotDraw = b; }
+    public void setLayerType(int t, Paint p) {}
+    public boolean isInEditMode() { return false; }
+    public boolean isHardwareAccelerated() { return false; }
+    public Drawable getBackground() { return bg; }
+    public void setBackground(Drawable d) {
+        bg = d;
+        if (d != null) {
+            d.setCallback(this);
+            d.setState(getDrawableState());
+            Rect r = new Rect();
+            if (d.getPadding(r)) setPadding(r.left, r.top, r.right, r.bottom);
+        }
+        invalidate();
+    }
+    public void setBackgroundDrawable(Drawable d) { setBackground(d); }
+    public void setBackgroundColor(int c) { if (bg instanceof ColorDrawable d) d.setColor(c); else setBackground(new ColorDrawable(c)); }
+    public void setBackgroundResource(int r) { setBackground(r == 0 ? null : mContext.getDrawable(r)); }
+    public void setBackgroundTintList(ColorStateList c) { if (bg != null) { bg.setTintList(c); invalidate(); } }
+    public void setForeground(Drawable d) {}
+    public float getAlpha() { return alpha; }
+    public void setAlpha(float a) { alpha = a; invalidate(); }
+    public float getTranslationX() { return tx; }
+    public void setTranslationX(float v) { tx = v; invalidate(); }
+    public float getTranslationY() { return ty; }
+    public void setTranslationY(float v) { ty = v; invalidate(); }
+    public float getScaleX() { return scx; }
+    public void setScaleX(float v) { scx = v; invalidate(); }
+    public float getScaleY() { return scy; }
+    public void setScaleY(float v) { scy = v; invalidate(); }
+    public float getRotation() { return rot; }
+    public void setRotation(float v) { rot = v; invalidate(); }
+    public void setPivotX(float v) { pivotX = v; }
+    public void setPivotY(float v) { pivotY = v; }
+    public float getElevation() { return elevation; }
+    public void setElevation(float e) { elevation = e; }
+    public void setTranslationZ(float z) {}
+    public float getX() { return left + tx; }
+    public float getY() { return top + ty; }
+    public void setX(float x) { setTranslationX(x - left); }
+    public void setY(float y) { setTranslationY(y - top); }
+    public ViewPropertyAnimator animate() { return new ViewPropertyAnimator(this); }
+    public int getVisibility() { return visibility; }
+    public void setVisibility(int v) { if (v == visibility) return; int old = visibility; visibility = v; if (old == GONE || v == GONE) requestLayout(); else invalidate(); }
+    public boolean isShown() { for (View v = this; v != null; v = v.parent) if (v.visibility != VISIBLE) return false; return true; }
+    public void setPadding(int l, int t, int r, int b) { pl = l; pt = t; pr = r; pb = b; requestLayout(); }
+    public void setPaddingRelative(int l, int t, int r, int b) { setPadding(l, t, r, b); }
+    public int getPaddingLeft() { return pl; }
+    public int getPaddingTop() { return pt; }
+    public int getPaddingRight() { return pr; }
+    public int getPaddingBottom() { return pb; }
+    public int getPaddingStart() { return pl; }
+    public int getPaddingEnd() { return pr; }
+    public int getLayoutDirection() { return 0; }
+    public void setMinimumWidth(int w) { minW = w; requestLayout(); }
+    public void setMinimumHeight(int h) { minH = h; requestLayout(); }
+    public int getMinimumWidth() { return minW; }
+    public int getMinimumHeight() { return minH; }
+
+    // Geometry.
+    public final int getLeft() { return left; }
+    public final int getTop() { return top; }
+    public final int getRight() { return right; }
+    public final int getBottom() { return bottom; }
+    public final int getWidth() { return right - left; }
+    public final int getHeight() { return bottom - top; }
+    public final int getMeasuredWidth() { return mw; }
+    public final int getMeasuredHeight() { return mh; }
+    public final int getScrollX() { return sx; }
+    public final int getScrollY() { return sy; }
+    public void scrollTo(int x, int y) { if (x != sx || y != sy) { int ox = sx, oy = sy; sx = x; sy = y; onScrollChanged(x, y, ox, oy); invalidate(); } }
+    public void scrollBy(int x, int y) { scrollTo(sx + x, sy + y); }
+    protected void onScrollChanged(int x, int y, int ox, int oy) {}
+    public void offsetTopAndBottom(int d) { top += d; bottom += d; invalidate(); }
+    public void offsetLeftAndRight(int d) { left += d; right += d; invalidate(); }
+    public void getLocationInWindow(int[] o) {
+        float x = 0, y = 0;
+        for (View v = this; v != null; v = v.parent) { x += v.left + v.tx; y += v.top + v.ty; if (v.parent != null) { x -= v.parent.getScrollX(); y -= v.parent.getScrollY(); } }
+        o[0] = (int) x;
+        o[1] = (int) y;
+    }
+    public void getLocationOnScreen(int[] o) { getLocationInWindow(o); }
+    public boolean getGlobalVisibleRect(Rect r) { int[] p = new int[2]; getLocationInWindow(p); r.set(p[0], p[1], p[0] + getWidth(), p[1] + getHeight()); return isShown(); }
+    public void getDrawingRect(Rect r) { r.set(sx, sy, sx + getWidth(), sy + getHeight()); }
+    public void getHitRect(Rect r) { r.set(left, top, right, bottom); }
+
+    // Layout.
+    public final void measure(int w, int h) { onMeasure(w, h); }
+    protected void onMeasure(int w, int h) { setMeasuredDimension(getDefaultSize(getSuggestedMinimumWidth(), w), getDefaultSize(getSuggestedMinimumHeight(), h)); }
+    protected final void setMeasuredDimension(int w, int h) { mw = w; mh = h; }
+    protected int getSuggestedMinimumWidth() { return bg == null ? minW : Math.max(minW, bg.getMinimumWidth()); }
+    protected int getSuggestedMinimumHeight() { return bg == null ? minH : Math.max(minH, bg.getMinimumHeight()); }
+    public static int getDefaultSize(int size, int spec) { return MeasureSpec.getMode(spec) == MeasureSpec.UNSPECIFIED ? size : MeasureSpec.getSize(spec); }
+    public static int resolveSize(int size, int spec) {
+        return switch (MeasureSpec.getMode(spec)) { case MeasureSpec.EXACTLY -> MeasureSpec.getSize(spec); case MeasureSpec.AT_MOST -> Math.min(size, MeasureSpec.getSize(spec)); default -> size; };
+    }
+    public static int resolveSizeAndState(int size, int spec, int state) { return resolveSize(size, spec); }
+    public void layout(int l, int t, int r, int b) {
+        int ol = left, ot = top, or = right, ob = bottom;
+        boolean changed = l != left || t != top || r != right || b != bottom;
+        left = l; top = t; right = r; bottom = b;
+        int w = r - l, h = b - t;
+        if (w != oldW || h != oldH) { int pw = Math.max(0, oldW), ph = Math.max(0, oldH); oldW = w; oldH = h; onSizeChanged(w, h, pw, ph); }
+        onLayout(changed, l, t, r, b);
+        forced = false;
+        if (layoutListeners != null) for (OnLayoutChangeListener x : new java.util.ArrayList<>(layoutListeners)) x.onLayoutChange(this, l, t, r, b, ol, ot, or, ob);
+        if (observer != null) observer.fire();
+    }
+    protected void onLayout(boolean c, int l, int t, int r, int b) {}
+    protected void onSizeChanged(int w, int h, int ow, int oh) {}
+    protected void onFinishInflate() {}
+    public void addOnLayoutChangeListener(OnLayoutChangeListener l) { if (layoutListeners == null) layoutListeners = new java.util.ArrayList<>(); layoutListeners.add(l); }
+    public void removeOnLayoutChangeListener(OnLayoutChangeListener l) { if (layoutListeners != null) layoutListeners.remove(l); }
+    public boolean isLaidOut() { return !forced; }
+
+    // Attachment.
+    public boolean isAttachedToWindow() { return attached; }
+    protected void onAttachedToWindow() {}
+    protected void onDetachedFromWindow() {}
+    public void addOnAttachStateChangeListener(OnAttachStateChangeListener l) { if (attachListeners == null) attachListeners = new java.util.ArrayList<>(); attachListeners.add(l); }
+    public void removeOnAttachStateChangeListener(OnAttachStateChangeListener l) { if (attachListeners != null) attachListeners.remove(l); }
+    /** Host hook. */
+    public void dispatchAttachedToWindow() { if (attached) return; attached = true; onAttachedToWindow(); if (attachListeners != null) for (var l : new java.util.ArrayList<>(attachListeners)) l.onViewAttachedToWindow(this); }
+    /** Host hook. */
+    public void dispatchDetachedFromWindow() { if (!attached) return; attached = false; onDetachedFromWindow(); if (attachListeners != null) for (var l : new java.util.ArrayList<>(attachListeners)) l.onViewDetachedFromWindow(this); }
+
+    // Drawing.
+    public void draw(Canvas c) {
+        if (bg != null) {
+            bg.setBounds(sx, sy, sx + getWidth(), sy + getHeight());
+            bg.draw(c);
+        }
+        onDraw(c);
+        dispatchDraw(c);
+        onDrawForeground(c);
+    }
+    protected void onDraw(Canvas c) {}
+    protected void dispatchDraw(Canvas c) {}
+    public void onDrawForeground(Canvas c) {}
+    /** Position, transform and clip set up by the parent. Alpha below 0.004 hides the view. */
+    void drawIn(Canvas c, boolean clip) {
+        if (visibility != VISIBLE || alpha < .004f) return;
+        c.save();
+        c.translate(left + tx, top + ty);
+        if (scx != 1 || scy != 1 || rot != 0) {
+            float px = Float.isNaN(pivotX) ? getWidth() / 2f : pivotX, py = Float.isNaN(pivotY) ? getHeight() / 2f : pivotY;
+            c.translate(px, py);
+            c.rotate(rot);
+            c.scale(scx, scy);
+            c.translate(-px, -py);
+        }
+        if (!clip || !c.quickReject(0, 0, getWidth(), getHeight())) {
+            if (clip) c.clipRect(0, 0, getWidth(), getHeight());
+            c.translate(-sx, -sy);
+            draw(c);
+        }
+        c.restore();
+    }
+
+    // State.
+    public int[] getDrawableState() {
+        int[] s = new int[8];
+        int n = 0;
+        if (enabled) s[n++] = android.R.attr.state_enabled;
+        if (pressed) s[n++] = android.R.attr.state_pressed;
+        if (selected) s[n++] = android.R.attr.state_selected;
+        if (activated) s[n++] = android.R.attr.state_activated;
+        if (isFocused()) s[n++] = android.R.attr.state_focused;
+        for (int x : extraState()) s[n++] = x;
+        return Arrays.copyOf(s, n);
+    }
+    /** Extra states contributed by widgets. */
+    protected int[] extraState() { return new int[0]; }
+    protected void drawableStateChanged() { if (bg != null && bg.isStateful()) bg.setState(getDrawableState()); invalidate(); }
+    public void refreshDrawableState() { drawableStateChanged(); }
+    public boolean isEnabled() { return enabled; }
+    public void setEnabled(boolean b) { enabled = b; refreshDrawableState(); }
+    public boolean isPressed() { return pressed; }
+    public void setPressed(boolean b) { if (pressed != b) { pressed = b; refreshDrawableState(); } }
+    public boolean isSelected() { return selected; }
+    public void setSelected(boolean b) { selected = b; refreshDrawableState(); }
+    public boolean isActivated() { return activated; }
+    public void setActivated(boolean b) { activated = b; refreshDrawableState(); }
+    public boolean isClickable() { return clickable; }
+    public void setClickable(boolean b) { clickable = b; }
+    public boolean isLongClickable() { return longClickable; }
+    public void setLongClickable(boolean b) { longClickable = b; }
+    public final boolean isFocusable() { return focusable; }
+    public void setFocusable(boolean b) { focusable = b; }
+    public void setFocusable(int f) { focusable = f == 1; }
+    public final boolean isFocusableInTouchMode() { return focusTouch; }
+    public void setFocusableInTouchMode(boolean b) { focusTouch = b; if (b) focusable = true; }
+    public boolean isFocused() { return Screen.get().focused() == this; }
+    public boolean hasFocus() { return findFocus() != null; }
+    public View findFocus() { return isFocused() ? this : null; }
+    public final boolean requestFocus() { if (!focusable || !enabled) return false; Screen.get().focus(this); return true; }
+    public void clearFocus() { if (isFocused()) Screen.get().focus(null); }
+    /** Host hook. */
+    public final void focusChanged(boolean f) { onFocusChanged(f, 0, null); refreshDrawableState(); if (focus != null) focus.onFocusChange(this, f); }
+    protected void onFocusChanged(boolean f, int dir, Rect prev) {}
+    public void setOnFocusChangeListener(OnFocusChangeListener l) { focus = l; }
+    public void setOnClickListener(OnClickListener l) { clickable = true; click = l; }
+    public boolean hasOnClickListeners() { return click != null; }
+    public void setOnLongClickListener(OnLongClickListener l) { longClickable = true; longClick = l; }
+    public void setOnTouchListener(OnTouchListener l) { touch = l; }
+    public void setOnKeyListener(OnKeyListener l) { key = l; }
+    public boolean performClick() { if (click == null) return false; click.onClick(this); return true; }
+    public boolean callOnClick() { return performClick(); }
+    public boolean performLongClick() { return longClick != null && longClick.onLongClick(this); }
+    public boolean performHapticFeedback(int k) { return false; }
+    public void playSoundEffect(int k) {}
+    public void setSystemUiVisibility(int v) {}
+    public void setOverScrollMode(int m) {}
+    public void setVerticalScrollBarEnabled(boolean b) {}
+    public void setHorizontalScrollBarEnabled(boolean b) {}
+    public void setImportantForAccessibility(int m) {}
+    public void setTextAlignment(int a) {}
+    public void setFitsSystemWindows(boolean b) {}
+    public void bringToFront() { if (parent != null) parent.bringChildToFront(this); }
+    public boolean canScrollVertically(int d) { return false; }
+    public boolean canScrollHorizontally(int d) { return false; }
+
+    // Input.
+    public boolean dispatchTouchEvent(MotionEvent e) { return touch != null && enabled && touch.onTouch(this, e) || onTouchEvent(e); }
+    public boolean dispatchGenericMotionEvent(MotionEvent e) { return onGenericMotionEvent(e); }
+    public boolean onGenericMotionEvent(MotionEvent e) { return false; }
+    public boolean onTouchEvent(MotionEvent e) {
+        boolean can = clickable || longClickable;
+        if (!enabled) return can;
+        if (!can) return false;
+        switch (e.getActionMasked()) {
+            case MotionEvent.ACTION_DOWN -> {
+                downX = e.getX();
+                downY = e.getY();
+                longFired = false;
+                setPressed(true);
+                if (longClickable) HANDLER.postDelayed(longPress, 500);
+            }
+            case MotionEvent.ACTION_MOVE -> {
+                if (e.getX() < 0 || e.getY() < 0 || e.getX() >= getWidth() || e.getY() >= getHeight()) { setPressed(false); HANDLER.removeCallbacks(longPress); }
+                else if (Math.hypot(e.getX() - downX, e.getY() - downY) > dp(8)) HANDLER.removeCallbacks(longPress);
+            }
+            case MotionEvent.ACTION_UP -> {
+                HANDLER.removeCallbacks(longPress);
+                boolean was = pressed;
+                setPressed(false);
+                if (focusTouch) requestFocus();
+                if (was && !longFired) performClick();
+            }
+            default -> { HANDLER.removeCallbacks(longPress); setPressed(false); }
+        }
+        return true;
+    }
+    public boolean dispatchKeyEvent(KeyEvent e) {
+        if (key != null && enabled && key.onKey(this, e.getKeyCode(), e)) return true;
+        return e.getAction() == KeyEvent.ACTION_DOWN ? onKeyDown(e.getKeyCode(), e) : onKeyUp(e.getKeyCode(), e);
+    }
+    public boolean onKeyDown(int c, KeyEvent e) { return false; }
+    public boolean onKeyUp(int c, KeyEvent e) {
+        if (clickable && enabled && (c == KeyEvent.KEYCODE_ENTER || c == KeyEvent.KEYCODE_SPACE || c == KeyEvent.KEYCODE_DPAD_CENTER)) return performClick();
+        return false;
+    }
+    public boolean onKeyLongPress(int c, KeyEvent e) { return false; }
+    public boolean onKeyMultiple(int c, int n, KeyEvent e) { return false; }
+}

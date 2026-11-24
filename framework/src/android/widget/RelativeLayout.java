@@ -1,0 +1,111 @@
+package android.widget;
+
+import android.content.Context;
+import android.content.res.TypedArray;
+import android.util.AttributeSet;
+import android.view.Gravity;
+import android.view.View;
+import android.view.ViewGroup;
+
+public class RelativeLayout extends ViewGroup {
+    public static final int TRUE = -1, LEFT_OF = 0, RIGHT_OF = 1, ABOVE = 2, BELOW = 3, ALIGN_BASELINE = 4, ALIGN_LEFT = 5, ALIGN_TOP = 6, ALIGN_RIGHT = 7, ALIGN_BOTTOM = 8, ALIGN_PARENT_LEFT = 9, ALIGN_PARENT_TOP = 10, ALIGN_PARENT_RIGHT = 11,
+        ALIGN_PARENT_BOTTOM = 12, CENTER_IN_PARENT = 13, CENTER_HORIZONTAL = 14, CENTER_VERTICAL = 15, START_OF = 16, END_OF = 17, ALIGN_START = 18, ALIGN_END = 19, ALIGN_PARENT_START = 20, ALIGN_PARENT_END = 21;
+    private static final int[] A = {android.R.attr.layout_toLeftOf, android.R.attr.layout_toRightOf, android.R.attr.layout_above, android.R.attr.layout_below, android.R.attr.layout_alignBaseline, android.R.attr.layout_alignLeft, android.R.attr.layout_alignTop,
+        android.R.attr.layout_alignRight, android.R.attr.layout_alignBottom, android.R.attr.layout_alignParentLeft, android.R.attr.layout_alignParentTop, android.R.attr.layout_alignParentRight, android.R.attr.layout_alignParentBottom, android.R.attr.layout_centerInParent,
+        android.R.attr.layout_centerHorizontal, android.R.attr.layout_centerVertical, android.R.attr.layout_toStartOf, android.R.attr.layout_toEndOf, android.R.attr.layout_alignStart, android.R.attr.layout_alignEnd, android.R.attr.layout_alignParentStart, android.R.attr.layout_alignParentEnd};
+    public static class LayoutParams extends MarginLayoutParams {
+        final int[] rules = new int[22];
+        int l, t, r, b;
+        public LayoutParams(int w, int h) { super(w, h); }
+        public LayoutParams(ViewGroup.LayoutParams p) { super(p); }
+        public LayoutParams(Context c, AttributeSet a) {
+            super(c, a);
+            TypedArray x = c.obtainStyledAttributes(a, A);
+            for (int i = 0; i < 22; i++) rules[i] = i >= 9 && i <= 15 || i >= 20 ? x.getBoolean(i, false) ? TRUE : 0 : x.getResourceId(i, 0);
+        }
+        public void addRule(int v) { rules[v] = TRUE; }
+        public void addRule(int v, int s) { rules[v] = s; }
+        public void removeRule(int v) { rules[v] = 0; }
+        public int getRule(int v) { return rules[v]; }
+        int rule(int a, int b) { return rules[a] != 0 ? rules[a] : rules[b]; }
+    }
+    public RelativeLayout(Context c) { super(c); }
+    public RelativeLayout(Context c, AttributeSet a) { super(c, a); }
+    public RelativeLayout(Context c, AttributeSet a, int d) { super(c, a, d); }
+    @Override protected LayoutParams generateDefaultLayoutParams() { return new LayoutParams(-2, -2); }
+    @Override public LayoutParams generateLayoutParams(AttributeSet a) { return new LayoutParams(getContext(), a); }
+    @Override protected LayoutParams generateLayoutParams(ViewGroup.LayoutParams p) { return new LayoutParams(p); }
+    @Override protected boolean checkLayoutParams(ViewGroup.LayoutParams p) { return p instanceof LayoutParams; }
+
+    private LayoutParams ref(int id, java.util.Set<View> done, int w, int h, int ws, int hs) {
+        if (id <= 0) return null;
+        for (int i = 0; i < getChildCount(); i++) {
+            View v = getChildAt(i);
+            if (v.getId() != id || v.getVisibility() == GONE) continue;
+            place(v, done, w, h, ws, hs);
+            return (LayoutParams) v.getLayoutParams();
+        }
+        return null;
+    }
+    /** Resolves one child, its dependencies first. -1 marks an unconstrained edge. */
+    private void place(View v, java.util.Set<View> done, int w, int h, int ws, int hs) {
+        if (!done.add(v)) return;
+        LayoutParams p = (LayoutParams) v.getLayoutParams(), o;
+        int l = -1, r = -1, t = -1, b = -1;
+        if ((o = ref(p.rule(RIGHT_OF, END_OF), done, w, h, ws, hs)) != null) l = o.r + o.rightMargin + p.leftMargin;
+        else if ((o = ref(p.rule(ALIGN_LEFT, ALIGN_START), done, w, h, ws, hs)) != null) l = o.l + p.leftMargin;
+        else if (p.rule(ALIGN_PARENT_LEFT, ALIGN_PARENT_START) != 0) l = getPaddingLeft() + p.leftMargin;
+        if ((o = ref(p.rule(LEFT_OF, START_OF), done, w, h, ws, hs)) != null) r = o.l - o.leftMargin - p.rightMargin;
+        else if ((o = ref(p.rule(ALIGN_RIGHT, ALIGN_END), done, w, h, ws, hs)) != null) r = o.r - p.rightMargin;
+        else if (p.rule(ALIGN_PARENT_RIGHT, ALIGN_PARENT_END) != 0) r = w - getPaddingRight() - p.rightMargin;
+        if ((o = ref(p.rules[BELOW], done, w, h, ws, hs)) != null) t = o.b + o.bottomMargin + p.topMargin;
+        else if ((o = ref(p.rules[ALIGN_TOP], done, w, h, ws, hs)) != null) t = o.t + p.topMargin;
+        else if ((o = ref(p.rules[ALIGN_BASELINE], done, w, h, ws, hs)) != null) t = o.t + p.topMargin;
+        else if (p.rules[ALIGN_PARENT_TOP] != 0) t = getPaddingTop() + p.topMargin;
+        if ((o = ref(p.rules[ABOVE], done, w, h, ws, hs)) != null) b = o.t - o.topMargin - p.bottomMargin;
+        else if ((o = ref(p.rules[ALIGN_BOTTOM], done, w, h, ws, hs)) != null) b = o.b - p.bottomMargin;
+        else if (p.rules[ALIGN_PARENT_BOTTOM] != 0) b = h - getPaddingBottom() - p.bottomMargin;
+        v.measure(spec(l, r, p.width, w, p.leftMargin + getPaddingLeft(), p.rightMargin + getPaddingRight()), spec(t, b, p.height, h, p.topMargin + getPaddingTop(), p.bottomMargin + getPaddingBottom()));
+        int mw = v.getMeasuredWidth(), mh = v.getMeasuredHeight();
+        boolean ch = p.rules[CENTER_HORIZONTAL] != 0 || p.rules[CENTER_IN_PARENT] != 0, cv = p.rules[CENTER_VERTICAL] != 0 || p.rules[CENTER_IN_PARENT] != 0;
+        p.l = l >= 0 ? l : r >= 0 ? r - mw : ch ? (w - mw) / 2 : getPaddingLeft() + p.leftMargin;
+        p.t = t >= 0 ? t : b >= 0 ? b - mh : cv ? (h - mh) / 2 : getPaddingTop() + p.topMargin;
+        p.r = p.l + mw;
+        p.b = p.t + mh;
+    }
+    private static int spec(int a, int b, int dim, int size, int before, int after) {
+        if (a >= 0 && b >= 0 && dim < 0) return MeasureSpec.makeMeasureSpec(Math.max(0, b - a), MeasureSpec.EXACTLY);
+        if (dim >= 0) return MeasureSpec.makeMeasureSpec(dim, MeasureSpec.EXACTLY);
+        int room = Math.max(0, (b >= 0 ? b : size - after) - (a >= 0 ? a : before));
+        return MeasureSpec.makeMeasureSpec(room, dim == -1 ? MeasureSpec.EXACTLY : MeasureSpec.AT_MOST);
+    }
+    private void pass(int w, int h, int ws, int hs) {
+        java.util.Set<View> done = new java.util.HashSet<>();
+        for (int i = 0; i < getChildCount(); i++) if (getChildAt(i).getVisibility() != GONE) place(getChildAt(i), done, w, h, ws, hs);
+    }
+    @Override protected void onMeasure(int ws, int hs) {
+        int w = MeasureSpec.getMode(ws) == 0 ? 1 << 20 : MeasureSpec.getSize(ws), h = MeasureSpec.getMode(hs) == 0 ? 1 << 20 : MeasureSpec.getSize(hs);
+        pass(w, h, ws, hs);
+        int mw = 0, mh = 0;
+        for (int i = 0; i < getChildCount(); i++) {
+            View v = getChildAt(i);
+            if (v.getVisibility() == GONE) continue;
+            LayoutParams p = (LayoutParams) v.getLayoutParams();
+            // Edges tied to the far side of the parent do not add to a wrapped size.
+            boolean far = p.rule(ALIGN_PARENT_RIGHT, ALIGN_PARENT_END) != 0 || p.rules[CENTER_HORIZONTAL] != 0 || p.rules[CENTER_IN_PARENT] != 0;
+            boolean low = p.rules[ALIGN_PARENT_BOTTOM] != 0 || p.rules[CENTER_VERTICAL] != 0 || p.rules[CENTER_IN_PARENT] != 0;
+            mw = Math.max(mw, (far ? v.getMeasuredWidth() + p.leftMargin + getPaddingLeft() : p.r) + p.rightMargin + getPaddingRight());
+            mh = Math.max(mh, (low ? v.getMeasuredHeight() + p.topMargin + getPaddingTop() : p.b) + p.bottomMargin + getPaddingBottom());
+        }
+        int rw = resolveSize(Math.max(mw, getSuggestedMinimumWidth()), ws), rh = resolveSize(Math.max(mh, getSuggestedMinimumHeight()), hs);
+        if (rw != w || rh != h) pass(rw, rh, ws, hs);
+        setMeasuredDimension(rw, rh);
+    }
+    @Override protected void onLayout(boolean c, int l, int t, int r, int b) {
+        for (int i = 0; i < getChildCount(); i++) {
+            View v = getChildAt(i);
+            LayoutParams p = (LayoutParams) v.getLayoutParams();
+            if (v.getVisibility() != GONE) v.layout(p.l, p.t, p.r, p.b);
+        }
+    }
+}

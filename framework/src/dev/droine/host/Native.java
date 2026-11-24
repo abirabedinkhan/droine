@@ -1,0 +1,24 @@
+package dev.droine.host;
+
+/** Functions implemented by droine-platform (see crates/droine-platform/src/bridge.rs). */
+public final class Native {
+    private Native() {}
+    public static native void log(int prio, String tag, String msg);
+    public static native byte[] nextEvent();
+    public static native void submit(byte[] displayList);
+    public static native void setTitle(String title);
+    public static native void quit();
+    public static native void putImage(int id, int w, int h, int[] argb);
+    public static native void freeImage(int id);
+    public static native int[] decodeImage(byte[] data);
+    public static native float[] advances(String text, float size, int flags);
+    public static native byte[] resValue(int id);
+    public static native String resName(int id);
+    public static native int resFind(String type, String name);
+    public static native byte[] resXml(String path);
+    public static native byte[] readEntry(String path);
+    public static native String listEntries(String dir);
+    public static native String getClipboard();
+    public static native void setClipboard(String text);
+    public static native boolean ask(String title, String message);
+}

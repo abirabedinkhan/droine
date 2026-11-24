@@ -1,0 +1,75 @@
+package android.content.res;
+
+import android.util.AttributeSet;
+import android.util.TypedValue;
+import java.nio.ByteBuffer;
+import java.nio.ByteOrder;
+import java.util.ArrayList;
+import java.util.List;
+
+/** Pull parser over the event stream produced by the host. */
+public class XmlResourceParser implements AttributeSet, AutoCloseable {
+    public static final int START_DOCUMENT = 0, END_DOCUMENT = 1, START_TAG = 2, END_TAG = 3, TEXT = 4;
+    private record At(String ns, String name, int id, TypedValue v) {}
+    private final ByteBuffer b;
+    private final Resources res;
+    private List<At> attrs = List.of();
+    private String name, text;
+    private int type = START_DOCUMENT, depth;
+    XmlResourceParser(byte[] data, Resources r) { b = ByteBuffer.wrap(data).order(ByteOrder.LITTLE_ENDIAN); res = r; }
+    public int next() {
+        if (type == END_TAG) depth--;
+        attrs = List.of();
+        if (!b.hasRemaining()) return type = END_DOCUMENT;
+        switch (b.get()) {
+            case 1 -> {
+                name = Resources.str(b);
+                int n = b.getInt();
+                List<At> l = new ArrayList<>(n);
+                for (int i = 0; i < n; i++) {
+                    String ns = Resources.str(b), nm = Resources.str(b);
+                    int id = b.getInt();
+                    TypedValue v = Resources.value(b);
+                    if (v.type == TypedValue.TYPE_REFERENCE) v.resourceId = v.data;
+                    l.add(new At(ns, nm, id, v));
+                }
+                attrs = l;
+                depth++;
+                type = START_TAG;
+            }
+            case 2 -> { name = Resources.str(b); type = END_TAG; }
+            default -> { text = Resources.str(b); type = TEXT; }
+        }
+        return type;
+    }
+    public int nextTag() { int t; do t = next(); while (t == TEXT); return t; }
+    public int getEventType() { return type; }
+    public int getDepth() { return depth; }
+    public String getName() { return name; }
+    public String getText() { return text; }
+    public String getPositionDescription() { return "compiled XML <" + name + ">"; }
+    public int getLineNumber() { return -1; }
+    public void close() {}
+    TypedValue typed(int id) { for (At a : attrs) if (a.id == id) return a.v; return null; }
+    private At find(String ns, String n) { for (At a : attrs) if (a.name.equals(n) && (ns == null || ns.equals(a.ns))) return a; return null; }
+    private String text(TypedValue v) {
+        if (v.type == TypedValue.TYPE_REFERENCE) return "@" + v.data;
+        CharSequence c = v.coerceToString();
+        return c == null ? null : c.toString();
+    }
+    public int getAttributeCount() { return attrs.size(); }
+    public String getAttributeName(int i) { return attrs.get(i).name; }
+    public String getAttributeNamespace(int i) { return attrs.get(i).ns; }
+    public String getAttributeValue(int i) { return text(attrs.get(i).v); }
+    public String getAttributeValue(String ns, String n) { At a = find(ns, n); return a == null ? null : text(a.v); }
+    public int getAttributeNameResource(int i) { return attrs.get(i).id; }
+    public int getAttributeResourceValue(int i, int d) { TypedValue v = attrs.get(i).v; return v.type == TypedValue.TYPE_REFERENCE ? v.data : d; }
+    public int getAttributeResourceValue(String ns, String n, int d) { At a = find(ns, n); return a != null && a.v.type == TypedValue.TYPE_REFERENCE ? a.v.data : d; }
+    public int getAttributeIntValue(String ns, String n, int d) { At a = find(ns, n); return a != null && a.v.type >= 16 ? a.v.data : d; }
+    public boolean getAttributeBooleanValue(String ns, String n, boolean d) { At a = find(ns, n); return a != null && a.v.type >= 16 ? a.v.data != 0 : d; }
+    public float getAttributeFloatValue(String ns, String n, float d) { At a = find(ns, n); return a == null ? d : a.v.type == TypedValue.TYPE_FLOAT ? a.v.getFloat() : d; }
+    public int getStyleAttribute() { At a = find("", "style"); return a == null ? 0 : a.v.data; }
+    public String getIdAttribute() { return getAttributeValue(null, "id"); }
+    public String getClassAttribute() { return getAttributeValue("", "class"); }
+    Resources resources() { return res; }
+}

@@ -1,0 +1,154 @@
+package dev.droine.host;
+
+import android.app.Activity;
+import android.app.Dialog;
+import android.content.Context;
+import android.content.ContextWrapper;
+import android.content.res.Resources;
+import android.graphics.Canvas;
+import android.os.Handler;
+import android.os.Looper;
+import android.os.SystemClock;
+import android.view.Gravity;
+import android.view.KeyEvent;
+import android.view.MotionEvent;
+import android.view.View;
+import android.view.ViewGroup;
+import android.widget.EditText;
+import java.util.ArrayList;
+import java.util.List;
+
+/** Composes window layers into frames and routes input. Main thread only. */
+public final class Screen {
+    private static final Screen INSTANCE = new Screen();
+    private static final class Layer { View view; Activity activity; Dialog dialog; boolean toast; int x, y; }
+    private final List<Layer> layers = new ArrayList<>();
+    private final Handler handler = new Handler(Looper.getMainLooper());
+    private boolean scheduled, layoutDirty = true;
+    private Layer touched;
+    private View focused;
+    private long lastFrame;
+
+    public static Screen get() { return INSTANCE; }
+
+    public void invalidate() {
+        if (scheduled) return;
+        scheduled = true;
+        long wait = Math.max(0, lastFrame + 16 - SystemClock.uptimeMillis());
+        handler.postDelayed(this::frame, wait);
+    }
+    public void requestLayout() { layoutDirty = true; invalidate(); }
+    public void resize() { for (Layer l : layers) l.view.forceLayout(); requestLayout(); }
+
+    private void add(Layer l) {
+        // Activities sit below dialogs, and dialogs below toasts.
+        int at = layers.size();
+        while (at > 0 && rank(layers.get(at - 1)) > rank(l)) at--;
+        layers.add(at, l);
+        l.view.dispatchAttachedToWindow();
+        requestLayout();
+    }
+    private static int rank(Layer l) { return l.toast ? 2 : l.dialog != null ? 1 : 0; }
+    public void addActivity(Activity a) { Layer l = new Layer(); l.view = a.getWindow().getDecorView(); l.activity = a; add(l); }
+    public void addDialog(Dialog d, View v) { Layer l = new Layer(); l.view = v; l.dialog = d; add(l); }
+    public void addToast(View v, long ms) { Layer l = new Layer(); l.view = v; l.toast = true; add(l); handler.postDelayed(() -> remove(v), ms); }
+    public boolean has(View v) { return layers.stream().anyMatch(l -> l.view == v); }
+    public void remove(View v) {
+        for (Layer l : new ArrayList<>(layers))
+            if (l.view == v) {
+                layers.remove(l);
+                if (touched == l) touched = null;
+                if (focused != null && focused.getRootView() == v) focused = null;
+                v.dispatchDetachedFromWindow();
+                requestLayout();
+            }
+    }
+    /** Drops dialogs whose activity is gone. */
+    public void removeOwned(Activity a) {
+        for (Layer l : new ArrayList<>(layers)) {
+            Context c = l.dialog == null ? null : l.dialog.getContext();
+            while (c instanceof ContextWrapper w && c != a) c = w.getBaseContext();
+            if (c == a && l.dialog != null) remove(l.view);
+        }
+    }
+
+    private void frame() {
+        scheduled = false;
+        lastFrame = SystemClock.uptimeMillis();
+        int w = Resources.getSystem().getDisplayMetrics().widthPixels, h = Resources.getSystem().getDisplayMetrics().heightPixels;
+        if (w == 0) return;
+        if (layoutDirty) {
+            layoutDirty = false;
+            for (Layer l : new ArrayList<>(layers)) layout(l, w, h);
+        }
+        Canvas c = new Canvas();
+        c.begin(w, h);
+        for (Layer l : new ArrayList<>(layers)) {
+            if (l.dialog != null) c.drawColor(0x80000000);
+            c.save();
+            c.translate(l.x, l.y);
+            l.view.draw(c);
+            c.restore();
+        }
+        Native.submit(c.finish());
+        if (layoutDirty) invalidate();
+    }
+
+    private static void layout(Layer l, int w, int h) {
+        View v = l.view;
+        if (l.activity != null) {
+            v.measure(View.MeasureSpec.makeMeasureSpec(w, View.MeasureSpec.EXACTLY), View.MeasureSpec.makeMeasureSpec(h, View.MeasureSpec.EXACTLY));
+            v.layout(0, 0, w, h);
+            return;
+        }
+        int m = (int) (24 * Resources.getSystem().getDisplayMetrics().density);
+        ViewGroup.LayoutParams p = l.dialog == null ? null : l.dialog.getWindow().getAttributes();
+        boolean fw = p != null && p.width == -1, fh = p != null && p.height == -1;
+        v.measure(View.MeasureSpec.makeMeasureSpec(fw ? w : w - 2 * m, fw ? View.MeasureSpec.EXACTLY : View.MeasureSpec.AT_MOST),
+            View.MeasureSpec.makeMeasureSpec(fh ? h : h - 2 * m, fh ? View.MeasureSpec.EXACTLY : View.MeasureSpec.AT_MOST));
+        int mw = v.getMeasuredWidth(), mh = v.getMeasuredHeight();
+        l.x = (w - mw) / 2;
+        l.y = l.toast ? h - mh - 3 * m : (h - mh) / 2;
+        v.layout(0, 0, mw, mh);
+    }
+
+    private Layer target() {
+        for (int i = layers.size() - 1; i >= 0; i--) if (!layers.get(i).toast) return layers.get(i);
+        return null;
+    }
+
+    public void touch(MotionEvent e) {
+        int a = e.getActionMasked();
+        if (a == MotionEvent.ACTION_DOWN) touched = target();
+        Layer l = a == MotionEvent.ACTION_SCROLL ? target() : touched;
+        if (l == null || !layers.contains(l)) return;
+        e.offsetLocation(-l.x, -l.y);
+        if (a == MotionEvent.ACTION_SCROLL) l.view.dispatchGenericMotionEvent(e);
+        else if (l.activity != null) l.activity.dispatchTouchEvent(e);
+        else l.view.dispatchTouchEvent(e);
+        if (a == MotionEvent.ACTION_UP) touched = null;
+    }
+
+    public void key(KeyEvent e) {
+        Layer l = target();
+        if (l == null) return;
+        if (l.dialog != null) {
+            if (e.getKeyCode() != KeyEvent.KEYCODE_BACK) l.view.dispatchKeyEvent(e);
+            else if (e.getAction() == KeyEvent.ACTION_UP) l.dialog.onBackPressed();
+        } else l.activity.dispatchKeyEvent(e);
+    }
+
+    public void text(String s) {
+        if (focused instanceof EditText t && t.isEnabled()) t.commitText(s);
+    }
+
+    public View focused() { return focused; }
+    public void focus(View v) {
+        if (focused == v) return;
+        View old = focused;
+        focused = v;
+        if (old != null) old.focusChanged(false);
+        if (v != null) v.focusChanged(true);
+        invalidate();
+    }
+}

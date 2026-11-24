@@ -1,0 +1,121 @@
+package android.view;
+
+import android.content.Context;
+import android.content.res.XmlResourceParser;
+import android.util.AttributeSet;
+import android.widget.CheckedTextView;
+import android.widget.TextView;
+import java.lang.reflect.InvocationTargetException;
+
+public class LayoutInflater {
+    public interface Factory { View onCreateView(String n, Context c, AttributeSet a); }
+    public interface Factory2 extends Factory { View onCreateView(View p, String n, Context c, AttributeSet a); }
+    private static final int[] THEME = {android.R.attr.theme};
+    private static final String[] PACKAGES = {"android.widget.", "android.view.", "android.webkit."};
+    private final Context ctx;
+    private Factory2 f2;
+    private Factory f1;
+    public LayoutInflater(Context c) { ctx = c; }
+    public static LayoutInflater from(Context c) { return (LayoutInflater) c.getSystemService(Context.LAYOUT_INFLATER_SERVICE); }
+    public LayoutInflater cloneInContext(Context c) { LayoutInflater l = new LayoutInflater(c); l.f1 = f1; l.f2 = f2; return l; }
+    public Context getContext() { return ctx; }
+    public final Factory getFactory() { return f1; }
+    public final Factory2 getFactory2() { return f2; }
+    public void setFactory(Factory f) { f1 = f; }
+    public void setFactory2(Factory2 f) { f2 = f; }
+    public View inflate(int res, ViewGroup root) { return inflate(res, root, root != null); }
+    public View inflate(int res, ViewGroup root, boolean attach) {
+        View b = builtin(res);
+        if (b != null) { if (root != null && attach) { root.addView(b); return root; } return b; }
+        return inflate(ctx.getResources().getLayout(res), root, attach);
+    }
+    /** Framework list layouts. */
+    private View builtin(int res) {
+        if (res >>> 24 != 1) return null;
+        float d = ctx.getResources().getDisplayMetrics().density;
+        TextView t = res == android.R.layout.simple_list_item_1 || res == android.R.layout.simple_spinner_item || res == android.R.layout.simple_spinner_dropdown_item ? new TextView(ctx)
+            : res == android.R.layout.simple_list_item_single_choice || res == android.R.layout.simple_list_item_multiple_choice || res == android.R.layout.simple_list_item_checked ? new CheckedTextView(ctx) : null;
+        if (t == null) throw new dev.droine.rt.UnsupportedError("framework layout 0x" + Integer.toHexString(res), "not provided");
+        t.setId(android.R.id.text1);
+        t.setTextSize(16);
+        t.setGravity(Gravity.CENTER_VERTICAL);
+        t.setMinimumHeight((int) (48 * d));
+        t.setPadding((int) (16 * d), 0, (int) (16 * d), 0);
+        t.setLayoutParams(new ViewGroup.LayoutParams(-1, -2));
+        return t;
+    }
+    public View inflate(XmlResourceParser p, ViewGroup root, boolean attach) {
+        while (p.next() != XmlResourceParser.START_TAG) if (p.getEventType() == XmlResourceParser.END_DOCUMENT) throw new InflateException("No start tag found!");
+        if (p.getName().equals("merge")) {
+            if (root == null || !attach) throw new InflateException("<merge /> can be used only with a valid ViewGroup root and attachToRoot=true");
+            children(p, root);
+            return root;
+        }
+        View v = create(root, p.getName(), ctx, p);
+        ViewGroup.LayoutParams lp = root == null ? null : root.generateLayoutParams(p);
+        if (lp != null && !attach) v.setLayoutParams(lp);
+        if (v instanceof ViewGroup g) children(p, g); else skip(p);
+        v.onFinishInflate();
+        if (root != null && attach) { root.addView(v, lp); return root; }
+        return v;
+    }
+    private static void skip(XmlResourceParser p) {
+        int d = p.getDepth();
+        for (int e; (e = p.next()) != XmlResourceParser.END_DOCUMENT && !(e == XmlResourceParser.END_TAG && p.getDepth() <= d); ) { }
+    }
+    private void children(XmlResourceParser p, ViewGroup g) {
+        int d = p.getDepth();
+        for (int e; (e = p.next()) != XmlResourceParser.END_DOCUMENT && !(e == XmlResourceParser.END_TAG && p.getDepth() <= d); ) {
+            if (e != XmlResourceParser.START_TAG) continue;
+            switch (p.getName()) {
+                case "include" -> {
+                    int layout = p.getAttributeResourceValue("", "layout", 0), id = p.getAttributeResourceValue(null, "id", 0);
+                    boolean own = p.getAttributeValue(null, "layout_width") != null;
+                    ViewGroup.LayoutParams lp = own ? g.generateLayoutParams(p) : null;
+                    skip(p);
+                    int n = g.getChildCount();
+                    inflate(layout, g, true);
+                    View v = g.getChildAt(n);
+                    if (v != null && g.getChildCount() == n + 1) { if (id != 0) v.setId(id); if (lp != null) v.setLayoutParams(lp); }
+                }
+                case "requestFocus" -> { skip(p); g.requestFocus(); }
+                case "tag" -> skip(p);
+                default -> {
+                    View v = create(g, p.getName(), g.getContext(), p);
+                    ViewGroup.LayoutParams lp = g.generateLayoutParams(p);
+                    if (v instanceof ViewGroup x) children(p, x); else skip(p);
+                    v.onFinishInflate();
+                    g.addView(v, lp);
+                }
+            }
+        }
+    }
+    private View create(View parent, String name, Context c, XmlResourceParser p) {
+        if (name.equals("view")) name = p.getClassAttribute();
+        if (name.equals("fragment")) throw new dev.droine.rt.UnsupportedError("<fragment>", "framework fragments are not implemented");
+        int th = c.obtainStyledAttributes(p, THEME).getResourceId(0, 0);
+        if (th != 0 && p.getAttributeResourceValue(null, "theme", 0) != 0) c = new ContextThemeWrapper(c, th);
+        View v = f2 != null ? f2.onCreateView(parent, name, c, p) : f1 != null ? f1.onCreateView(name, c, p) : null;
+        if (v == null && ctx instanceof Factory2 a) v = a.onCreateView(parent, name, c, p);
+        if (v != null) return v;
+        if (name.indexOf('.') >= 0) return make(name, c, p);
+        for (String k : PACKAGES) {
+            try {
+                Class.forName(k + name);
+            } catch (ClassNotFoundException e) {
+                continue;
+            }
+            return make(k + name, c, p);
+        }
+        throw new dev.droine.rt.UnsupportedError("<" + name + ">", "view class is not implemented");
+    }
+    private static View make(String n, Context c, AttributeSet a) {
+        try {
+            return (View) Class.forName(n).getConstructor(Context.class, AttributeSet.class).newInstance(c, a);
+        } catch (InvocationTargetException e) {
+            throw new InflateException("Error inflating class " + n, e.getCause());
+        } catch (ReflectiveOperationException e) {
+            throw new InflateException("Error inflating class " + n, e);
+        }
+    }
+}

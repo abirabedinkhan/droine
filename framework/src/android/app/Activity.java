@@ -1,0 +1,124 @@
+package android.app;
+
+import android.content.ComponentName;
+import android.content.Context;
+import android.content.Intent;
+import android.content.SharedPreferences;
+import android.content.res.Configuration;
+import android.net.Uri;
+import android.os.Bundle;
+import android.os.Handler;
+import android.os.Looper;
+import android.util.AttributeSet;
+import android.view.*;
+
+public class Activity extends ContextThemeWrapper implements LayoutInflater.Factory2, Window.Callback, KeyEvent.Callback {
+    public static final int RESULT_OK = -1, RESULT_CANCELED = 0, RESULT_FIRST_USER = 1;
+    private final Handler handler = new Handler(Looper.getMainLooper());
+    Intent intent;
+    ComponentName component;
+    Window window;
+    boolean finished, destroyed, resumed;
+    int resultCode, requestCode = -1;
+    Intent resultData;
+    Activity caller;
+    private CharSequence title;
+
+    final void attach(Context base, Intent i, ComponentName c, int theme) {
+        attachBaseContext(base);
+        intent = i;
+        component = c;
+        if (theme != 0) setTheme(theme);
+        window = new Window(this);
+        window.setCallback(this);
+        title = System.getProperty("droine.label");
+    }
+    protected void onCreate(Bundle b) {}
+    protected void onPostCreate(Bundle b) {}
+    protected void onStart() {}
+    protected void onRestart() {}
+    protected void onRestoreInstanceState(Bundle b) {}
+    protected void onResume() {}
+    protected void onPostResume() {}
+    protected void onPause() {}
+    protected void onStop() {}
+    protected void onDestroy() {}
+    protected void onSaveInstanceState(Bundle b) {}
+    protected void onNewIntent(Intent i) {}
+    protected void onActivityResult(int req, int res, Intent d) {}
+    public void onRequestPermissionsResult(int req, String[] p, int[] r) {}
+    public void onConfigurationChanged(Configuration c) {}
+    public void onWindowFocusChanged(boolean f) {}
+    public void onAttachedToWindow() {}
+    public void onDetachedFromWindow() {}
+    public void onContentChanged() {}
+    public void onUserInteraction() {}
+    protected void onUserLeaveHint() {}
+    public void onLowMemory() {}
+    public void onTrimMemory(int l) {}
+    public void onBackPressed() { finish(); }
+    final void create(Bundle b) { onCreate(b); onPostCreate(b); }
+
+    public Window getWindow() { return window; }
+    public WindowManager getWindowManager() { return new WindowManager(); }
+    public LayoutInflater getLayoutInflater() { return LayoutInflater.from(this); }
+    public void setContentView(int id) { window.setContentView(id); onContentChanged(); }
+    public void setContentView(View v) { window.setContentView(v); onContentChanged(); }
+    public void setContentView(View v, ViewGroup.LayoutParams p) { window.setContentView(v, p); onContentChanged(); }
+    public void addContentView(View v, ViewGroup.LayoutParams p) { window.addContentView(v, p); }
+    @SuppressWarnings("unchecked") public <T extends View> T findViewById(int id) { return (T) window.getDecorView().findViewById(id); }
+    public final <T extends View> T requireViewById(int id) { T v = findViewById(id); if (v == null) throw new IllegalArgumentException("ID does not reference a View inside this Activity"); return v; }
+    public View getCurrentFocus() { return window.getDecorView().findFocus(); }
+    public final boolean requestWindowFeature(int f) { return true; }
+    public Intent getIntent() { return intent; }
+    public void setIntent(Intent i) { intent = i; }
+    public ComponentName getComponentName() { return component; }
+    public String getLocalClassName() { return component.getShortClassName(); }
+    public final Application getApplication() { return ContextImpl.app; }
+    public SharedPreferences getPreferences(int mode) { return getSharedPreferences(getLocalClassName(), mode); }
+    public CharSequence getTitle() { return title; }
+    public void setTitle(CharSequence t) { title = t; if (resumed) ActivityStack.get().retitle(); }
+    public void setTitle(int id) { setTitle(getText(id)); }
+    public final void runOnUiThread(Runnable r) { if (Looper.getMainLooper().isCurrentThread()) r.run(); else handler.post(r); }
+    @Override public void startActivity(Intent i) { startActivityForResult(i, -1); }
+    @Override public void startActivity(Intent i, Bundle o) { startActivityForResult(i, -1); }
+    public void startActivityForResult(Intent i, int req) { ActivityStack.get().start(i, this, req); }
+    public void startActivityForResult(Intent i, int req, Bundle o) { startActivityForResult(i, req); }
+    public final void setResult(int c) { resultCode = c; resultData = null; }
+    public final void setResult(int c, Intent d) { resultCode = c; resultData = d; }
+    public void finish() { if (!finished) { finished = true; ActivityStack.get().finish(this); } }
+    public void finishAffinity() { ActivityStack.get().finishAll(); }
+    public void finishAndRemoveTask() { finish(); }
+    public boolean isFinishing() { return finished; }
+    public boolean isDestroyed() { return destroyed; }
+    public boolean isChangingConfigurations() { return false; }
+    public boolean isTaskRoot() { return ActivityStack.get().isRoot(this); }
+    public boolean moveTaskToBack(boolean n) { return false; }
+    public void recreate() { ActivityStack.get().recreate(this); }
+    public void overridePendingTransition(int a, int b) {}
+    public void setRequestedOrientation(int o) {}
+    public int getRequestedOrientation() { return -1; }
+    public int getTaskId() { return 1; }
+    public final void setVolumeControlStream(int s) {}
+    public Uri getReferrer() { return null; }
+    public final void requestPermissions(String[] p, int req) {
+        handler.post(() -> {
+            int[] r = new int[p.length];
+            for (int i = 0; i < p.length; i++) r[i] = Permissions.request(p[i]);
+            onRequestPermissionsResult(req, p, r);
+        });
+    }
+    public boolean shouldShowRequestPermissionRationale(String p) { return false; }
+    public boolean dispatchTouchEvent(MotionEvent e) { onUserInteraction(); return window.superDispatchTouchEvent(e) || onTouchEvent(e); }
+    public boolean dispatchKeyEvent(KeyEvent e) {
+        onUserInteraction();
+        return window.superDispatchKeyEvent(e) || (e.getAction() == KeyEvent.ACTION_DOWN ? onKeyDown(e.getKeyCode(), e) : onKeyUp(e.getKeyCode(), e));
+    }
+    public boolean onTouchEvent(MotionEvent e) { return false; }
+    public boolean onKeyDown(int c, KeyEvent e) { return c == KeyEvent.KEYCODE_BACK; }
+    public boolean onKeyUp(int c, KeyEvent e) { if (c == KeyEvent.KEYCODE_BACK) { onBackPressed(); return true; } return false; }
+    public boolean onKeyLongPress(int c, KeyEvent e) { return false; }
+    public boolean onKeyMultiple(int c, int n, KeyEvent e) { return false; }
+    public View onCreateView(String n, Context c, AttributeSet a) { return null; }
+    public View onCreateView(View p, String n, Context c, AttributeSet a) { return onCreateView(n, c, a); }
+}

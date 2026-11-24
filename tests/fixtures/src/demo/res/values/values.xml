@@ -1,0 +1,13 @@
+<resources>
+    <string name="app_name">Droine Demo</string>
+    <string name="greeting">Hello, %1$s! Tapped %2$d times.</string>
+    <plurals name="items"><item quantity="one">%d item</item><item quantity="other">%d items</item></plurals>
+    <string-array name="colors"><item>Red</item><item>Green</item><item>Blue</item></string-array>
+    <color name="brand">#FF7A3E9D</color>
+    <dimen name="gap">16dp</dimen>
+    <style name="AppTheme" parent="android:Theme.Material.Light">
+        <item name="android:colorAccent">@color/brand</item>
+        <item name="android:windowBackground">#FFFDF8FF</item>
+    </style>
+    <style name="Title"><item name="android:textSize">26sp</item><item name="android:textStyle">bold</item><item name="android:textColor">@color/brand</item></style>
+</resources>
