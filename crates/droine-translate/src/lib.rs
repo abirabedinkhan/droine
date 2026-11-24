@@ -11,9 +11,10 @@ mod method;
 use classfile::{Attrs, Buf, ClassWriter, PoolFull};
 use dex::{Annotation, Class, Dex, Enc};
 use droine_common::Unsupported;
-use method::{internal, to_descriptor};
+use method::{internal, to_descriptor, Skip};
 use rayon::prelude::*;
-use std::collections::{HashMap, HashSet};
+use std::cell::RefCell;
+use std::collections::{BTreeSet, HashMap, HashSet};
 
 /// Class file version emitted (Java 8).
 pub const CLASS_VERSION: u16 = 52;
@@ -158,18 +159,42 @@ pub fn translate(dexes: &[Dex], api: &api::ApiIndex) -> Translation {
         .flat_map(|d| d.classes.iter().map(move |c| (d, c)))
         .filter(|(_, c)| seen.insert(&c.name))
         .collect();
-    let parts: Vec<_> = work
-        .par_iter()
-        .map(|(d, c)| {
-            let mut problems = vec![];
-            let mut n = 0;
-            let name = internal(&c.name).to_owned();
-            let r = class(d, c, &h, &mut problems, &mut n);
-            (name, r, problems, n)
-        })
-        .collect();
+    let run = |d: &Dex, c: &Class, skips: &[Skip]| {
+        let mut problems = vec![];
+        let mut n = 0;
+        let name = internal(&c.name).to_owned();
+        let found = RefCell::default();
+        let r = class(d, c, &h, &mut problems, &mut n, skips, &found);
+        (name, r, problems, n, found.into_inner())
+    };
+    let mut parts: Vec<_> = work.par_iter().map(|(d, c)| run(d, c, &[])).collect();
+    // Close the set of synthesised constructors over the superclass chain, then redo the classes
+    // that gain one. Their own requests are unchanged, so one more pass is enough.
+    let mut need: HashMap<String, Vec<Skip>> = HashMap::new();
+    let mut todo: Vec<Skip> = parts.iter().flat_map(|p| p.4.iter().cloned()).collect();
+    while let Some(s) = todo.pop() {
+        let list = need.entry(s.class.clone()).or_default();
+        if list.contains(&s) {
+            continue;
+        }
+        list.push(s.clone());
+        match h.superclass(&s.class) {
+            Some(sup) if sup != s.target => todo.push(Skip {
+                class: sup.to_owned(),
+                ..s
+            }),
+            _ => {}
+        }
+    }
+    work.par_iter()
+        .zip(parts.par_iter_mut())
+        .for_each(|((d, c), p)| {
+            if let Some(s) = need.get(internal(&c.name)) {
+                *p = run(d, c, s);
+            }
+        });
     let mut t = Translation::default();
-    for (name, r, problems, n) in parts {
+    for (name, r, problems, n, _) in parts {
         t.problems.extend(problems);
         t.methods += n;
         match r {
@@ -189,6 +214,8 @@ fn class(
     h: &Hierarchy,
     problems: &mut Vec<Unsupported>,
     count: &mut usize,
+    skips: &[Skip],
+    found: &RefCell<BTreeSet<Skip>>,
 ) -> Result<Vec<u8>, PoolFull> {
     let name = internal(&c.name);
     let mut cw = ClassWriter::default();
@@ -225,7 +252,7 @@ fn class(
         }
         common(d, &mut cw, &mut a, &f.annotations)?;
         let mut b = Buf::default();
-        b.u2((f.access & 0x50df) as u16).u2(n).u2(t);
+        b.u2(widen(f.access & 0x50df)).u2(n).u2(t);
         a.write(&mut b);
         cw.fields.push(b);
     }
@@ -243,6 +270,7 @@ fn class(
                 is_static: m.access & 8 != 0,
                 is_ctor: r.name == "<init>",
                 code,
+                skips: found,
             };
             let body = match ctx.translate(&mut cw) {
                 Ok(b) => {
@@ -291,7 +319,17 @@ fn class(
         let mut b = Buf::default();
         // Only native methods rely on the flag for locking; other code uses explicit monitors.
         let drop = if native { 0x100 } else { 0x20 };
-        b.u2((m.access & 0x1dff & !drop) as u16).u2(n).u2(t);
+        b.u2(widen(m.access & 0x1dff & !drop)).u2(n).u2(t);
+        a.write(&mut b);
+        cw.methods.push(b);
+    }
+    for s in skips {
+        let body = skip_body(&mut cw, s, sup)?;
+        let (n, t) = (cw.pool.utf8("<init>")?, cw.pool.utf8(&s.marked())?);
+        let mut a = Attrs::default();
+        a.add(&mut cw.pool, "Code", &body)?;
+        let mut b = Buf::default();
+        b.u2(0x1001).u2(n).u2(t); // public synthetic
         a.write(&mut b);
         cw.methods.push(b);
     }
@@ -305,6 +343,15 @@ fn class(
     let nested = nest(d, c, &mut cw, &mut attrs)?;
     cw.attrs = attrs;
     cw.finish(if nested { 55 } else { CLASS_VERSION })
+}
+
+/// Protected becomes public: ART does not apply the JVM's receiver check to protected members.
+fn widen(access: u32) -> u16 {
+    (if access & 4 != 0 {
+        access & !4 | 1
+    } else {
+        access
+    }) as u16
 }
 
 /// `InnerClasses` and `EnclosingMethod`.
@@ -464,6 +511,45 @@ fn element(d: &Dex, cw: &mut ClassWriter, b: &mut Buf, v: &Enc) -> Result<(), Po
         _ => return Err(PoolFull),
     };
     Ok(())
+}
+
+/// Body of a synthesised constructor: passes everything on to the superclass.
+fn skip_body(cw: &mut ClassWriter, s: &Skip, sup: &str) -> Result<Vec<u8>, PoolFull> {
+    let mut c = Buf::default();
+    c.u1(42);
+    let (mut l, mut i) = (1u16, 1);
+    let d = s.desc.as_bytes();
+    while d[i] != b')' {
+        let (op, w) = match d[i] {
+            b'J' => (22, 2),
+            b'F' => (23, 1),
+            b'D' => (24, 2),
+            b'L' | b'[' => (25, 1),
+            _ => (21, 1),
+        };
+        while d[i] == b'[' {
+            i += 1;
+        }
+        if d[i] == b'L' {
+            while d[i] != b';' {
+                i += 1;
+            }
+        }
+        i += 1;
+        c.u1(0xc4).u1(op).u2(l);
+        l += w;
+    }
+    let direct = sup == s.target;
+    if !direct {
+        c.u1(1);
+    }
+    let desc = if direct { s.desc.clone() } else { s.marked() };
+    c.u1(0xb7).u2(cw.pool.member(10, sup, "<init>", &desc)?);
+    c.u1(0xb1);
+    let mut b = Buf::default();
+    b.u2(l + 1).u2(l + 1).u4(c.0.len() as u32).raw(&c.0);
+    b.u2(0).u2(0);
+    Ok(b.0)
 }
 
 /// Body of a native method: passes its arguments to `NativeBridge`.

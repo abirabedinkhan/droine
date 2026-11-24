@@ -263,6 +263,25 @@ pub(crate) struct Method<'a> {
     pub is_static: bool,
     pub is_ctor: bool,
     pub code: &'a Code,
+    /// Collects constructors that must be synthesised.
+    pub skips: &'a std::cell::RefCell<std::collections::BTreeSet<Skip>>,
+}
+
+/// A constructor of `class` that runs `target`'s constructor, skipping those in between. R8 emits
+/// such calls after removing trivial constructors; the JVM needs the full chain.
+#[derive(Debug, Clone, PartialEq, Eq, PartialOrd, Ord)]
+pub(crate) struct Skip {
+    pub class: String,
+    pub target: String,
+    pub desc: String,
+}
+/// Marker parameter that keeps synthesised constructors distinct.
+const MARK: &str = "Ldev/droine/rt/Skip;";
+impl Skip {
+    /// Descriptor of the synthesised constructor.
+    pub fn marked(&self) -> String {
+        self.desc.replacen(')', &format!("{MARK})"), 1)
+    }
 }
 
 struct Gen<'a, 'b> {
@@ -1386,6 +1405,13 @@ impl Gen<'_, '_> {
                 _ if is_if => 0xb9,
                 _ => 0xb6,
             };
+            if kind == 1 && is_if && !self.dry {
+                // The JVM wants the interface of a super call to be a direct one.
+                let k = self.cw.pool.class(cls)?;
+                if !self.cw.interfaces.contains(&k) {
+                    self.cw.interfaces.push(k);
+                }
+            }
             let delta = slots(cat(&proto.ret)) - n;
             let tag = if is_if { 11 } else { 10 };
             self.member(op, tag, cls, &m.name, &proto.descriptor(), delta)?;
@@ -1419,13 +1445,39 @@ impl Gen<'_, '_> {
                 self.op(89, 1);
                 cls.to_owned()
             }
+            Ty::Uninit(_, t) if self.m.h.is_subclass(t, cls) => {
+                let t = t.to_string();
+                self.op_class(0xbb, &t, 1)?;
+                self.op(89, 1);
+                t
+            }
             Ty::Uninit(_, t) => {
                 return self.err(format!("{cls}.<init> called on new {t}"));
             }
             _ => return self.err("<init> on an initialised object"),
         };
         let n = self.args(rest, &proto.params)?;
-        self.member(0xb7, 10, cls, "<init>", &proto.descriptor(), -1 - n)?;
+        let desc = proto.descriptor();
+        // Class whose constructor the JVM requires here.
+        let required = match &old {
+            Ty::UninitThis if cls == self.m.class => cls,
+            Ty::UninitThis => self.m.h.superclass(self.m.class).unwrap_or(cls),
+            _ => new.as_str(),
+        };
+        if required == cls {
+            self.member(0xb7, 10, cls, "<init>", &desc, -1 - n)?;
+        } else if self.m.h.is_subclass(required, cls) {
+            let s = Skip {
+                class: required.to_owned(),
+                target: cls.to_owned(),
+                desc,
+            };
+            self.op(1, 1);
+            self.member(0xb7, 10, required, "<init>", &s.marked(), -2 - n)?;
+            self.m.skips.borrow_mut().insert(s);
+        } else {
+            return self.err(format!("{cls}.<init> called for {required}"));
+        }
         self.init_end = self.out.len();
         let this = old == Ty::UninitThis;
         for x in 0..self.nregs {

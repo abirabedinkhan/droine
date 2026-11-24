@@ -1,0 +1,148 @@
+import java.io.*;
+import java.nio.file.*;
+import java.util.*;
+import java.util.jar.*;
+import java.util.zip.*;
+import jdk.internal.org.objectweb.asm.*;
+import jdk.internal.org.objectweb.asm.tree.*;
+
+/**
+ * Completes the framework: {@code Complete <own classes dir> <android-all.jar> <out.jar>}.
+ *
+ * Droine's own classes always win. Pure-Java AOSP utilities are copied. Every other public class
+ * or member becomes a stub that throws UnsupportedError. Protected members become public, because
+ * ART does not apply the JVM's receiver check to them.
+ */
+public class Complete {
+    static final int API = Opcodes.ASM8, PUB = Opcodes.ACC_PUBLIC, PROT = Opcodes.ACC_PROTECTED;
+    /** Copied as they are, unless Droine has the class. */
+    static final List<String> COPY = List.of(
+        "org/json/", "org/xmlpull/", "com/android/org/kxml2/", "android/util/SparseArray", "android/util/SparseIntArray", "android/util/SparseBooleanArray", "android/util/SparseLongArray",
+        "android/util/LongSparse", "android/util/ArrayMap", "android/util/ArraySet", "android/util/MapCollections", "android/util/ContainerHelpers", "android/util/LruCache", "android/util/Base64",
+        "android/util/Json", "android/util/MalformedJson", "android/util/Pair", "android/util/Size", "android/util/Rational", "android/util/Range", "android/util/Patterns", "android/util/AtomicFile",
+        "android/util/Property", "android/util/IntProperty", "android/util/FloatProperty", "android/util/MathUtils", "android/util/StateSet", "android/util/AndroidRuntimeException", "android/util/AndroidException",
+        "android/util/NoSuchPropertyException", "android/util/Printer", "android/util/StringBuilderPrinter", "android/util/LogPrinter", "android/util/PrintWriterPrinter", "android/util/TimeUtils", "android/util/Pools",
+        "android/util/TimingLogger", "android/util/CloseGuard", "com/android/internal/util/ArrayUtils", "com/android/internal/util/GrowingArrayUtils", "com/android/internal/util/Preconditions", "com/android/internal/util/FastMath",
+        "libcore/util/", "android/database/SQLException", "android/database/sqlite/SQLite", "android/database/ContentObserver", "android/database/DataSetObservable", "android/database/Observable", "android/database/ContentObservable",
+        "android/database/Cursor", "android/database/CrossProcessCursor", "android/database/CharArrayBuffer", "android/database/StaleDataException", "android/database/AbstractCursor", "android/database/MatrixCursor", "android/database/MergeCursor",
+        "android/content/ContentValues", "android/content/UriMatcher", "android/content/ContentUris", "android/text/NoCopySpan", "android/text/GetChars", "android/text/ParcelableSpan", "android/os/CancellationSignal", "android/os/OperationCanceledException",
+        "android/os/PatternMatcher", "android/os/RemoteException", "android/os/DeadObjectException", "android/os/TransactionTooLargeException", "android/annotation/");
+    /** Real classes in COPY prefixes that need native code and stay stubs. */
+    static final List<String> NOT = List.of("android/database/CursorWindow", "android/database/sqlite/SQLiteDatabase", "android/database/sqlite/SQLiteConnection", "android/database/sqlite/SQLiteStatement", "android/database/sqlite/SQLiteProgram",
+        "android/database/sqlite/SQLiteSession", "android/database/sqlite/SQLiteGlobal", "android/database/sqlite/SQLiteDebug", "android/database/sqlite/SQLiteOpenHelper", "android/database/sqlite/SQLiteQuery", "android/database/sqlite/SQLiteDirect", "android/database/sqlite/SQLiteRaw");
+    static final List<String> SCOPE = List.of("android/", "org/json/", "org/xmlpull/", "dalvik/system/", "javax/microedition/");
+
+    static ClassNode read(byte[] b, int flags) { ClassNode n = new ClassNode(API); new ClassReader(b).accept(n, flags); return n; }
+    static boolean starts(List<String> l, String s) { for (String p : l) if (s.startsWith(p)) return true; return false; }
+    static boolean vis(int a) { return (a & (PUB | PROT)) != 0; }
+    static int widen(int a) { return (a & PROT) != 0 ? a & ~PROT | PUB : a; }
+
+    static byte[] write(ClassNode n) {
+        n.access = widen(n.access);
+        for (MethodNode m : n.methods) m.access = widen(m.access);
+        for (FieldNode f : n.fields) f.access = widen(f.access);
+        // Frames are kept as read; stubs need none.
+        ClassWriter w = new ClassWriter(0);
+        n.accept(w);
+        return w.toByteArray();
+    }
+
+    /** Turns a method into a stub. Empty lifecycle callbacks do nothing, as their AOSP bases mostly do. */
+    static void stub(ClassNode c, MethodNode m, boolean callback) {
+        m.instructions = new InsnList();
+        m.tryCatchBlocks = new ArrayList<>();
+        m.localVariables = null;
+        m.visibleLocalVariableAnnotations = m.invisibleLocalVariableAnnotations = null;
+        m.parameters = null;
+        m.access &= ~(Opcodes.ACC_NATIVE | Opcodes.ACC_SYNCHRONIZED);
+        if ((m.access & Opcodes.ACC_ABSTRACT) != 0) return;
+        int args = Type.getArgumentsAndReturnSizes(m.desc) >> 2;
+        m.maxLocals = args;
+        if (callback && m.desc.endsWith(")V")) {
+            m.instructions.add(new InsnNode(Opcodes.RETURN));
+            m.maxStack = 0;
+            return;
+        }
+        m.instructions.add(new LdcInsnNode(c.name.replace('/', '.') + "." + m.name + m.desc));
+        m.instructions.add(new MethodInsnNode(Opcodes.INVOKESTATIC, "dev/droine/rt/UnsupportedError", "stub", "(Ljava/lang/String;)Ldev/droine/rt/UnsupportedError;", false));
+        m.instructions.add(new InsnNode(Opcodes.ATHROW));
+        m.maxStack = 1;
+    }
+    static boolean isCallback(ClassNode c, MethodNode m) {
+        return m.name.matches("on[A-Z].*|drawableHotspotChanged|dispatch(Restore|Save|Thaw|Freeze).*") && (m.access & (Opcodes.ACC_STATIC | Opcodes.ACC_FINAL)) == 0 && (c.access & Opcodes.ACC_FINAL) == 0;
+    }
+    /** A field that keeps its constant or becomes a plain default. */
+    static FieldNode field(FieldNode f) { f.access &= ~Opcodes.ACC_FINAL | (f.value != null ? Opcodes.ACC_FINAL : 0); return f; }
+
+    public static void main(String[] a) throws Exception {
+        Path own = Path.of(a[0]);
+        TreeMap<String, byte[]> out = new TreeMap<>();
+        Map<String, ClassNode> mine = new HashMap<>();
+        try (var s = Files.walk(own)) {
+            for (Path p : (Iterable<Path>) s.filter(x -> x.toString().endsWith(".class"))::iterator) { ClassNode n = read(Files.readAllBytes(p), 0); mine.put(n.name, n); }
+        }
+        int copied = 0, stubs = 0, members = 0;
+        Map<String, byte[]> aosp = new HashMap<>();
+        try (ZipFile z = new ZipFile(a[1])) {
+            for (ZipEntry e : Collections.list(z.entries())) if (e.getName().endsWith(".class")) aosp.put(e.getName().substring(0, e.getName().length() - 6), z.getInputStream(e).readAllBytes());
+        }
+        for (var e : aosp.entrySet()) {
+            String n = e.getKey();
+            if (mine.containsKey(n)) continue;
+            if (starts(COPY, n) && !starts(NOT, n)) { out.put(n, write(read(e.getValue(), 0))); copied++; continue; }
+            if (!starts(SCOPE, n) || n.matches(".*/V[0-9].*") || n.startsWith("android/R$") || n.equals("android/R")) continue;
+            // Nested classes of Droine's own classes follow their visibility too.
+            ClassNode c = read(e.getValue(), ClassReader.SKIP_CODE);
+            boolean anonymous = n.matches(".*\\$\\d.*");
+            if (anonymous || !vis(c.access) && n.indexOf('$') < 0) { if ((c.access & PUB) == 0) continue; }
+            c.fields.removeIf(f -> !vis(f.access));
+            c.fields.forEach(Complete::field);
+            c.methods.removeIf(m -> m.name.equals("<clinit>") || !vis(m.access) && (m.access & Opcodes.ACC_ABSTRACT) == 0);
+            for (MethodNode m : c.methods) stub(c, m, isCallback(c, m));
+            if (c.recordComponents != null) c.recordComponents = null;
+            c.permittedSubclasses = null;
+            c.nestMembers = null;
+            c.nestHostClass = null;
+            out.put(n, write(c));
+            stubs++;
+        }
+        for (ClassNode c : mine.values()) {
+            byte[] b = aosp.get(c.name);
+            if (b != null && !c.name.startsWith("android/R")) {
+                ClassNode r = read(b, ClassReader.SKIP_CODE);
+                Set<String> have = new HashSet<>();
+                inherited(c, mine, have);
+                boolean iface = (c.access & Opcodes.ACC_INTERFACE) != 0;
+                for (MethodNode m : r.methods) {
+                    if (!vis(m.access) || m.name.equals("<clinit>") || (m.access & Opcodes.ACC_ABSTRACT) != 0 || have.contains(m.name + m.desc)) continue;
+                    if (iface != ((r.access & Opcodes.ACC_INTERFACE) != 0)) continue;
+                    m.access &= ~Opcodes.ACC_FINAL;
+                    stub(r, m, isCallback(r, m));
+                    c.methods.add(m);
+                    members++;
+                }
+                Set<String> fields = new HashSet<>();
+                for (FieldNode f : c.fields) fields.add(f.name);
+                for (FieldNode f : r.fields) if (vis(f.access) && !fields.contains(f.name) && (!iface || f.value != null)) { c.fields.add(field(f)); members++; }
+            }
+            out.put(c.name, write(c));
+        }
+        try (JarOutputStream j = new JarOutputStream(new BufferedOutputStream(Files.newOutputStream(Path.of(a[2]))))) {
+            for (var e : out.entrySet()) {
+                ZipEntry z = new ZipEntry(e.getKey() + ".class");
+                z.setTime(1577836800000L);
+                j.putNextEntry(z);
+                j.write(e.getValue());
+            }
+        }
+        System.out.println(mine.size() + " own classes, " + copied + " copied, " + stubs + " stub classes, " + members + " stub members");
+    }
+    /** Methods of a class and its Droine superclasses, so that stubs never hide an implementation. */
+    static void inherited(ClassNode c, Map<String, ClassNode> mine, Set<String> have) {
+        for (MethodNode m : c.methods) have.add(m.name + m.desc);
+        ClassNode s = mine.get(c.superName);
+        if (s != null) { Set<String> up = new HashSet<>(); inherited(s, mine, up); up.removeIf(x -> x.startsWith("<init>")); have.addAll(up); }
+        for (String i : c.interfaces) { ClassNode n = mine.get(i); if (n != null) for (MethodNode m : n.methods) if ((m.access & Opcodes.ACC_ABSTRACT) == 0) have.add(m.name + m.desc); }
+        if (c.superName != null && c.superName.startsWith("java/")) have.addAll(List.of("toString()Ljava/lang/String;", "equals(Ljava/lang/Object;)Z", "hashCode()I", "clone()Ljava/lang/Object;", "finalize()V"));
+    }
+}

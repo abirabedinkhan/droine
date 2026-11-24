@@ -6,6 +6,13 @@ public class UnsupportedError extends UnsupportedOperationException {
         super("Unsupported: " + api + ": " + reason + " (see docs/COMPATIBILITY.md)");
     }
 
+    /** Called by generated stubs. */
+    public static UnsupportedError stub(String api) {
+        UnsupportedError e = new UnsupportedError(api, "not implemented");
+        android.util.Log.e("droine", e.getMessage());
+        return e;
+    }
+
     /** Called by method bodies the translator had to reject. */
     public static Error untranslated(String what) {
         return new InternalError("Unsupported: not translated: " + what);

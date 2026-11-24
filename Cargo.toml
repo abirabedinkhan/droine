@@ -12,7 +12,6 @@ publish = false
 droine-common = { path = "crates/droine-common" }
 droine-apk = { path = "crates/droine-apk" }
 droine-translate = { path = "crates/droine-translate" }
-droine-runtime = { path = "crates/droine-runtime" }
 droine-native = { path = "crates/droine-native" }
 droine-platform = { path = "crates/droine-platform" }
 droine-installer = { path = "crates/droine-installer" }

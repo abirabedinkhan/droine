@@ -65,10 +65,12 @@ impl ExecutionBackend for JvmBackend {
         path.push(std::env::var_os("PATH").unwrap_or_default());
         std::env::set_var("PATH", path);
 
+        let framework = std::env::var_os("DROINE_FRAMEWORK")
+            .map_or_else(|| s.home.join("droine-framework.jar"), PathBuf::from);
         let sep = if cfg!(windows) { ';' } else { ':' };
         let cp = format!(
             "-Djava.class.path={}{sep}{}",
-            s.home.join("droine-framework.jar").display(),
+            framework.display(),
             s.app.join("app.jar").display()
         );
         let m = &s.meta;

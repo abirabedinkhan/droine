@@ -117,14 +117,34 @@ fn framework() -> Res<PathBuf> {
         .args(["-encoding", "UTF-8", "-d"])
         .arg(&out)
         .arg(af))?;
-    let jar = home().join("droine-framework.jar");
+    let jar = home().join("droine-api.jar");
     fs::create_dir_all(jar.parent().unwrap())?;
+    if jar.exists() && fs::rename(&jar, &jar).is_err() {
+        return Err(format!(
+            "{} is in use: close running Droine apps, or set DROINE_DIST to another folder",
+            jar.display()
+        )
+        .into());
+    }
     run(Command::new(jdk.join("bin/jar"))
         .args(["--create", "--date=2020-01-01T00:00:00Z", "--file"])
         .arg(&jar)
         .arg("-C")
         .arg(&out)
         .arg("."))?;
+    run(Command::new(jdk.join("bin/java"))
+        .args([
+            "--add-exports",
+            "java.base/jdk.internal.org.objectweb.asm=ALL-UNNAMED",
+        ])
+        .args([
+            "--add-exports",
+            "java.base/jdk.internal.org.objectweb.asm.tree=ALL-UNNAMED",
+        ])
+        .arg(root().join("xtask/Complete.java"))
+        .arg(&out)
+        .arg(fetch(&ANDROID)?)
+        .arg(home().join("droine-framework.jar")))?;
     Ok(jar)
 }
 fn runtime() -> Res {

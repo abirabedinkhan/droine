@@ -66,6 +66,8 @@ pub fn prepare(apk_path: &Path, home: &Path) -> Res<App> {
     }
     let jar = fs::read(home.join("droine-framework.jar"))?;
     let api = ApiIndex::from_jar(&jar)?;
+    // Generated stubs satisfy the linker but not the report, which looks at real classes only.
+    let real = ApiIndex::from_jar(&fs::read(home.join("droine-api.jar"))?)?;
     let t = droine_translate::translate(&dexes, &api);
     let prefix = format!("lib/{}/", droine_native::ABI);
     let names: Vec<String> = apk
@@ -82,7 +84,7 @@ pub fn prepare(apk_path: &Path, home: &Path) -> Res<App> {
         package: m.package.clone(),
         classes: t.classes.len(),
         methods: t.methods,
-        missing_apis: api.scan(&dexes),
+        missing_apis: real.scan(&dexes),
         missing_native: droine_native::missing_symbols(&libs),
         untranslated: t.problems,
     };
@@ -221,9 +223,16 @@ pub fn run(apk: &Path) -> Res {
         }
         fs::write(p, d)?;
     }
-    let s = Command::new(home.join("droine-host.exe"))
+    // Run from copies, so that an open app does not lock the files `cargo xtask dist` replaces.
+    let host = dir.join("droine-host.exe");
+    fs::copy(home.join("droine-host.exe"), &host)
+        .map_err(|e| format!("droine-host.exe: {e} (is the app already running?)"))?;
+    let jar = dir.join("droine-framework.jar");
+    fs::copy(home.join("droine-framework.jar"), &jar)?;
+    let s = Command::new(host)
         .arg(&dir)
         .env("DROINE_HOME", &home)
+        .env("DROINE_FRAMEWORK", &jar)
         .status()
         .map_err(|e| format!("droine-host.exe: {e}; run `cargo xtask dist`"))?;
     if !s.success() {
