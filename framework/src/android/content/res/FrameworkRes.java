@@ -30,12 +30,15 @@ final class FrameworkRes {
         if (id == android.R.string.cancel) return new TypedValue(3, 0, "Cancel");
         return null;
     }
-    static boolean isDark(int style) {
-        // Theme.Black*, Theme (Holo dark), Material and DeviceDefault; their Light variants differ.
-        return style == android.R.style.Theme || style == android.R.style.Theme_Black || style == android.R.style.Theme_Black_NoTitleBar
-            || style == android.R.style.Theme_Holo || style == android.R.style.Theme_Material || style == android.R.style.Theme_Material_NoActionBar
-            || style == android.R.style.Theme_DeviceDefault;
+    private static final Map<Integer, String> STYLES = new HashMap<>();
+    static {
+        for (java.lang.reflect.Field f : android.R.style.class.getFields()) {
+            try { STYLES.put(f.getInt(null), f.getName()); } catch (IllegalAccessException e) { throw new AssertionError(e); }
+        }
     }
+    private static String style(int id) { return STYLES.getOrDefault(id, ""); }
+    static boolean isDark(int id) { return style(id).startsWith("Theme") && !style(id).contains("Light") && !style(id).contains("DayNight"); }
+    static boolean hasBar(int id) { String s = style(id); return !s.contains("NoActionBar") && !s.contains("NoTitleBar") && !s.contains("Dialog") && !s.contains("Panel"); }
     private static TypedValue color(int c) { return new TypedValue(TypedValue.TYPE_INT_COLOR_ARGB8, c, null); }
     static TypedValue themeAttr(int a, boolean dark) {
         if (a == android.R.attr.colorPrimary) return color(0xff2b5f75);

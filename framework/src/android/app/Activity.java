@@ -23,6 +23,8 @@ public class Activity extends ContextThemeWrapper implements LayoutInflater.Fact
     Intent resultData;
     Activity caller;
     private CharSequence title;
+    private ActionBar bar;
+    private boolean barChecked, noTitle;
 
     final void attach(Context base, Intent i, ComponentName c, int theme) {
         attachBaseContext(base);
@@ -62,14 +64,37 @@ public class Activity extends ContextThemeWrapper implements LayoutInflater.Fact
     public Window getWindow() { return window; }
     public WindowManager getWindowManager() { return new WindowManager(); }
     public LayoutInflater getLayoutInflater() { return LayoutInflater.from(this); }
-    public void setContentView(int id) { window.setContentView(id); onContentChanged(); }
-    public void setContentView(View v) { window.setContentView(v); onContentChanged(); }
-    public void setContentView(View v, ViewGroup.LayoutParams p) { window.setContentView(v, p); onContentChanged(); }
+    /** Creates the action bar if the theme wants one. */
+    final void initBar() {
+        if (barChecked) return;
+        barChecked = true;
+        if (noTitle || !getTheme().wantsActionBar()) return;
+        bar = new ActionBar(this);
+        window.setBar(bar.bar, (int) (56 * getResources().getDisplayMetrics().density));
+    }
+    public ActionBar getActionBar() { initBar(); return bar; }
+    public MenuInflater getMenuInflater() { return new MenuInflater(this); }
+    public boolean onCreateOptionsMenu(Menu m) { return true; }
+    public boolean onPrepareOptionsMenu(Menu m) { return true; }
+    public boolean onOptionsItemSelected(MenuItem i) { return false; }
+    public void onOptionsMenuClosed(Menu m) {}
+    public boolean onMenuOpened(int f, Menu m) { return true; }
+    public boolean onMenuItemSelected(int f, MenuItem i) { return onOptionsItemSelected(i); }
+    public void openOptionsMenu() { if (bar != null) bar.openOverflow(); }
+    public void invalidateOptionsMenu() {
+        if (bar == null) return;
+        MenuImpl m = new MenuImpl(this);
+        if (onCreateOptionsMenu(m)) onPrepareOptionsMenu(m);
+        bar.setMenu(m);
+    }
+    public void setContentView(int id) { initBar(); window.setContentView(id); onContentChanged(); }
+    public void setContentView(View v) { initBar(); window.setContentView(v); onContentChanged(); }
+    public void setContentView(View v, ViewGroup.LayoutParams p) { initBar(); window.setContentView(v, p); onContentChanged(); }
     public void addContentView(View v, ViewGroup.LayoutParams p) { window.addContentView(v, p); }
     @SuppressWarnings("unchecked") public <T extends View> T findViewById(int id) { return (T) window.getDecorView().findViewById(id); }
     public final <T extends View> T requireViewById(int id) { T v = findViewById(id); if (v == null) throw new IllegalArgumentException("ID does not reference a View inside this Activity"); return v; }
     public View getCurrentFocus() { return window.getDecorView().findFocus(); }
-    public final boolean requestWindowFeature(int f) { return true; }
+    public final boolean requestWindowFeature(int f) { if (f == Window.FEATURE_NO_TITLE) noTitle = true; return true; }
     public Intent getIntent() { return intent; }
     public void setIntent(Intent i) { intent = i; }
     public ComponentName getComponentName() { return component; }
@@ -77,7 +102,7 @@ public class Activity extends ContextThemeWrapper implements LayoutInflater.Fact
     public final Application getApplication() { return ContextImpl.app; }
     public SharedPreferences getPreferences(int mode) { return getSharedPreferences(getLocalClassName(), mode); }
     public CharSequence getTitle() { return title; }
-    public void setTitle(CharSequence t) { title = t; if (resumed) ActivityStack.get().retitle(); }
+    public void setTitle(CharSequence t) { title = t; if (bar != null) bar.setTitle(t); if (resumed) ActivityStack.get().retitle(); }
     public void setTitle(int id) { setTitle(getText(id)); }
     public final void runOnUiThread(Runnable r) { if (Looper.getMainLooper().isCurrentThread()) r.run(); else handler.post(r); }
     @Override public void startActivity(Intent i) { startActivityForResult(i, -1); }
@@ -116,7 +141,7 @@ public class Activity extends ContextThemeWrapper implements LayoutInflater.Fact
     }
     public boolean onTouchEvent(MotionEvent e) { return false; }
     public boolean onKeyDown(int c, KeyEvent e) { return c == KeyEvent.KEYCODE_BACK; }
-    public boolean onKeyUp(int c, KeyEvent e) { if (c == KeyEvent.KEYCODE_BACK) { onBackPressed(); return true; } return false; }
+    public boolean onKeyUp(int c, KeyEvent e) { if (c == KeyEvent.KEYCODE_BACK) { onBackPressed(); return true; } if (c == KeyEvent.KEYCODE_MENU) { openOptionsMenu(); return true; } return false; }
     public boolean onKeyLongPress(int c, KeyEvent e) { return false; }
     public boolean onKeyMultiple(int c, int n, KeyEvent e) { return false; }
     public View onCreateView(String n, Context c, AttributeSet a) { return null; }

@@ -1,0 +1,4 @@
+<menu xmlns:android="http://schemas.android.com/apk/res/android">
+    <item android:id="@+id/reset" android:title="Reset" android:showAsAction="always" />
+    <item android:id="@+id/about" android:title="About" android:showAsAction="never" />
+</menu>

@@ -11,6 +11,7 @@ public class Window {
     private final Context ctx;
     private final FrameLayout content;
     private final WindowManager.LayoutParams lp = new WindowManager.LayoutParams();
+    private View decor;
     private Callback cb;
     /** Used by ActivityStack to tell the first start from a restart. */
     public boolean wasShown;
@@ -24,7 +25,17 @@ public class Window {
         content.setBackground(d != null ? d : a.getDrawable(1));
     }
     public Context getContext() { return ctx; }
-    public View getDecorView() { return content; }
+    public View getDecorView() { return decor == null ? content : decor; }
+    /** Host hook: places a bar above the content. Must happen before the window is shown. */
+    public void setBar(View bar, int height) {
+        android.widget.LinearLayout l = new android.widget.LinearLayout(ctx);
+        l.setOrientation(android.widget.LinearLayout.VERTICAL);
+        l.setBackground(content.getBackground());
+        content.setBackground(null);
+        l.addView(bar, new android.widget.LinearLayout.LayoutParams(-1, height));
+        l.addView(content, new android.widget.LinearLayout.LayoutParams(-1, 0, 1));
+        decor = l;
+    }
     public void setCallback(Callback c) { cb = c; }
     public Callback getCallback() { return cb; }
     public WindowManager.LayoutParams getAttributes() { return lp; }
@@ -39,14 +50,14 @@ public class Window {
     public void setNavigationBarColor(int c) {}
     public boolean requestFeature(int f) { return true; }
     public void setTitle(CharSequence t) {}
-    public void setBackgroundDrawable(Drawable d) { content.setBackground(d); }
+    public void setBackgroundDrawable(Drawable d) { getDecorView().setBackground(d); }
     public void setBackgroundDrawableResource(int id) { setBackgroundDrawable(ctx.getDrawable(id)); }
     public LayoutInflater getLayoutInflater() { return LayoutInflater.from(ctx); }
-    public <T extends View> T findViewById(int id) { return content.findViewById(id); }
+    public <T extends View> T findViewById(int id) { return getDecorView().findViewById(id); }
     public void setContentView(int id) { content.removeAllViews(); LayoutInflater.from(ctx).inflate(id, content); }
     public void setContentView(View v) { setContentView(v, new ViewGroup.LayoutParams(-1, -1)); }
     public void setContentView(View v, ViewGroup.LayoutParams p) { content.removeAllViews(); content.addView(v, p); }
     public void addContentView(View v, ViewGroup.LayoutParams p) { content.addView(v, p); }
-    public boolean superDispatchTouchEvent(MotionEvent e) { return content.dispatchTouchEvent(e); }
-    public boolean superDispatchKeyEvent(KeyEvent e) { return content.dispatchKeyEvent(e); }
+    public boolean superDispatchTouchEvent(MotionEvent e) { return getDecorView().dispatchTouchEvent(e); }
+    public boolean superDispatchKeyEvent(KeyEvent e) { return getDecorView().dispatchKeyEvent(e); }
 }

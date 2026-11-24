@@ -160,9 +160,14 @@ public class Resources {
 
     public final class Theme {
         private final Map<Integer, TypedValue> map = new HashMap<>();
-        private boolean dark;
+        private boolean dark, bar = true;
         public Resources getResources() { return Resources.this; }
-        public void setTo(Theme t) { map.clear(); map.putAll(t.map); dark = t.dark; }
+        /** Host hook: whether windows with this theme have an action bar. */
+        public boolean wantsActionBar() {
+            TypedValue no = attr(android.R.attr.windowNoTitle), ab = attr(android.R.attr.windowActionBar);
+            return (no == null || no.data == 0) && (ab == null ? bar : ab.data != 0);
+        }
+        public void setTo(Theme t) { map.clear(); map.putAll(t.map); dark = t.dark; bar = t.bar; }
         public void applyStyle(int id, boolean force) {
             Map<Integer, TypedValue> s = new HashMap<>();
             collect(id, s, 0, true);
@@ -170,7 +175,7 @@ public class Resources {
         }
         private void collect(int id, Map<Integer, TypedValue> out, int depth, boolean isTheme) {
             if (id == 0 || depth > 40) return;
-            if (id >>> 24 == 1) { if (isTheme) dark = FrameworkRes.isDark(id); return; }
+            if (id >>> 24 == 1) { if (isTheme) { dark = FrameworkRes.isDark(id); bar = FrameworkRes.hasBar(id); } return; }
             if (!(raw(id) instanceof Bag b)) return;
             collect(b.parent, out, depth + 1, isTheme);
             out.putAll(b.items);

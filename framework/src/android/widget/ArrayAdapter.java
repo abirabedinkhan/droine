@@ -20,6 +20,7 @@ public class ArrayAdapter<T> extends BaseAdapter {
     public ArrayAdapter(Context c, int res, List<T> d) { this(c, res, 0, d); }
     public ArrayAdapter(Context c, int res, int field, T[] d) { this(c, res, field, Arrays.asList(d)); }
     public ArrayAdapter(Context c, int res, int field, List<T> d) { ctx = c; this.res = res; this.field = field; data = d; }
+    public static ArrayAdapter<CharSequence> createFromResource(Context c, int arr, int layout) { return new ArrayAdapter<>(c, layout, new ArrayList<>(Arrays.asList(c.getResources().getTextArray(arr)))); }
     public Context getContext() { return ctx; }
     private void changed() { if (notify) notifyDataSetChanged(); }
     public void setNotifyOnChange(boolean b) { notify = b; }

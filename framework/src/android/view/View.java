@@ -376,6 +376,8 @@ public class View implements Drawable.Callback, KeyEvent.Callback {
     public void setImportantForAccessibility(int m) {}
     public void setTextAlignment(int a) {}
     public void setFitsSystemWindows(boolean b) {}
+    /** Directional focus search is not implemented; there is never a next view. */
+    public View focusSearch(int dir) { return null; }
     public void bringToFront() { if (parent != null) parent.bringChildToFront(this); }
     public boolean canScrollVertically(int d) { return false; }
     public boolean canScrollHorizontally(int d) { return false; }

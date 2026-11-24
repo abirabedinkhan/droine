@@ -5,7 +5,7 @@ import android.content.*;
 import android.os.*;
 import android.text.*;
 import android.util.Log;
-import android.view.View;
+import android.view.*;
 import android.widget.*;
 import java.io.*;
 
@@ -47,6 +47,13 @@ public class MainActivity extends Activity {
         getSharedPreferences("demo", MODE_PRIVATE).edit().putInt("taps", taps).apply();
         refresh();
         if (taps == 3) new AlertDialog.Builder(this).setTitle("Three!").setMessage("You tapped three times.").setPositiveButton("OK", (d, w) -> Log.i("demo", "dialog ok")).setNegativeButton("Cancel", null).show();
+    }
+    @Override public boolean onCreateOptionsMenu(Menu m) { getMenuInflater().inflate(R.menu.main, m); return true; }
+    @Override public boolean onOptionsItemSelected(MenuItem i) {
+        Log.i("demo", "menu=" + i.getTitle());
+        if (i.getItemId() != R.id.about) return super.onOptionsItemSelected(i);
+        Toast.makeText(this, "About Droine", Toast.LENGTH_SHORT).show();
+        return true;
     }
     private void refresh() {
         status.setText(getString(R.string.greeting, name.length() == 0 ? "world" : name.getText().toString(), taps));

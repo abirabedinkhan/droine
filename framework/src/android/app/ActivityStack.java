@@ -152,6 +152,7 @@ public final class ActivityStack {
         Activity t = a;
         if (!Screen.get().has(a.window.getDecorView())) {
             if (a.window.wasShown) { a.onRestart(); a.onStart(); each(x -> x.onActivityStarted(t)); }
+            if (!a.window.wasShown) { a.initBar(); a.invalidateOptionsMenu(); }
             a.window.wasShown = true;
             Screen.get().addActivity(a);
         }

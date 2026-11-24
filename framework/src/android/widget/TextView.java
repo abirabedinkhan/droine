@@ -154,6 +154,7 @@ public class TextView extends View {
     public void setCompoundDrawablesWithIntrinsicBounds(int l, int t, int r, int b) { left = l == 0 ? null : getContext().getDrawable(l); top = t == 0 ? null : getContext().getDrawable(t); relayout(); }
     public void setTextIsSelectable(boolean b) {}
     public void setError(CharSequence e) { throw new dev.droine.rt.UnsupportedError("TextView.setError", "not implemented"); }
+    public final void setMovementMethod(android.text.method.MovementMethod m) {}
     public void setIncludeFontPadding(boolean b) {}
     public void setPaintFlags(int f) { paint.setFlags(f); }
     public int getPaintFlags() { return paint.getFlags(); }

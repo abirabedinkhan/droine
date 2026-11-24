@@ -56,12 +56,13 @@ try {
     Assert ($log -match 'background ok') 'threads and runOnUiThread'
     Assert ($log -match 'onDestroy main') 'clean shutdown'
 
-    $log = App "frame;tap:200,170;text:Ada;tap:100,230;tap:100,230;tap:100,230;shot:$work/dialog.png;tap:326,397;tap:300,230;scroll:200,400,-3;shot:$work/list.png;tap:200,300;drag:170,343,370,343;tap:60,279;shot:$work/end.png;key:4;wait:500"
+    $log = App "frame;tap:200,226;text:Ada;tap:100,286;tap:100,286;tap:100,286;shot:$work/dialog.png;tap:305,397;tap:300,286;scroll:200,400,-3;shot:$work/list.png;tap:200,300;drag:170,399,370,399;tap:60,335;tap:340,28;tap:391,28;shot:$work/menu.png;tap:100,366;shot:$work/end.png;key:4;wait:500"
     Assert ($log -match 'status=Hello, Ada! Tapped 3 times') 'typing and tapping'
     Assert ($log -match 'dialog ok') 'dialog button'
     Assert ($log -match 'resumed dev.droine.demo.ListScreen') 'second activity'
     Assert ($log -match 'result=picked Item \d+') 'activity result from scrolled list'
     Assert ($log -match 'seek=10') 'seek bar drag'
+    Assert ($log -match 'menu=Reset' -and $log -match 'menu=About') 'action bar item and overflow menu'
     Assert ($log -match 'last activity finished') 'back key finishes the app'
 
     $log = App "frame;quit;wait:500"
