@@ -41,6 +41,7 @@ pub struct Report {
     pub methods: usize,
     pub untranslated: Vec<Unsupported>,
     pub missing_apis: Vec<Unsupported>,
+    pub missing_native: Vec<Unsupported>,
 }
 
 pub fn prepare(apk_path: &Path, home: &Path) -> Res<App> {
@@ -66,11 +67,23 @@ pub fn prepare(apk_path: &Path, home: &Path) -> Res<App> {
     let jar = fs::read(home.join("droine-framework.jar"))?;
     let api = ApiIndex::from_jar(&jar)?;
     let t = droine_translate::translate(&dexes, &api);
+    let prefix = format!("lib/{}/", droine_native::ABI);
+    let names: Vec<String> = apk
+        .names
+        .iter()
+        .filter(|n| n.starts_with(&prefix) && n.ends_with(".so"))
+        .cloned()
+        .collect();
+    let mut libs = vec![];
+    for n in &names {
+        libs.push(apk.read(n)?);
+    }
     let report = Report {
         package: m.package.clone(),
         classes: t.classes.len(),
         methods: t.methods,
         missing_apis: api.scan(&dexes),
+        missing_native: droine_native::missing_symbols(&libs),
         untranslated: t.problems,
     };
     let meta = AppMeta {
@@ -96,6 +109,11 @@ pub fn prepare(apk_path: &Path, home: &Path) -> Res<App> {
         ("app.jar".to_owned(), droine_translate::pack(&t.classes)?),
         ("base.apk".to_owned(), fs::read(apk_path)?),
     ];
+    for (n, d) in names.iter().zip(libs) {
+        if let Some(f) = n.rsplit('/').next() {
+            files.push((format!("lib/{f}"), d));
+        }
+    }
     if let Some(png) = apk.icon_png() {
         files.extend(png_to_ico(&png).map(|i| ("app.ico".to_owned(), i)));
         files.push(("icon.png".to_owned(), png));
@@ -125,6 +143,7 @@ fn print_report(r: &Report) {
     for (what, list) in [
         ("untranslated methods", &r.untranslated),
         ("missing framework APIs", &r.missing_apis),
+        ("missing native functions", &r.missing_native),
     ] {
         if !list.is_empty() {
             println!(
@@ -196,7 +215,11 @@ pub fn run(apk: &Path) -> Res {
     let dir = std::env::temp_dir().join(format!("droine-run-{}", app.meta.package));
     fs::create_dir_all(&dir)?;
     for (n, d) in &app.files {
-        fs::write(dir.join(n), d)?;
+        let p = dir.join(n);
+        if let Some(d) = p.parent() {
+            fs::create_dir_all(d)?;
+        }
+        fs::write(p, d)?;
     }
     let s = Command::new(home.join("droine-host.exe"))
         .arg(&dir)

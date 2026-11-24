@@ -16,6 +16,7 @@ manifest says. Android permissions gate only Droine's own APIs. Treat an APK lik
 | Links | Opening a browser asks first and accepts http(s) only |
 | Preferences XML | DOCTYPE disallowed (no XXE) |
 | Network, telemetry | Droine itself makes no requests. `xtask` downloads are pinned by SHA-256 |
+| Native code | Interpreted but not confined: guest pointers are host pointers, so a bug in an app's library can corrupt or crash the process. `System.load` is limited to the app's own libraries |
 | Crash reports and logs | Local files in the app's data folder; they may contain app data |
 
 Planned: run the host in an AppContainer.

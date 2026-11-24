@@ -1,0 +1,148 @@
+//! Native methods of `dev.droine.rt.NativeBridge`.
+
+use crate::cpu::Trap;
+use crate::{elf, jni as j};
+use jni::objects::{JClass, JLongArray, JObject, JObjectArray, JString};
+use jni::sys::{jlong, jobject, jstring};
+use jni::{JNIEnv, NativeMethod};
+use std::ffi::c_void;
+use std::path::Path;
+
+/// Binds the bridge class.
+pub fn register(env: &mut JNIEnv) -> jni::errors::Result<()> {
+    let m = |name: &str, sig: &str, f: *mut c_void| NativeMethod {
+        name: name.into(),
+        sig: sig.into(),
+        fn_ptr: f,
+    };
+    let call = "(JLjava/lang/String;Ljava/lang/Object;[J[Ljava/lang/Object;)";
+    let list = [
+        m(
+            "load0",
+            "(Ljava/lang/String;)Ljava/lang/String;",
+            load as *mut c_void,
+        ),
+        m(
+            "find0",
+            "(Ljava/lang/String;Ljava/lang/String;Ljava/lang/String;)J",
+            find as *mut c_void,
+        ),
+        m("callJ0", &format!("{call}J"), call_j as *mut c_void),
+        m(
+            "callL0",
+            &format!("{call}Ljava/lang/Object;"),
+            call_l as *mut c_void,
+        ),
+    ];
+    let c = env.find_class("dev/droine/rt/NativeBridge")?;
+    env.register_native_methods(c, &list)
+}
+
+fn text(env: &mut JNIEnv, s: &JString) -> String {
+    env.get_string(s).map(Into::into).unwrap_or_default()
+}
+
+/// Ends the process on exit, otherwise raises a Java error.
+fn fail(env: &mut JNIEnv, t: Trap) {
+    if let Trap::Exit(n) = t {
+        std::process::exit(n);
+    }
+    let pending = env.exception_check().unwrap_or(false);
+    if !pending {
+        let _ = env.throw_new("java/lang/InternalError", format!("native code: {t}"));
+    }
+}
+
+extern "system" fn load<'a>(mut env: JNIEnv<'a>, _: JClass<'a>, path: JString<'a>) -> jstring {
+    let path = text(&mut env, &path);
+    let path = Path::new(&path);
+    let known: Vec<String> = elf::modules().iter().map(|m| m.name.clone()).collect();
+    let prev = j::enter(&env);
+    if let Some(d) = path.parent() {
+        elf::set_library_dir(d);
+    }
+    let r =
+        elf::load(path)
+            .map_err(|e| e.to_string())
+            .and_then(|m| match known.contains(&m.name) {
+                true => Ok(()),
+                false => j::on_load(&m).map_err(|e| format!("{}: JNI_OnLoad: {e}", m.name)),
+            });
+    j::leave(prev);
+    match r {
+        Ok(()) => std::ptr::null_mut(),
+        Err(e) => env
+            .new_string(e)
+            .map_or(std::ptr::null_mut(), |s| s.into_raw()),
+    }
+}
+
+extern "system" fn find<'a>(
+    mut env: JNIEnv<'a>,
+    _: JClass<'a>,
+    class: JString<'a>,
+    name: JString<'a>,
+    sig: JString<'a>,
+) -> jlong {
+    let (c, n, s) = (
+        text(&mut env, &class),
+        text(&mut env, &name),
+        text(&mut env, &sig),
+    );
+    j::registered(&format!("{c}.{n}{s}"))
+        .or_else(|| elf::find(&j::mangle(&c, &n, &s, false)))
+        .or_else(|| elf::find(&j::mangle(&c, &n, &s, true)))
+        .unwrap_or(0) as jlong
+}
+
+fn run<'a>(
+    env: &mut JNIEnv<'a>,
+    f: jlong,
+    sig: &JString<'a>,
+    this: &JObject<'a>,
+    p: &JLongArray<'a>,
+    r: &JObjectArray<'a>,
+) -> Option<u64> {
+    let sig = text(env, sig);
+    let mut prims = vec![0i64; env.get_array_length(p).unwrap_or(0) as usize];
+    env.get_long_array_region(p, 0, &mut prims).ok()?;
+    let n = env.get_array_length(r).unwrap_or(0);
+    let mut refs = vec![];
+    for i in 0..n {
+        refs.push(env.get_object_array_element(r, i).ok()?.into_raw() as u64);
+    }
+    let prev = j::enter(env);
+    let out = j::invoke(f as u64, &sig, this.as_raw() as u64, &prims, &refs);
+    j::leave(prev);
+    match out {
+        Ok(v) => Some(v),
+        Err(t) => {
+            fail(env, t);
+            None
+        }
+    }
+}
+
+extern "system" fn call_j<'a>(
+    mut env: JNIEnv<'a>,
+    _: JClass<'a>,
+    f: jlong,
+    sig: JString<'a>,
+    this: JObject<'a>,
+    p: JLongArray<'a>,
+    r: JObjectArray<'a>,
+) -> jlong {
+    run(&mut env, f, &sig, &this, &p, &r).unwrap_or(0) as jlong
+}
+
+extern "system" fn call_l<'a>(
+    mut env: JNIEnv<'a>,
+    _: JClass<'a>,
+    f: jlong,
+    sig: JString<'a>,
+    this: JObject<'a>,
+    p: JLongArray<'a>,
+    r: JObjectArray<'a>,
+) -> jobject {
+    run(&mut env, f, &sig, &this, &p, &r).unwrap_or(0) as jobject
+}

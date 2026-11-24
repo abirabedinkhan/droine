@@ -6,4 +6,5 @@
 - L1: DEX 035-041 parser with checksum verification and a disassembler.
 - L1: full DEX-to-JVM translator and framework API scan.
 - L3: original android.* framework; L6: installer builder and stub; CLI build/run/doctor.
+- L4: AArch64 interpreter, ELF loader, bionic replacement and JNI bridge; arm64-v8a apps build and run.
 - L3: option menus, action bar, PopupMenu, PreferenceManager.

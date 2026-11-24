@@ -1,0 +1,296 @@
+//! Guest memory, threads and futexes.
+
+use crate::cpu::{Cpu, Trap};
+use std::alloc::{alloc, alloc_zeroed, dealloc, Layout};
+use std::cell::{Cell, RefCell};
+use std::collections::HashMap;
+use std::sync::atomic::{AtomicU32, Ordering::SeqCst};
+use std::sync::{Condvar, Mutex, OnceLock};
+use std::time::{Duration, Instant};
+
+/// Reads a value from guest memory.
+pub fn read<T: Copy>(a: u64) -> T {
+    // SAFETY: guest pointers are host pointers; a wild pointer faults as it would on Android.
+    unsafe { (a as *const T).read_unaligned() }
+}
+/// Writes bytes to guest memory.
+pub fn write(a: u64, b: &[u8]) {
+    // SAFETY: as for `read`. `copy` tolerates overlap with guest memory.
+    unsafe { std::ptr::copy(b.as_ptr(), a as *mut u8, b.len()) }
+}
+/// Copies guest bytes out.
+pub fn bytes(a: u64, n: usize) -> Vec<u8> {
+    let mut v = vec![0; n];
+    if n > 0 {
+        // SAFETY: as for `read`.
+        unsafe { std::ptr::copy(a as *const u8, v.as_mut_ptr(), n) }
+    }
+    v
+}
+/// Length of a C string.
+pub fn strlen(a: u64) -> usize {
+    let mut n = 0;
+    while read::<u8>(a + n as u64) != 0 {
+        n += 1;
+    }
+    n
+}
+/// Copies a C string.
+pub fn cbytes(a: u64) -> Vec<u8> {
+    bytes(a, strlen(a))
+}
+/// Copies a C string as text.
+pub fn cstr(a: u64) -> String {
+    if a == 0 {
+        return "(null)".into();
+    }
+    String::from_utf8_lossy(&cbytes(a)).into_owned()
+}
+
+/// Allocates zeroed memory that stays until [`unmap`].
+pub fn map(size: usize, align: usize) -> u64 {
+    let Ok(l) = Layout::from_size_align(size.max(1), align) else {
+        return 0;
+    };
+    // SAFETY: the layout has a non-zero size.
+    unsafe { alloc_zeroed(l) as u64 }
+}
+/// Frees memory obtained with the same size and alignment.
+pub fn unmap(a: u64, size: usize, align: usize) {
+    if let Ok(l) = Layout::from_size_align(size.max(1), align) {
+        // SAFETY: the caller passes back what `map` returned.
+        unsafe { dealloc(a as *mut u8, l) }
+    }
+}
+
+const HEAD: usize = 16;
+
+/// Allocates a block. A header in front holds the size and alignment.
+pub fn malloc(size: usize, align: usize, zero: bool) -> u64 {
+    let align = align.max(16);
+    let Some(total) = size.checked_add(align) else {
+        return 0;
+    };
+    let Ok(l) = Layout::from_size_align(total, align) else {
+        return 0;
+    };
+    // SAFETY: the layout is non-empty; the header lies in the first `align` >= HEAD bytes.
+    unsafe {
+        let p = if zero { alloc_zeroed(l) } else { alloc(l) };
+        if p.is_null() {
+            return 0;
+        }
+        let u = p.add(align);
+        (u.sub(HEAD) as *mut usize).write(size);
+        (u.sub(8) as *mut usize).write(align);
+        u as u64
+    }
+}
+fn head(p: u64) -> (usize, usize) {
+    (read(p - HEAD as u64), read(p - 8))
+}
+/// Size of a block from [`malloc`].
+pub fn msize(p: u64) -> usize {
+    head(p).0
+}
+/// Frees a block.
+pub fn free(p: u64) {
+    if p != 0 {
+        let (s, a) = head(p);
+        unmap(p - a as u64, s + a, a);
+    }
+}
+/// Resizes a block.
+pub fn realloc(p: u64, size: usize) -> u64 {
+    if p == 0 {
+        return malloc(size, 16, false);
+    }
+    let n = malloc(size, 16, false);
+    if n != 0 {
+        let old = msize(p).min(size);
+        // SAFETY: both blocks hold at least `old` bytes and are distinct.
+        unsafe { std::ptr::copy_nonoverlapping(p as *const u8, n as *mut u8, old) };
+        free(p);
+    }
+    n
+}
+
+// ---- futexes ----
+
+struct Stripe(Mutex<()>, Condvar);
+fn stripe(a: u64) -> &'static Stripe {
+    static S: OnceLock<Vec<Stripe>> = OnceLock::new();
+    let s = S.get_or_init(|| {
+        (0..256)
+            .map(|_| Stripe(Mutex::new(()), Condvar::new()))
+            .collect()
+    });
+    &s[((a >> 2).wrapping_mul(0x9e37_79b9) >> 8) as usize % 256]
+}
+/// Atomic view of a guest word.
+pub fn word(a: u64) -> &'static AtomicU32 {
+    // SAFETY: futex words are aligned and live while any guest thread uses them.
+    unsafe { &*(a as *const AtomicU32) }
+}
+/// Waits while `*a == v`. Returns false on timeout. May wake spuriously.
+pub fn futex_wait(a: u64, v: u32, timeout: Option<Duration>) -> bool {
+    let s = stripe(a);
+    let g = s.0.lock().unwrap_or_else(|e| e.into_inner());
+    if word(a).load(SeqCst) != v {
+        return true;
+    }
+    match timeout {
+        None => {
+            drop(s.1.wait(g));
+            true
+        }
+        Some(t) => match s.1.wait_timeout(g, t) {
+            Ok((_, r)) => !r.timed_out(),
+            Err(_) => true,
+        },
+    }
+}
+/// Wakes all waiters of a word.
+pub fn futex_wake(a: u64) {
+    let s = stripe(a);
+    drop(s.0.lock());
+    s.1.notify_all();
+}
+/// Three-state futex mutex.
+pub fn lock(a: u64, deadline: Option<Instant>) -> bool {
+    let w = word(a);
+    if w.compare_exchange(0, 1, SeqCst, SeqCst).is_ok() {
+        return true;
+    }
+    while w.swap(2, SeqCst) != 0 {
+        let left = deadline.map(|d| d.saturating_duration_since(Instant::now()));
+        if left == Some(Duration::ZERO) {
+            return false;
+        }
+        futex_wait(a, 2, left);
+    }
+    true
+}
+/// Releases a mutex taken with [`lock`].
+pub fn unlock(a: u64) {
+    if word(a).swap(0, SeqCst) == 2 {
+        futex_wake(a);
+    }
+}
+
+// ---- threads ----
+
+const STACK: usize = 4 << 20;
+/// Offset of errno from the thread pointer.
+pub const ERRNO: u64 = 2048;
+
+/// Per-host-thread guest state.
+struct Thread {
+    tp: u64,
+    tls: u64,
+    stack: u64,
+    sp: Cell<u64>,
+    tid: u32,
+    keys: RefCell<HashMap<u32, u64>>,
+    modules: RefCell<HashMap<u64, u64>>,
+}
+impl Thread {
+    fn new() -> Self {
+        static NEXT: AtomicU32 = AtomicU32::new(1000);
+        let stack = map(STACK, 4096);
+        let tls = map(8192, 4096);
+        let tp = tls + 4096;
+        // Slot 5 is bionic's stack guard.
+        write(tp + 40, &0x5bd1_e995_c0de_0000u64.to_le_bytes());
+        Thread {
+            tp,
+            tls,
+            stack,
+            sp: Cell::new(stack + STACK as u64 - 4096),
+            tid: NEXT.fetch_add(1, SeqCst),
+            keys: RefCell::default(),
+            modules: RefCell::default(),
+        }
+    }
+}
+impl Drop for Thread {
+    fn drop(&mut self) {
+        unmap(self.stack, STACK, 4096);
+        unmap(self.tls, 8192, 4096);
+    }
+}
+thread_local! {
+    static T: Thread = Thread::new();
+}
+
+/// A fresh register file on this thread's guest stack, below any active guest frame.
+pub fn cpu() -> Cpu {
+    T.with(|t| Cpu {
+        sp: (t.sp.get() - 512) & !15,
+        tp: t.tp,
+        ..Cpu::default()
+    })
+}
+/// Records the guest stack pointer when entering a host function; returns the previous value.
+pub fn enter(sp: u64) -> u64 {
+    T.with(|t| t.sp.replace(sp))
+}
+/// Guest thread id.
+pub fn tid() -> u32 {
+    T.with(|t| t.tid)
+}
+/// Guest stack bounds of this thread: lowest address and size.
+pub fn stack() -> (u64, u64) {
+    T.with(|t| (t.stack, STACK as u64))
+}
+/// Sets errno.
+pub fn errno(v: i32) {
+    T.with(|t| write(t.tp + ERRNO, &v.to_le_bytes()));
+}
+/// Address of errno.
+pub fn errno_ptr() -> u64 {
+    T.with(|t| t.tp + ERRNO)
+}
+/// Thread-specific value.
+pub fn getspecific(k: u32) -> u64 {
+    T.with(|t| t.keys.borrow().get(&k).copied().unwrap_or(0))
+}
+/// Sets a thread-specific value.
+pub fn setspecific(k: u32, v: u64) {
+    T.with(|t| t.keys.borrow_mut().insert(k, v));
+}
+/// Address of this thread's copy of a module's TLS block (`id` counts from 1).
+pub fn tls_block(id: u64) -> u64 {
+    T.with(|t| {
+        if let Some(a) = t.modules.borrow().get(&id) {
+            return *a;
+        }
+        let m = crate::elf::modules().get(id as usize - 1).cloned();
+        let (src, f, n) = m.and_then(|m| m.tls).unwrap_or((0, 0, 0));
+        let a = malloc(n.max(16) as usize, 64, true);
+        write(a, &bytes(src, f as usize));
+        t.modules.borrow_mut().insert(id, a);
+        a
+    })
+}
+/// Thread pointer.
+pub fn tp() -> u64 {
+    T.with(|t| t.tp)
+}
+/// Runs pthread key destructors and releases TLS blocks at guest thread exit.
+pub fn thread_exit(dtors: &dyn Fn(u32) -> u64) {
+    for _ in 0..4 {
+        let live: Vec<(u32, u64)> = T.with(|t| t.keys.borrow_mut().drain().collect());
+        if live.is_empty() {
+            break;
+        }
+        for (k, v) in live {
+            let d = dtors(k);
+            if d != 0 && v != 0 {
+                let _: Result<u64, Trap> = cpu().call(d, &[v]);
+            }
+        }
+    }
+    let blocks: Vec<u64> = T.with(|t| t.modules.borrow_mut().drain().map(|x| x.1).collect());
+    blocks.into_iter().for_each(free);
+}

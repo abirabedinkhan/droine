@@ -32,6 +32,10 @@ fn root() -> PathBuf {
 fn tools() -> PathBuf {
     root().join(".tools")
 }
+/// Distribution folder; DROINE_DIST overrides it when a running app locks the default.
+fn home() -> PathBuf {
+    std::env::var_os("DROINE_DIST").map_or_else(|| tools().join("home"), PathBuf::from)
+}
 fn run(c: &mut Command) -> Res {
     let s = c.status().map_err(|e| format!("{c:?}: {e}"))?;
     if s.success() {
@@ -113,7 +117,7 @@ fn framework() -> Res<PathBuf> {
         .args(["-encoding", "UTF-8", "-d"])
         .arg(&out)
         .arg(af))?;
-    let jar = tools().join("home/droine-framework.jar");
+    let jar = home().join("droine-framework.jar");
     fs::create_dir_all(jar.parent().unwrap())?;
     run(Command::new(jdk.join("bin/jar"))
         .args(["--create", "--date=2020-01-01T00:00:00Z", "--file"])
@@ -125,7 +129,7 @@ fn framework() -> Res<PathBuf> {
 }
 fn runtime() -> Res {
     framework()?;
-    let jre = tools().join("home/jre");
+    let jre = home().join("jre");
     if !jre.join("bin/server/jvm.dll").exists() {
         if jre.exists() {
             fs::remove_dir_all(&jre)?;
@@ -136,7 +140,7 @@ fn runtime() -> Res {
             .args(["--compress=zip-6", "--output"])
             .arg(&jre))?;
     }
-    println!("runtime ready in {}", tools().join("home").display());
+    println!("runtime ready in {}", home().display());
     Ok(())
 }
 /// Rebuilds every fixture APK from source.
@@ -200,11 +204,53 @@ fn fixtures() -> Res {
             .current_dir(&w)
             .args(["--update", "--date=2020-01-01T00:00:00Z", "--no-manifest"])
             .args(["--file", "app.apk", "classes.dex"]))?;
+        if dir.join("native.rs").exists() {
+            let so = w.join("lib/arm64-v8a");
+            fs::create_dir_all(&so)?;
+            let so = so.join(format!("lib{name}.so"));
+            arm64(&dir.join("native.rs"), &so, "2", &w)?;
+            run(Command::new(jdk.join("bin/jar"))
+                .current_dir(&w)
+                .args(["--update", "--date=2020-01-01T00:00:00Z", "--no-manifest"])
+                .args(["--file", "app.apk", "lib"]))?;
+        }
         fs::copy(
             &apk,
             root().join("tests/fixtures").join(format!("{name}.apk")),
         )?;
         println!("built {name}.apk");
+    }
+    Ok(())
+}
+fn arm64(src: &Path, out: &Path, opt: &str, libs: &Path) -> Res {
+    run(Command::new("rustc")
+        .args(["--target", "aarch64-linux-android", "--edition", "2021"])
+        .args(["--crate-type", "cdylib", "-C", "panic=abort"])
+        .args(["-C", "linker=rust-lld", "-C", "linker-flavor=ld.lld"])
+        .args(["-C", "strip=symbols", "-C", "overflow-checks=off"])
+        .args(["-C", "debug-assertions=off", "-C"])
+        .arg(format!("opt-level={opt}"))
+        .arg("-L")
+        .arg(libs)
+        .arg("-o")
+        .arg(out)
+        .arg(src))
+}
+/// Cross-compiles the AArch64 test library with the Rust toolchain's own linker.
+fn guest() -> Res {
+    let w = tools().join("guest");
+    fresh(&w)?;
+    // System libraries are resolved by Droine at load time; the linker needs only placeholders.
+    for l in ["c", "m", "dl", "log", "gcc", "unwind"] {
+        fs::write(
+            w.join(format!("lib{l}.a")),
+            "!<arch>
+",
+        )?;
+    }
+    for (name, opt) in [("guest_o3", "3"), ("guest_o0", "0")] {
+        let out = w.join(format!("lib{name}.so"));
+        arm64(&root().join("tests/native/guest.rs"), &out, opt, &w)?;
     }
     Ok(())
 }
@@ -219,12 +265,9 @@ fn dist() -> Res {
     ]))?;
     for b in ["droine", "droine-host", "droine-installer-stub"] {
         let f = format!("{b}.exe");
-        fs::copy(
-            root().join("target/release").join(&f),
-            tools().join("home").join(&f),
-        )?;
+        fs::copy(root().join("target/release").join(&f), home().join(&f))?;
     }
-    println!("distribution in {}", tools().join("home").display());
+    println!("distribution in {}", home().display());
     Ok(())
 }
 fn main() -> Res {
@@ -232,7 +275,8 @@ fn main() -> Res {
         Some("framework") => framework().map(|_| ()),
         Some("runtime") => runtime(),
         Some("fixtures") => fixtures(),
+        Some("guest") => guest(),
         Some("dist") => dist(),
-        _ => Err("usage: cargo xtask <framework|runtime|fixtures|dist>".into()),
+        _ => Err("usage: cargo xtask <framework|runtime|fixtures|guest|dist>".into()),
     }
 }

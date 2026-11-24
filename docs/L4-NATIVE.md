@@ -1,25 +1,50 @@
 # L4: `droine-native`
 
-**Purpose.** Run an app's `.so` files. **Not implemented**: the crate only detects them, explains why
-the build stops, and reads ELF headers.
-**Replaces in AOSP.** `bionic/linker`, bionic libc.
-**Inputs/Outputs.** ABI list in; an `Unsupported` error out.
-**Data structures.** `Elf`.
+**Purpose.** Run an app's `arm64-v8a` libraries on x86-64 Windows.
+**Replaces in AOSP.** `bionic/linker`, bionic libc, libm, libdl, liblog, ART's JNI entry points.
+**Inputs/Outputs.** Shared objects and Java calls in; results, callbacks and log lines out.
 
-**Algorithm (planned).** Map `PT_LOAD` segments, apply `R_X86_64_{RELATIVE, GLOB_DAT, JUMP_SLOT, 64,
-DTPMOD64, DTPOFF64, TPOFF64}`, set up TLS, run `DT_INIT_ARRAY`. Two ABI problems dominate:
+**Data structures.** `cpu::Cpu` (registers of one guest thread), `elf::Module`, the hook table in
+`libc`, per-thread state in `rt`.
 
-- *Calls.* System V passes integers in rdi, rsi, rdx, rcx, r8, r9 and floats in xmm0-7, counted
-  separately, and preserves rbx, rbp, r12-r15. Win64 uses rcx, rdx, r8, r9 / xmm0-3 counted together
-  with 32 bytes of shadow space, and also preserves rdi, rsi, xmm6-15. Every shim export and every
-  JNI function needs a thunk generated from its signature; variadics need `al` and a rebuilt
-  `va_list`.
-- *TLS.* Android code reads the thread pointer through `fs`, which Windows does not give to user
-  code. `WRFSBASE` may be usable but is reset by context switches on some versions; rewriting the
-  access sequences at load time is the fallback.
+**Algorithm.**
+- *Memory.* Guest pointers are host pointers. Segments live in ordinary non-executable memory.
+- *Execution.* Fetch, decode, execute. Addresses from `HOOK_BASE` up denote host functions, which read
+  arguments from guest registers. AAPCS64 variadics and `va_list` are decoded explicitly.
+- *Atomics.* Exclusives become compare-and-swap; LSE atomics map to host atomics. 128-bit pairs use a
+  lock. Ordinary accesses rely on x86 being at least as strongly ordered as ARM.
+- *Loader.* RELA, RELR and Android packed relocations, GNU and SysV hashes, TLS descriptors,
+  initialisers, dependencies from the app's `lib` folder. Imports nobody provides are bound to a hook
+  that raises an error naming the symbol when called.
+- *Threads.* Each guest thread is a host thread with its own guest stack. Mutexes, conditions,
+  semaphores and futexes share one parking table.
+- *Java to native.* The translator turns each `native` method into a call to `NativeBridge`, which
+  finds the function (RegisterNatives, then short and long mangled names) and passes primitives as
+  raw bits. `System.loadLibrary` is redirected the same way. No machine code is generated.
+- *Native to Java.* The guest's `JNIEnv` table holds hook addresses. Integer-only functions are
+  forwarded by index; float results, float fields and `...`/`va_list` calls are handled separately,
+  using signatures remembered from `GetMethodID`.
 
-**Public API.** `check_abis`, `parse_elf`.
-**Error model.** ARM-only: "app ships only arm64-v8a; ARM binary translation is out of scope for v1".
-**Testing.** Unit tests for the message and the header parser.
-**Known gaps.** Everything above.
-**References.** System V AMD64 psABI; Microsoft x64 calling convention; `bionic/linker`.
+**Public API.** `check_abis`, `missing_symbols`, `elf::load`, `rt::cpu`, `Cpu::call`,
+`bridge::register`.
+
+**Error model.** `Trap`: unknown instruction, null access, missing function, abort, exit. It surfaces
+in Java as `InternalError`; on a native thread it is logged and ends the process. A wild pointer
+crashes the process, as on Android.
+
+**Testing.** `tests/native/kernels.rs` compiled natively and for AArch64 (opt-level 0 and 3) must give
+identical results; the native fixture app covers JNI end to end.
+
+**Known gaps.**
+- About 140 million instructions/s on the development machine, tens of times slower than native.
+- Only code produced by rustc/LLVM has been run; no NDK C++ library with exceptions yet.
+- Not implemented: SVE, crypto and half-precision arithmetic, FPCR rounding modes, exception flags.
+  NaN signs may differ. FRECPE/FRSQRTE are approximate. Exclusives do not detect ABA.
+- `longjmp` across a host callback, static TLS (TPREL), fixed and shared mappings, signals, sockets.
+- Time zone is UTC and locale C.UTF-8. libc++ is expected to be shipped by the app.
+- Several functions accept calls without effect: signals, scheduling, affinity, `mprotect`,
+  `getenv`/`setenv`, exit handlers, stream buffering, `fcntl`, `chmod`.
+- No EGL, OpenGL ES, Vulkan, audio or media libraries, so games do not run.
+- armeabi-v7a, x86 and x86_64 libraries.
+
+**References.** Arm ARM (DDI 0487), AAPCS64 (IHI 0055), ELF for AArch64 (IHI 0056), JNI specification.

@@ -24,6 +24,7 @@ public class PackageManager {
         a.packageName = a.processName = name;
         a.dataDir = p("data");
         a.sourceDir = p("apk");
+        a.nativeLibraryDir = p("lib");
         a.className = a.name = p("application");
         a.targetSdkVersion = Integer.parseInt(p("targetSdk"));
         return a;

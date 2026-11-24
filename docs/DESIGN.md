@@ -10,7 +10,7 @@ about them come from general knowledge and need checking before anyone relies on
 |---|---|---|
 | A | Translate DEX to JVM classes at build time, run on a jlinked OpenJDK | L1, L2 |
 | B | `View` system in Java; display lists to a Rust renderer | L3, L5 |
-| C | No ARM translation; native code out of reach for now | L4 |
+| C | Replaced by request: ARM64 is interpreted (see deviation 9) | L4 |
 | D | No Google services, no attestation bypass | COMPATIBILITY |
 | E | Stub plus compressed, hashed payload; per-user install | L6 |
 | F | Per-app data directory; permission prompts, never silent grants | L3 |
@@ -30,12 +30,18 @@ Execution sits behind `droine_runtime::ExecutionBackend`.
 4. **CPU rendering only**, in full frames. A frame with few views is cheap; no damage tracking yet.
 5. **Unsafe code in the installer stub UI.** The brief allows it in two crates only, but a Win32
    window needs it and linking `droine-platform` would add megabytes. It is confined to `ui.rs`.
-   `droine-native` in turn contains none.
+   `droine-native` needs it throughout, since guest pointers are host pointers.
 6. **Fixtures come from aapt2 and D8** against Robolectric's `android-all` (Apache-2.0), which
    avoids accepting the Android SDK licence on a contributor's behalf.
 7. **Framework resources are not shipped.** `framework-res` would add tens of megabytes; a few
    colours, themes and list layouts are provided instead.
 8. **Fuzzing uses proptest** on stable Rust. `cargo-fuzz` needs nightly and is not set up.
+
+9. **ARM64 is in, x86_64 is not.** The brief put ARM out of scope; the project owner later asked for it.
+   An interpreter keeps guest registers explicit, which removes the calling-convention thunks and TLS
+   problems that native x86_64 execution has, and works for far more apps. The cost is speed; a
+   recompiler can replace `Cpu::enter` later. Native methods are rewritten at translation time to call
+   `NativeBridge`.
 
 ## Milestone status
 
@@ -49,7 +55,7 @@ Execution sits behind `droine_runtime::ExecutionBackend`.
 | M7 window and rendering | Done for the CPU path; no `SurfaceView`/`TextureView` |
 | M8 views | Partial: classic widgets; androidx untested |
 | M9 services, storage, network | Started services, dynamic receivers and JVM HTTP only |
-| M10 native | Not done: checks and header parsing only |
+| M10 native | arm64-v8a works through an interpreter; x86_64 and graphics libraries missing |
 | M11 installer | Done; signing and registry entry untested |
 | M12 hardening | Partial: e2e, golden image, doctor, crash reports |
 | M13 release | Not done |

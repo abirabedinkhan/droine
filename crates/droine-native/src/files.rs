@@ -1,0 +1,470 @@
+//! File descriptors and stdio. Paths are host paths, as the framework hands them to the app.
+
+use crate::cpu::{Cpu, Trap};
+use crate::fmt::{printf, scanf, Va};
+use crate::libc::{rt_log, Entry};
+use crate::rt::{bytes, cbytes, cstr, errno, malloc, read, write as put};
+use std::collections::HashMap;
+use std::fs::{self, File, OpenOptions};
+use std::io::{ErrorKind, Read, Seek, SeekFrom, Write};
+use std::sync::{Mutex, OnceLock};
+use std::time::UNIX_EPOCH;
+
+type R = Result<(), Trap>;
+
+struct Stream {
+    fd: i32,
+    unget: Option<u8>,
+    eof: bool,
+    err: bool,
+}
+#[derive(Default)]
+struct State {
+    fds: HashMap<i32, File>,
+    streams: HashMap<u64, Stream>,
+    dirs: HashMap<u64, (Vec<(String, bool)>, usize)>,
+    std: [u64; 3],
+    /// Partial lines written to stdout and stderr.
+    line: [Vec<u8>; 2],
+}
+fn st() -> std::sync::MutexGuard<'static, State> {
+    static S: OnceLock<Mutex<State>> = OnceLock::new();
+    S.get_or_init(Default::default)
+        .lock()
+        .unwrap_or_else(|e| e.into_inner())
+}
+/// Address standing for stdin, stdout or stderr.
+pub fn std_stream(i: i32) -> u64 {
+    let mut s = st();
+    if s.std[i as usize] == 0 {
+        let p = malloc(152, 16, true);
+        s.std[i as usize] = p;
+        s.streams.insert(
+            p,
+            Stream {
+                fd: i,
+                unget: None,
+                eof: false,
+                err: false,
+            },
+        );
+    }
+    s.std[i as usize]
+}
+fn a(c: &Cpu, i: usize) -> u64 {
+    c.x[i]
+}
+fn ret(c: &mut Cpu, v: u64) -> R {
+    c.x[0] = v;
+    Ok(())
+}
+fn reti(c: &mut Cpu, v: i64) -> R {
+    ret(c, v as u64)
+}
+fn os(e: &std::io::Error) -> i32 {
+    match e.kind() {
+        ErrorKind::NotFound => 2,
+        ErrorKind::PermissionDenied => 13,
+        ErrorKind::AlreadyExists => 17,
+        ErrorKind::InvalidInput => 22,
+        _ => 5,
+    }
+}
+fn result(c: &mut Cpu, r: std::io::Result<()>) -> R {
+    match r {
+        Ok(()) => reti(c, 0),
+        Err(e) => {
+            errno(os(&e));
+            reti(c, -1)
+        }
+    }
+}
+impl State {
+    fn add(&mut self, f: File) -> i32 {
+        let mut fd = 3;
+        while self.fds.contains_key(&fd) {
+            fd += 1;
+        }
+        self.fds.insert(fd, f);
+        fd
+    }
+    fn write(&mut self, fd: i32, b: &[u8]) -> Result<usize, i32> {
+        if fd == 1 || fd == 2 {
+            // Console output goes to the log, one line at a time.
+            let l = &mut self.line[fd as usize - 1];
+            l.extend_from_slice(b);
+            while let Some(i) = l.iter().position(|c| *c == b'\n') {
+                let rest = l.split_off(i + 1);
+                let done = std::mem::replace(l, rest);
+                let text = String::from_utf8_lossy(&done[..i]).into_owned();
+                rt_log(4, if fd == 1 { "stdout" } else { "stderr" }, &text);
+            }
+            return Ok(b.len());
+        }
+        let f = self.fds.get_mut(&fd).ok_or(9)?;
+        f.write_all(b).map_err(|e| os(&e))?;
+        Ok(b.len())
+    }
+    fn read(&mut self, fd: i32, n: usize) -> Result<Vec<u8>, i32> {
+        let f = match fd {
+            0 => return Ok(vec![]),
+            fd => self.fds.get_mut(&fd).ok_or(9)?,
+        };
+        let mut v = vec![];
+        f.take(n as u64).read_to_end(&mut v).map_err(|e| os(&e))?;
+        Ok(v)
+    }
+    fn sread(&mut self, p: u64, n: usize) -> Vec<u8> {
+        let Some(s) = self.streams.get_mut(&p) else {
+            return vec![];
+        };
+        let mut v: Vec<u8> = if n > 0 { s.unget.take() } else { None }
+            .into_iter()
+            .collect();
+        let fd = s.fd;
+        match self.read(fd, n - v.len()) {
+            Ok(b) => v.extend(b),
+            Err(_) => {
+                if let Some(s) = self.streams.get_mut(&p) {
+                    s.err = true;
+                }
+            }
+        }
+        if v.len() < n {
+            if let Some(s) = self.streams.get_mut(&p) {
+                s.eof = true;
+            }
+        }
+        v
+    }
+    fn swrite(&mut self, p: u64, b: &[u8]) -> usize {
+        let Some(fd) = self.streams.get(&p).map(|s| s.fd) else {
+            return 0;
+        };
+        match self.write(fd, b) {
+            Ok(n) => n,
+            Err(e) => {
+                errno(e);
+                if let Some(s) = self.streams.get_mut(&p) {
+                    s.err = true;
+                }
+                0
+            }
+        }
+    }
+}
+fn open(path: &str, flags: u64) -> std::io::Result<File> {
+    if matches!(path, "/dev/urandom" | "/dev/random") {
+        // Served through getrandom instead.
+        return Err(ErrorKind::NotFound.into());
+    }
+    let mut o = OpenOptions::new();
+    let w = flags & 3;
+    o.read(w != 1).write(w != 0);
+    if flags & 0x400 != 0 {
+        o.append(true);
+    }
+    if flags & 0x40 != 0 && w != 0 {
+        if flags & 0x80 != 0 {
+            o.create_new(true);
+        } else {
+            o.create(true);
+        }
+    }
+    if flags & 0x200 != 0 && w != 0 {
+        o.truncate(true);
+    }
+    o.open(path)
+}
+fn do_open(c: &mut Cpu, path: u64, flags: u64) -> R {
+    match open(&cstr(path), flags) {
+        Ok(f) => {
+            let fd = st().add(f);
+            reti(c, fd as i64)
+        }
+        Err(e) => {
+            errno(os(&e));
+            reti(c, -1)
+        }
+    }
+}
+fn fopen(c: &mut Cpu) -> R {
+    let (path, mode) = (cstr(a(c, 0)), cstr(a(c, 1)));
+    let plus = mode.contains('+');
+    let flags = match mode.as_bytes().first() {
+        Some(b'w') => 0x240 | if plus { 2 } else { 1 },
+        Some(b'a') => 0x440 | if plus { 2 } else { 1 },
+        _ => {
+            if plus {
+                2
+            } else {
+                0
+            }
+        }
+    };
+    match open(&path, flags) {
+        Ok(f) => {
+            let mut s = st();
+            let fd = s.add(f);
+            let p = new_stream(&mut s, fd);
+            ret(c, p)
+        }
+        Err(e) => {
+            errno(os(&e));
+            ret(c, 0)
+        }
+    }
+}
+fn new_stream(s: &mut State, fd: i32) -> u64 {
+    let p = malloc(152, 16, true);
+    s.streams.insert(
+        p,
+        Stream {
+            fd,
+            unget: None,
+            eof: false,
+            err: false,
+        },
+    );
+    p
+}
+/// Reads file content at an offset, for mmap.
+pub fn pread(fd: i32, off: u64, n: usize) -> Option<Vec<u8>> {
+    let mut s = st();
+    let f = s.fds.get_mut(&fd)?;
+    let pos = f.stream_position().ok()?;
+    f.seek(SeekFrom::Start(off)).ok()?;
+    let mut v = vec![];
+    f.take(n as u64).read_to_end(&mut v).ok()?;
+    f.seek(SeekFrom::Start(pos)).ok()?;
+    Some(v)
+}
+fn seek(fd: i32, off: i64, whence: u64) -> Result<u64, i32> {
+    let to = match whence {
+        0 => SeekFrom::Start(off.max(0) as u64),
+        1 => SeekFrom::Current(off),
+        _ => SeekFrom::End(off),
+    };
+    let mut s = st();
+    let f = s.fds.get_mut(&fd).ok_or(9)?;
+    f.seek(to).map_err(|e| os(&e))
+}
+fn lseek(c: &mut Cpu) -> R {
+    let (fd, off, w) = (a(c, 0) as i32, a(c, 1) as i64, a(c, 2));
+    match seek(fd, off, w) {
+        Ok(p) => ret(c, p),
+        Err(e) => {
+            errno(e);
+            reti(c, -1)
+        }
+    }
+}
+fn fseek(c: &mut Cpu) -> R {
+    let (p, mut off, w) = (a(c, 0), a(c, 1) as i64, a(c, 2));
+    let fd = {
+        let mut s = st();
+        let Some(x) = s.streams.get_mut(&p) else {
+            return reti(c, -1);
+        };
+        x.eof = false;
+        if x.unget.take().is_some() && w == 1 {
+            off -= 1;
+        }
+        x.fd
+    };
+    let r = seek(fd, off, w);
+    reti(c, if r.is_ok() { 0 } else { -1 })
+}
+fn ftell(c: &mut Cpu) -> R {
+    let (fd, un) = match st().streams.get(&a(c, 0)) {
+        Some(s) => (s.fd, s.unget.is_some() as u64),
+        None => return reti(c, -1),
+    };
+    match seek(fd, 0, 1) {
+        Ok(p) => ret(c, p - un),
+        Err(_) => reti(c, -1),
+    }
+}
+/// Writes a `struct stat` (arm64 layout).
+fn stat_out(c: &mut Cpu, m: std::io::Result<fs::Metadata>, p: u64) -> R {
+    match m {
+        Ok(m) => {
+            put(p, &[0; 128]);
+            let mode: u32 = if m.is_dir() { 0o040_755 } else { 0o100_644 };
+            let t = m
+                .modified()
+                .ok()
+                .and_then(|t| t.duration_since(UNIX_EPOCH).ok())
+                .map_or(0, |d| d.as_secs());
+            put(p + 16, &mode.to_le_bytes());
+            put(p + 20, &1u32.to_le_bytes());
+            put(p + 24, &10000u32.to_le_bytes());
+            put(p + 48, &m.len().to_le_bytes());
+            put(p + 56, &4096u32.to_le_bytes());
+            put(p + 64, &m.len().div_ceil(512).to_le_bytes());
+            for o in [72, 88, 104] {
+                put(p + o, &t.to_le_bytes());
+            }
+            reti(c, 0)
+        }
+        Err(e) => {
+            errno(os(&e));
+            reti(c, -1)
+        }
+    }
+}
+fn stat(c: &mut Cpu) -> R {
+    let (m, p) = (fs::metadata(cstr(a(c, 0))), a(c, 1));
+    stat_out(c, m, p)
+}
+fn fstat(c: &mut Cpu) -> R {
+    let p = a(c, 1);
+    let m = match st().fds.get(&(a(c, 0) as i32)) {
+        Some(f) => f.metadata(),
+        None => Err(ErrorKind::InvalidInput.into()),
+    };
+    stat_out(c, m, p)
+}
+fn fgets(c: &mut Cpu) -> R {
+    let (d, n, p) = (a(c, 0), a(c, 1) as usize, a(c, 2));
+    let mut v = vec![];
+    {
+        let mut s = st();
+        while v.len() + 1 < n {
+            match s.sread(p, 1).first() {
+                Some(b) => {
+                    v.push(*b);
+                    if *b == b'\n' {
+                        break;
+                    }
+                }
+                None => break,
+            }
+        }
+    }
+    if v.is_empty() {
+        return ret(c, 0);
+    }
+    put(d, &v);
+    put(d + v.len() as u64, &[0]);
+    ret(c, d)
+}
+fn fgetc(c: &mut Cpu) -> R {
+    let r = st().sread(a(c, 0), 1).first().map_or(-1, |b| *b as i64);
+    reti(c, r)
+}
+fn fputc(c: &mut Cpu) -> R {
+    let (b, p) = (a(c, 0) as u8, a(c, 1));
+    st().swrite(p, &[b]);
+    ret(c, b as u64)
+}
+fn fwrite(c: &mut Cpu) -> R {
+    let (sz, n, p) = (a(c, 1), a(c, 2), a(c, 3));
+    let b = bytes(a(c, 0), (sz * n) as usize);
+    let k = st().swrite(p, &b) as u64;
+    ret(c, k.checked_div(sz).unwrap_or(0))
+}
+fn out(c: &mut Cpu, p: u64, s: &[u8]) -> R {
+    st().swrite(p, s);
+    reti(c, s.len() as i64)
+}
+fn rw(c: &mut Cpu, r: Result<usize, i32>) -> R {
+    match r {
+        Ok(n) => ret(c, n as u64),
+        Err(e) => {
+            errno(e);
+            reti(c, -1)
+        }
+    }
+}
+fn readdir(c: &mut Cpu) -> R {
+    let d = a(c, 0);
+    let mut s = st();
+    let Some((l, i)) = s.dirs.get_mut(&d) else {
+        return ret(c, 0);
+    };
+    let Some((name, dir)) = l.get(*i) else {
+        return ret(c, 0);
+    };
+    // struct dirent: ino, off, reclen:u16, type:u8, name.
+    put(d, &1u64.to_le_bytes());
+    put(d + 16, &280u16.to_le_bytes());
+    put(d + 18, &[if *dir { 4 } else { 8 }]);
+    let n = name.len().min(255);
+    put(d + 19, &name.as_bytes()[..n]);
+    put(d + 19 + n as u64, &[0]);
+    *i += 1;
+    ret(c, d)
+}
+fn opendir(c: &mut Cpu) -> R {
+    match fs::read_dir(cstr(a(c, 0))) {
+        Ok(r) => {
+            let mut l = vec![(".".to_owned(), true), ("..".to_owned(), true)];
+            l.extend(r.flatten().map(|e| {
+                (
+                    e.file_name().to_string_lossy().into_owned(),
+                    e.path().is_dir(),
+                )
+            }));
+            let p = malloc(288, 16, true);
+            st().dirs.insert(p, (l, 0));
+            ret(c, p)
+        }
+        Err(e) => {
+            errno(os(&e));
+            ret(c, 0)
+        }
+    }
+}
+fn fclose(c: &mut Cpu) -> R {
+    let p = a(c, 0);
+    let mut s = st();
+    if let Some(x) = s.streams.remove(&p) {
+        s.fds.remove(&x.fd);
+    }
+    reti(c, 0)
+}
+
+/// File and stdio functions.
+#[rustfmt::skip]
+pub const TABLE: &[Entry] = &[
+    ("open", |c| { let (p, f) = (a(c, 0), a(c, 1)); do_open(c, p, f) }), ("open64", |c| { let (p, f) = (a(c, 0), a(c, 1)); do_open(c, p, f) }), ("__open_2", |c| { let (p, f) = (a(c, 0), a(c, 1)); do_open(c, p, f) }),
+    ("openat", |c| { let (p, f) = (a(c, 1), a(c, 2)); do_open(c, p, f) }), ("creat", |c| { let p = a(c, 0); do_open(c, p, 0x241) }),
+    ("close", |c| { let r = st().fds.remove(&(a(c, 0) as i32)); reti(c, if r.is_some() || a(c, 0) < 3 { 0 } else { -1 }) }),
+    ("read", |c| { let (fd, p, n) = (a(c, 0) as i32, a(c, 1), a(c, 2) as usize); let r = st().read(fd, n).map(|b| { put(p, &b); b.len() }); rw(c, r) }),
+    ("__read_chk", |c| { let (fd, p, n) = (a(c, 0) as i32, a(c, 1), a(c, 2) as usize); let r = st().read(fd, n).map(|b| { put(p, &b); b.len() }); rw(c, r) }),
+    ("write", |c| { let b = bytes(a(c, 1), a(c, 2) as usize); let r = st().write(a(c, 0) as i32, &b); rw(c, r) }),
+    ("__write_chk", |c| { let b = bytes(a(c, 1), a(c, 2) as usize); let r = st().write(a(c, 0) as i32, &b); rw(c, r) }),
+    ("writev", |c| { let mut b = vec![]; for i in 0..a(c, 2) { let p = a(c, 1) + 16 * i; b.extend(bytes(read(p), read::<u64>(p + 8) as usize)); } let r = st().write(a(c, 0) as i32, &b); rw(c, r) }),
+    ("pread", |c| { let (p, n) = (a(c, 1), a(c, 2) as usize); let r = pread(a(c, 0) as i32, a(c, 3), n).map(|b| { put(p, &b); b.len() }).ok_or(9); rw(c, r) }),
+    ("pread64", |c| { let (p, n) = (a(c, 1), a(c, 2) as usize); let r = pread(a(c, 0) as i32, a(c, 3), n).map(|b| { put(p, &b); b.len() }).ok_or(9); rw(c, r) }),
+    ("lseek", lseek), ("lseek64", lseek),
+    ("stat", stat), ("stat64", stat), ("lstat", stat), ("lstat64", stat), ("fstat", fstat), ("fstat64", fstat),
+    ("access", |c| { let r = fs::metadata(cstr(a(c, 0))).map(drop); result(c, r) }), ("faccessat", |c| { let r = fs::metadata(cstr(a(c, 1))).map(drop); result(c, r) }),
+    ("mkdir", |c| { let r = fs::create_dir(cstr(a(c, 0))); result(c, r) }), ("rmdir", |c| { let r = fs::remove_dir(cstr(a(c, 0))); result(c, r) }),
+    ("unlink", |c| { let r = fs::remove_file(cstr(a(c, 0))); result(c, r) }),
+    ("remove", |c| { let p = cstr(a(c, 0)); let r = fs::remove_file(&p).or_else(|_| fs::remove_dir(&p)); result(c, r) }),
+    ("rename", |c| { let r = fs::rename(cstr(a(c, 0)), cstr(a(c, 1))); result(c, r) }),
+    ("ftruncate", |c| { let n = a(c, 1); let r = st().fds.get(&(a(c, 0) as i32)).map_or(Err(ErrorKind::InvalidInput.into()), |f| f.set_len(n)); result(c, r) }), ("ftruncate64", |c| { let n = a(c, 1); let r = st().fds.get(&(a(c, 0) as i32)).map_or(Err(ErrorKind::InvalidInput.into()), |f| f.set_len(n)); result(c, r) }),
+    ("fsync", |c| { let r = st().fds.get(&(a(c, 0) as i32)).map_or(Ok(()), |f| f.sync_all()); result(c, r) }), ("fdatasync", |c| reti(c, 0)),
+    ("dup", |c| { let f = st().fds.get(&(a(c, 0) as i32)).and_then(|f| f.try_clone().ok()); match f { Some(f) => { let fd = st().add(f); reti(c, fd as i64) } None => reti(c, -1) } }),
+    ("fcntl", |c| reti(c, 0)), ("ioctl", |c| { errno(25); reti(c, -1) }), ("isatty", |c| reti(c, 0)), ("chmod", |c| reti(c, 0)), ("fchmod", |c| reti(c, 0)), ("umask", |c| reti(c, 18)), ("utimes", |c| reti(c, 0)),
+    ("getcwd", |c| { let p = std::env::current_dir().map(|p| p.to_string_lossy().into_owned()).unwrap_or_default(); if p.len() as u64 >= a(c, 1) { errno(34); return ret(c, 0); } put(a(c, 0), p.as_bytes()); put(a(c, 0) + p.len() as u64, &[0]); Ok(()) }),
+    ("realpath", |c| { let p = cstr(a(c, 0)); if fs::metadata(&p).is_err() { errno(2); return ret(c, 0); } let d = if a(c, 1) == 0 { malloc(4096, 16, true) } else { a(c, 1) }; put(d, p.as_bytes()); put(d + p.len() as u64, &[0]); ret(c, d) }),
+    ("readlink", |c| { errno(22); reti(c, -1) }),
+    ("opendir", opendir), ("readdir", readdir), ("readdir64", readdir), ("closedir", |c| { st().dirs.remove(&a(c, 0)); crate::rt::free(a(c, 0)); reti(c, 0) }),
+    ("fopen", fopen), ("fopen64", fopen), ("fdopen", |c| { let fd = a(c, 0) as i32; let p = new_stream(&mut st(), fd); ret(c, p) }),
+    ("fclose", fclose), ("fflush", |c| reti(c, 0)), ("setvbuf", |c| reti(c, 0)), ("setbuf", |_| Ok(())), ("flockfile", |_| Ok(())), ("funlockfile", |_| Ok(())),
+    ("fread", |c| { let (d, sz, n, p) = (a(c, 0), a(c, 1), a(c, 2), a(c, 3)); let b = st().sread(p, (sz * n) as usize); put(d, &b); ret(c, (b.len() as u64).checked_div(sz).unwrap_or(0)) }),
+    ("fwrite", fwrite), ("fgets", fgets), ("fgetc", fgetc), ("getc", fgetc), ("fputc", fputc), ("putc", fputc),
+    ("ungetc", |c| { let (b, p) = (a(c, 0), a(c, 1)); if let Some(s) = st().streams.get_mut(&p) { s.unget = Some(b as u8); s.eof = false; } Ok(()) }),
+    ("fputs", |c| { let s = cbytes(a(c, 0)); let p = a(c, 1); out(c, p, &s) }),
+    ("puts", |c| { let mut s = cbytes(a(c, 0)); s.push(b'\n'); let p = std_stream(1); out(c, p, &s) }), ("putchar", |c| { let b = [a(c, 0) as u8]; let p = std_stream(1); out(c, p, &b) }),
+    ("perror", |c| { let mut s = cbytes(a(c, 0)); s.push(b'\n'); let p = std_stream(2); out(c, p, &s) }),
+    ("printf", |c| { let s = printf(&cbytes(a(c, 0)), &mut Va::regs(c, 1)); let p = std_stream(1); out(c, p, &s) }), ("vprintf", |c| { let s = printf(&cbytes(a(c, 0)), &mut Va::list(a(c, 1))); let p = std_stream(1); out(c, p, &s) }),
+    ("fprintf", |c| { let s = printf(&cbytes(a(c, 1)), &mut Va::regs(c, 2)); let p = a(c, 0); out(c, p, &s) }), ("vfprintf", |c| { let s = printf(&cbytes(a(c, 1)), &mut Va::list(a(c, 2))); let p = a(c, 0); out(c, p, &s) }),
+    ("fscanf", |c| { let mut l = vec![]; { let mut s = st(); while let Some(b) = s.sread(a(c, 0), 1).first() { l.push(*b); if *b == b'\n' { break; } } } let r = scanf(&l, &cbytes(a(c, 1)), &mut Va::regs(c, 2)); reti(c, r as i64) }),
+    ("fseek", fseek), ("fseeko", fseek), ("fseeko64", fseek), ("ftell", ftell), ("ftello", ftell), ("ftello64", ftell), ("rewind", |c| { c.x[1] = 0; c.x[2] = 0; fseek(c) }),
+    ("feof", |c| { let r = st().streams.get(&a(c, 0)).is_some_and(|s| s.eof); reti(c, r as i64) }), ("ferror", |c| { let r = st().streams.get(&a(c, 0)).is_some_and(|s| s.err); reti(c, r as i64) }), ("clearerr", |c| { if let Some(s) = st().streams.get_mut(&a(c, 0)) { s.eof = false; s.err = false; } Ok(()) }),
+    ("fileno", |c| { let r = st().streams.get(&a(c, 0)).map_or(-1, |s| s.fd as i64); reti(c, r) }),
+];

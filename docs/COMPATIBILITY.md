@@ -30,7 +30,9 @@
 | Animators, `ViewPropertyAnimator`, `Choreographer` | Partial | 60 Hz timer; no AnimatorSet |
 | SQLite, WebView, media, camera, sensors, location | Missing | |
 | `com.google.android.gms` | Missing | The stub package from the brief is not written |
-| JNI, NDK, OpenGL ES, Vulkan | Missing | Build stops with an error |
+| JNI, NDK libc/libm/libdl/liblog, AAsset | Partial | arm64-v8a only, interpreted; the build report lists missing native functions |
+| OpenGL ES, EGL, Vulkan, OpenSL ES, AAudio, NDK media, ANativeWindow, bitmaps, sockets, zlib | Missing | |
+| armeabi-v7a, x86, x86_64 libraries | Missing | Build stops if no arm64-v8a is present |
 
 ## Apps
 

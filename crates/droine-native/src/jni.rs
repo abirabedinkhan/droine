@@ -1,0 +1,512 @@
+//! JNI in both directions: guest code calling the JVM, and Java calling guest functions.
+//!
+//! The guest sees one `JNIEnv` whose function table holds hook addresses. Most functions take
+//! only integers and pointers and are forwarded to the host table by index. Functions that use
+//! floating-point values or variable arguments are handled individually.
+
+use crate::cpu::{Cpu, Trap};
+use crate::fmt::Va;
+use crate::libc::{jni_symbol, Entry};
+use crate::rt::{self, cstr, read, write};
+use jni::sys;
+use std::cell::Cell;
+use std::collections::HashMap;
+use std::ffi::c_void;
+use std::sync::{Mutex, OnceLock};
+
+type R = Result<(), Trap>;
+const FUNCTIONS: usize = 235;
+/// Extra hook numbers for the invocation interface.
+const VM_AT: usize = 300;
+
+thread_local! {
+    static ENV: Cell<*mut sys::JNIEnv> = const { Cell::new(std::ptr::null_mut()) };
+    static ATTACHED: Cell<bool> = const { Cell::new(false) };
+}
+
+struct Vm(*mut sys::JavaVM);
+// SAFETY: a JavaVM pointer may be used from any thread (JNI specification).
+unsafe impl Send for Vm {}
+// SAFETY: as above.
+unsafe impl Sync for Vm {}
+static VM: OnceLock<Vm> = OnceLock::new();
+
+fn env_block() -> u64 {
+    static E: OnceLock<u64> = OnceLock::new();
+    *E.get_or_init(|| table(FUNCTIONS, 0, 4))
+}
+fn vm_block() -> u64 {
+    static E: OnceLock<u64> = OnceLock::new();
+    *E.get_or_init(|| table(8, VM_AT, 3))
+}
+/// A pointer to a table of hook addresses whose first `null` entries are empty.
+fn table(n: usize, at: usize, null: usize) -> u64 {
+    let p = rt::malloc(n * 8 + 16, 16, true);
+    write(p, &(p + 16).to_le_bytes());
+    for i in null..n {
+        write(p + 16 + i as u64 * 8, &jni_symbol(at + i).to_le_bytes());
+    }
+    p
+}
+
+fn sigs() -> &'static Mutex<HashMap<u64, String>> {
+    static S: OnceLock<Mutex<HashMap<u64, String>>> = OnceLock::new();
+    S.get_or_init(Default::default)
+}
+fn natives() -> &'static Mutex<HashMap<String, u64>> {
+    static S: OnceLock<Mutex<HashMap<String, u64>>> = OnceLock::new();
+    S.get_or_init(Default::default)
+}
+/// A function registered with RegisterNatives, by "class.name(signature)".
+pub fn registered(key: &str) -> Option<u64> {
+    natives()
+        .lock()
+        .unwrap_or_else(|e| e.into_inner())
+        .get(key)
+        .copied()
+}
+
+fn env() -> Result<*mut sys::JNIEnv, Trap> {
+    let e = ENV.with(Cell::get);
+    if e.is_null() {
+        return Err(Trap::Abort(
+            "JNI used on a thread that is not attached".into(),
+        ));
+    }
+    Ok(e)
+}
+/// Host function `i` of the JNI table.
+fn host(i: usize) -> Result<*const c_void, Trap> {
+    let e = env()?;
+    // SAFETY: a JNIEnv points to a table of at least FUNCTIONS pointers.
+    Ok(unsafe { *(*e as *const *const c_void).add(i) })
+}
+type Fwd = unsafe extern "system" fn(*mut sys::JNIEnv, u64, u64, u64, u64, u64) -> u64;
+/// Calls host function `i` with integer arguments. Surplus arguments are ignored by the callee.
+fn forward(i: usize, x: [u64; 5]) -> Result<u64, Trap> {
+    let f = host(i)?;
+    // SAFETY: the function takes at most five further integer or pointer arguments; under the
+    // host convention passing more is harmless. Guest pointers are valid host pointers.
+    Ok(unsafe {
+        let f: Fwd = std::mem::transmute(f);
+        f(env()?, x[0], x[1], x[2], x[3], x[4])
+    })
+}
+
+/// Parameter type characters of a method signature; references become `L`.
+fn params(sig: &str) -> Vec<u8> {
+    let b = sig.as_bytes();
+    let (mut i, mut v) = (1, vec![]);
+    while i < b.len() && b[i] != b')' {
+        let start = b[i];
+        while b.get(i) == Some(&b'[') {
+            i += 1;
+        }
+        if b.get(i) == Some(&b'L') {
+            while i < b.len() && b[i] != b';' {
+                i += 1;
+            }
+        }
+        v.push(if start == b'[' { b'L' } else { start });
+        i += 1;
+    }
+    v
+}
+/// Builds a jvalue array from variable arguments.
+fn jvalues(mid: u64, va: &mut Va) -> Result<Vec<u64>, Trap> {
+    let sig = sigs()
+        .lock()
+        .unwrap_or_else(|e| e.into_inner())
+        .get(&mid)
+        .cloned()
+        .ok_or_else(|| Trap::Missing("Call<Type>Method with a reflected method id".into()))?;
+    Ok(params(&sig)
+        .into_iter()
+        .map(|t| match t {
+            b'D' => va.f64().to_bits(),
+            b'F' => (va.f64() as f32).to_bits() as u64,
+            _ => va.int(),
+        })
+        .collect())
+}
+
+/// Narrows a raw return value to the JNI type at `kind` (0 object, 1 boolean ... 8 double).
+fn narrow(kind: usize, v: u64) -> u64 {
+    match kind {
+        1 | 2 => v as u8 as u64,
+        3 | 4 => v as u16 as u64,
+        5 => v as u32 as u64,
+        _ => v,
+    }
+}
+
+/// Executes JNI function `i` for the guest.
+pub fn call(c: &mut Cpu, i: usize) -> R {
+    if i >= VM_AT {
+        return vm_call(c, i - VM_AT);
+    }
+    let x = c.x;
+    let r = match i {
+        28..=30 => {
+            let args = arg_array(c, i - 28, x[2], 3)?;
+            forward(30, [x[1], x[2], args.ptr(), 0, 0])?
+        }
+        // Call<T>Method, CallNonvirtual<T>Method, CallStatic<T>Method: ten types, three forms.
+        34..=93 | 114..=143 => {
+            let (base, nonvirt) = match i {
+                34..=63 => (34, false),
+                64..=93 => (64, true),
+                _ => (114, false),
+            };
+            let (kind, form) = ((i - base) / 3, (i - base) % 3);
+            let mid = if nonvirt { x[3] } else { x[2] };
+            let fixed = 3 + nonvirt as usize;
+            let args = arg_array(c, form, mid, fixed)?;
+            let f = base + kind * 3 + 2;
+            let a = if nonvirt {
+                [x[1], x[2], x[3], args.ptr(), 0]
+            } else {
+                [x[1], x[2], args.ptr(), 0, 0]
+            };
+            if kind == 7 || kind == 8 {
+                c.v[0] = fcall(f, a, kind == 8)? as u128;
+                return Ok(());
+            }
+            narrow(kind, forward(f, a)?)
+        }
+        33 | 113 => {
+            let id = forward(i, [x[1], x[2], x[3], 0, 0])?;
+            if id != 0 {
+                sigs()
+                    .lock()
+                    .unwrap_or_else(|e| e.into_inner())
+                    .insert(id, cstr(x[3]));
+            }
+            id
+        }
+        // Get and Set of float and double fields.
+        102 | 103 | 152 | 153 => {
+            let dbl = i % 2 == 1;
+            c.v[0] = fcall(i, [x[1], x[2], 0, 0, 0], dbl)? as u128;
+            return Ok(());
+        }
+        111 | 112 | 161 | 162 => {
+            let f = host(i)?;
+            let dbl = matches!(i, 112 | 162);
+            let bits = c.v[0] as u64;
+            // SAFETY: Set<Float|Double>Field(env, obj, id, value).
+            unsafe {
+                if dbl {
+                    let f: unsafe extern "system" fn(*mut sys::JNIEnv, u64, u64, f64) =
+                        std::mem::transmute(f);
+                    f(env()?, x[1], x[2], f64::from_bits(bits));
+                } else {
+                    let f: unsafe extern "system" fn(*mut sys::JNIEnv, u64, u64, f32) =
+                        std::mem::transmute(f);
+                    f(env()?, x[1], x[2], f32::from_bits(bits as u32));
+                }
+            }
+            0
+        }
+        95..=101 => narrow(i - 95, forward(i, [x[1], x[2], 0, 0, 0])?),
+        145..=151 => narrow(i - 145, forward(i, [x[1], x[2], 0, 0, 0])?),
+        5 => return Err(Trap::Missing("JNI DefineClass".into())),
+        18 => return Err(Trap::Abort(format!("FatalError: {}", cstr(x[1])))),
+        215 => register(x[1], x[2], x[3])?,
+        219 => {
+            write(x[1], &vm_block().to_le_bytes());
+            0
+        }
+        11 | 24 | 32 | 228 => forward(i, [x[1], x[2], 0, 0, 0])? & 0xff,
+        _ if i < FUNCTIONS => forward(i, [x[1], x[2], x[3], x[4], x[5]])?,
+        _ => return Err(Trap::Abort(format!("JNI function {i}"))),
+    };
+    c.x[0] = r;
+    Ok(())
+}
+
+/// jvalue arguments: built here, or supplied by the guest.
+enum Args {
+    Own(Vec<u64>),
+    Guest(u64),
+}
+impl Args {
+    fn ptr(&self) -> u64 {
+        match self {
+            Args::Own(v) => v.as_ptr() as u64,
+            Args::Guest(p) => *p,
+        }
+    }
+}
+/// Arguments of a `...` (0), `va_list` (1) or array (2) form with `fixed` leading arguments.
+fn arg_array(c: &Cpu, form: usize, mid: u64, fixed: usize) -> Result<Args, Trap> {
+    Ok(match form {
+        0 => Args::Own(jvalues(mid, &mut Va::regs(c, fixed))?),
+        1 => Args::Own(jvalues(mid, &mut Va::list(c.x[fixed]))?),
+        _ => Args::Guest(c.x[fixed]),
+    })
+}
+/// Calls a host function returning float or double; gives the bits.
+fn fcall(i: usize, x: [u64; 5], dbl: bool) -> Result<u64, Trap> {
+    let f = host(i)?;
+    let e = env()?;
+    // SAFETY: as `forward`, with a floating-point result.
+    Ok(unsafe {
+        if dbl {
+            let f: unsafe extern "system" fn(*mut sys::JNIEnv, u64, u64, u64, u64) -> f64 =
+                std::mem::transmute(f);
+            f(e, x[0], x[1], x[2], x[3]).to_bits()
+        } else {
+            let f: unsafe extern "system" fn(*mut sys::JNIEnv, u64, u64, u64, u64) -> f32 =
+                std::mem::transmute(f);
+            f(e, x[0], x[1], x[2], x[3]).to_bits() as u64
+        }
+    })
+}
+
+fn register(cls: u64, list: u64, n: u64) -> Result<u64, Trap> {
+    let name = class_name(cls)?;
+    let mut m = natives().lock().unwrap_or_else(|e| e.into_inner());
+    for i in 0..n {
+        let p = list + i * 24;
+        let key = format!("{name}.{}{}", cstr(read(p)), cstr(read(p + 8)));
+        m.insert(key, read(p + 16));
+    }
+    Ok(0)
+}
+fn class_name(cls: u64) -> Result<String, Trap> {
+    let e = env()?;
+    // SAFETY: `e` is this thread's JNIEnv and `cls` a class reference from the guest.
+    unsafe {
+        let mut env = jni::JNIEnv::from_raw(e).map_err(|e| Trap::Abort(e.to_string()))?;
+        let o = jni::objects::JObject::from_raw(cls as sys::jobject);
+        let r = env
+            .call_method(&o, "getName", "()Ljava/lang/String;", &[])
+            .and_then(|v| v.l())
+            .and_then(|s| env.get_string(&s.into()).map(String::from));
+        let _ = o.into_raw();
+        r.map(|s| s.replace('.', "/"))
+            .map_err(|e| Trap::Abort(e.to_string()))
+    }
+}
+
+/// JNIInvokeInterface: 3 DestroyJavaVM, 4 Attach, 5 Detach, 6 GetEnv, 7 AttachAsDaemon.
+fn vm_call(c: &mut Cpu, i: usize) -> R {
+    let out = c.x[1];
+    c.x[0] = match i {
+        4 | 7 => {
+            if !attach() {
+                -1i64 as u64
+            } else {
+                write(out, &env_block().to_le_bytes());
+                0
+            }
+        }
+        5 => {
+            detach();
+            0
+        }
+        6 => {
+            if ENV.with(Cell::get).is_null() {
+                write(out, &0u64.to_le_bytes());
+                -2i64 as u64
+            } else {
+                write(out, &env_block().to_le_bytes());
+                0
+            }
+        }
+        _ => return Err(Trap::Missing("JavaVM.DestroyJavaVM".into())),
+    };
+    Ok(())
+}
+fn attach() -> bool {
+    if !ENV.with(Cell::get).is_null() {
+        return true;
+    }
+    let Some(vm) = VM.get() else { return false };
+    let mut e: *mut c_void = std::ptr::null_mut();
+    // SAFETY: the VM pointer comes from GetJavaVM and the function table is complete.
+    let ok = unsafe {
+        match (**vm.0).AttachCurrentThreadAsDaemon {
+            Some(f) => f(vm.0, &mut e, std::ptr::null_mut()) == 0,
+            None => false,
+        }
+    };
+    if ok {
+        ENV.with(|x| x.set(e as *mut sys::JNIEnv));
+        ATTACHED.with(|x| x.set(true));
+    }
+    ok
+}
+/// Detaches a thread that Droine attached.
+pub fn detach() {
+    if ATTACHED.with(|x| x.replace(false)) {
+        ENV.with(|x| x.set(std::ptr::null_mut()));
+        if let Some(vm) = VM.get() {
+            // SAFETY: this thread was attached and runs no Java frames.
+            unsafe {
+                if let Some(f) = (**vm.0).DetachCurrentThread {
+                    f(vm.0);
+                }
+            }
+        }
+    }
+}
+
+/// Makes the calling Java thread's environment available to guest code; returns the previous one.
+pub fn enter(e: &jni::JNIEnv) -> *mut sys::JNIEnv {
+    if VM.get().is_none() {
+        if let Ok(v) = e.get_java_vm() {
+            let _ = VM.set(Vm(v.get_java_vm_pointer()));
+        }
+    }
+    ENV.with(|x| x.replace(e.get_raw()))
+}
+/// Undoes [`enter`].
+pub fn leave(prev: *mut sys::JNIEnv) {
+    ENV.with(|x| x.set(prev));
+}
+
+/// Calls `JNI_OnLoad` of a module if present.
+pub fn on_load(m: &crate::elf::Module) -> R {
+    if let Some(f) = m.syms.get("JNI_OnLoad") {
+        rt::cpu().call(*f, &[vm_block(), 0])?;
+    }
+    Ok(())
+}
+
+/// Mangled symbol name of a native method; `long` includes the signature.
+pub fn mangle(class: &str, name: &str, sig: &str, long: bool) -> String {
+    fn esc(s: &str, o: &mut String) {
+        for u in s.encode_utf16() {
+            match u {
+                0x2f => o.push('_'),
+                0x5f => o.push_str("_1"),
+                0x3b => o.push_str("_2"),
+                0x5b => o.push_str("_3"),
+                u if u < 128 && (u as u8).is_ascii_alphanumeric() => o.push(u as u8 as char),
+                u => o.push_str(&format!("_0{u:04x}")),
+            }
+        }
+    }
+    let mut o = String::from("Java_");
+    esc(class, &mut o);
+    o.push('_');
+    esc(name, &mut o);
+    if long {
+        o.push_str("__");
+        let inner = sig[1..].split(')').next().unwrap_or("");
+        esc(inner, &mut o);
+    }
+    o
+}
+
+/// Calls a native method. `prims` and `refs` hold the arguments in order of their kind; `sig` is
+/// the method signature. Returns the raw result bits.
+pub fn invoke(f: u64, sig: &str, this: u64, prims: &[i64], refs: &[u64]) -> Result<u64, Trap> {
+    let mut c = rt::cpu();
+    c.x[0] = env_block();
+    c.x[1] = this;
+    let (mut g, mut v, mut p, mut r) = (2, 0, 0, 0);
+    let mut stack: Vec<u64> = vec![];
+    for t in params(sig) {
+        let val = if t == b'L' {
+            r += 1;
+            refs.get(r - 1).copied().unwrap_or(0)
+        } else {
+            p += 1;
+            prims.get(p - 1).copied().unwrap_or(0) as u64
+        };
+        if matches!(t, b'F' | b'D') {
+            if v < 8 {
+                c.v[v] = val as u128;
+                v += 1;
+            } else {
+                stack.push(val);
+            }
+        } else if g < 8 {
+            c.x[g] = val;
+            g += 1;
+        } else {
+            stack.push(val);
+        }
+    }
+    c.sp = (c.sp - stack.len() as u64 * 8) & !15;
+    for (i, s) in stack.iter().enumerate() {
+        write(c.sp + i as u64 * 8, &s.to_le_bytes());
+    }
+    c.enter(f)?;
+    let ret = sig.rsplit(')').next().unwrap_or("V").as_bytes()[0];
+    Ok(match ret {
+        b'F' => c.v[0] as u32 as u64,
+        b'D' => c.v[0] as u64,
+        b'Z' => (c.x[0] as u8 != 0) as u64,
+        b'B' => c.x[0] as i8 as i64 as u64,
+        b'S' => c.x[0] as i16 as i64 as u64,
+        b'C' => c.x[0] as u16 as u64,
+        b'I' => c.x[0] as i32 as i64 as u64,
+        _ => c.x[0],
+    })
+}
+
+/// A read-only asset opened by the guest.
+struct Asset {
+    data: Vec<u8>,
+    pos: usize,
+    ptr: u64,
+}
+fn assets() -> &'static Mutex<HashMap<u64, Asset>> {
+    static S: OnceLock<Mutex<HashMap<u64, Asset>>> = OnceLock::new();
+    S.get_or_init(Default::default)
+}
+/// Reads an APK entry.
+pub type AssetReader = fn(&str) -> Option<Vec<u8>>;
+static READER: OnceLock<AssetReader> = OnceLock::new();
+/// Installs the source of assets.
+pub fn set_asset_reader(f: AssetReader) {
+    let _ = READER.set(f);
+}
+fn asset<T>(c: &Cpu, d: T, f: impl FnOnce(&mut Asset) -> T) -> T {
+    match assets()
+        .lock()
+        .unwrap_or_else(|e| e.into_inner())
+        .get_mut(&c.x[0])
+    {
+        Some(a) => f(a),
+        None => d,
+    }
+}
+
+/// libandroid asset functions.
+#[rustfmt::skip]
+pub const EXTRA: &[Entry] = &[
+    ("AAssetManager_fromJava", |c| { c.x[0] = 1; Ok(()) }),
+    ("AAssetManager_open", |c| {
+        let data = READER.get().and_then(|f| f(&format!("assets/{}", cstr(c.x[1]))));
+        c.x[0] = match data { Some(data) => { let h = rt::malloc(16, 16, true); assets().lock().unwrap_or_else(|e| e.into_inner()).insert(h, Asset { data, pos: 0, ptr: 0 }); h } None => 0 };
+        Ok(())
+    }),
+    ("AAsset_getLength", |c| { c.x[0] = asset(c, 0, |a| a.data.len() as u64); Ok(()) }), ("AAsset_getLength64", |c| { c.x[0] = asset(c, 0, |a| a.data.len() as u64); Ok(()) }),
+    ("AAsset_getRemainingLength", |c| { c.x[0] = asset(c, 0, |a| (a.data.len() - a.pos) as u64); Ok(()) }),
+    ("AAsset_read", |c| { let (p, n) = (c.x[1], c.x[2] as usize); c.x[0] = asset(c, 0, |a| { let k = n.min(a.data.len() - a.pos); write(p, &a.data[a.pos..a.pos + k]); a.pos += k; k as u64 }); Ok(()) }),
+    ("AAsset_seek", |c| { let (o, w) = (c.x[1] as i64, c.x[2]); c.x[0] = asset(c, u64::MAX, |a| { let b = match w { 0 => 0, 1 => a.pos as i64, _ => a.data.len() as i64 }; match b.checked_add(o) { Some(p) if p >= 0 && p <= a.data.len() as i64 => { a.pos = p as usize; p as u64 } _ => u64::MAX } }); Ok(()) }),
+    ("AAsset_getBuffer", |c| { c.x[0] = asset(c, 0, |a| { if a.ptr == 0 { a.ptr = rt::malloc(a.data.len() + 1, 16, true); write(a.ptr, &a.data); } a.ptr }); Ok(()) }),
+    ("AAsset_close", |c| { if let Some(a) = assets().lock().unwrap_or_else(|e| e.into_inner()).remove(&c.x[0]) { rt::free(a.ptr); rt::free(c.x[0]); } Ok(()) }),
+];
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn mangling() {
+        assert_eq!(
+            mangle("a/b_c/D$E", "f", "(I[Ljava/lang/String;)V", true),
+            "Java_a_b_1c_D_00024E_f__I_3Ljava_lang_String_2"
+        );
+    }
+    #[test]
+    fn signatures() {
+        assert_eq!(params("(I[[JLjava/lang/Object;D)V"), b"ILLD");
+    }
+}

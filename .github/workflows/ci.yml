@@ -22,6 +22,9 @@ jobs:
     steps:
       - uses: actions/checkout@v4
       - uses: dtolnay/rust-toolchain@stable
+        with: { targets: aarch64-linux-android }
+      - run: cargo xtask guest
+      - run: cargo test --release -p droine-native
       - run: cargo xtask dist
       - run: pwsh tests/e2e/run.ps1
   deny:

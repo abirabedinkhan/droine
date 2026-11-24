@@ -261,6 +261,11 @@ fn class(
             };
             a.add(&mut cw.pool, "Code", &body)?;
         }
+        let native = m.access & 0x100 != 0 && m.code.is_none();
+        if native {
+            let body = native_body(&mut cw, name, &r.name, &r.proto, m.access & 8 != 0)?;
+            a.add(&mut cw.pool, "Code", &body)?;
+        }
         common(d, &mut cw, &mut a, &m.annotations)?;
         if let Some(Enc::Array(v)) =
             system(d, &m.annotations, "Throws;").and_then(|x| elem(d, x, "value"))
@@ -284,7 +289,9 @@ fn class(
             }
         }
         let mut b = Buf::default();
-        b.u2((m.access & 0x1ddf & !0x20) as u16).u2(n).u2(t);
+        // Only native methods rely on the flag for locking; other code uses explicit monitors.
+        let drop = if native { 0x100 } else { 0x20 };
+        b.u2((m.access & 0x1dff & !drop) as u16).u2(n).u2(t);
         a.write(&mut b);
         cw.methods.push(b);
     }
@@ -457,6 +464,110 @@ fn element(d: &Dex, cw: &mut ClassWriter, b: &mut Buf, v: &Enc) -> Result<(), Po
         _ => return Err(PoolFull),
     };
     Ok(())
+}
+
+/// Body of a native method: passes its arguments to `NativeBridge`.
+fn native_body(
+    cw: &mut ClassWriter,
+    class: &str,
+    name: &str,
+    proto: &dex::Proto,
+    is_static: bool,
+) -> Result<Vec<u8>, PoolFull> {
+    const BRIDGE: &str = "dev/droine/rt/NativeBridge";
+    let desc = proto.descriptor();
+    let is_ref = |d: &str| d.starts_with(['L', '[']);
+    let mut c = Buf::default();
+    for s in [class, name, &desc] {
+        let k = cw.pool.string(s)?;
+        c.u1(0x13).u2(k);
+    }
+    if is_static {
+        c.u1(0x13).u2(cw.pool.class(class)?);
+    } else {
+        c.u1(42); // aload_0
+    }
+    let refs = proto.params.iter().filter(|p| is_ref(p)).count();
+    let load = |c: &mut Buf, op: u8, l: u16| {
+        c.u1(0xc4).u1(op).u2(l); // wide
+    };
+    let mut locals = 0;
+    for want_ref in [false, true] {
+        let n = if want_ref {
+            refs
+        } else {
+            proto.params.len() - refs
+        };
+        c.u1(17).u2(n as u16);
+        if want_ref {
+            c.u1(0xbd).u2(cw.pool.class("java/lang/Object")?);
+        } else {
+            c.u1(0xbc).u1(11);
+        }
+        let mut l = !is_static as u16;
+        let mut i = 0;
+        for p in &proto.params {
+            let wide = matches!(p.as_str(), "J" | "D");
+            if is_ref(p) == want_ref {
+                c.u1(89).u1(17).u2(i);
+                i += 1;
+                match p.as_str() {
+                    _ if want_ref => {
+                        load(&mut c, 25, l);
+                        c.u1(0x53);
+                    }
+                    "J" => load(&mut c, 22, l),
+                    "D" => {
+                        load(&mut c, 24, l);
+                        let m = ("java/lang/Double", "doubleToRawLongBits", "(D)J");
+                        c.u1(0xb8).u2(cw.pool.member(10, m.0, m.1, m.2)?);
+                    }
+                    "F" => {
+                        load(&mut c, 23, l);
+                        let m = ("java/lang/Float", "floatToRawIntBits", "(F)I");
+                        c.u1(0xb8).u2(cw.pool.member(10, m.0, m.1, m.2)?).u1(0x85);
+                    }
+                    _ => {
+                        load(&mut c, 21, l);
+                        c.u1(0x85);
+                    }
+                }
+                if !want_ref {
+                    c.u1(0x50);
+                }
+            }
+            l += 1 + wide as u16;
+        }
+        locals = l;
+    }
+    let s = "Ljava/lang/String;";
+    let args = format!("({s}{s}{s}Ljava/lang/Object;[J[Ljava/lang/Object;)");
+    if is_ref(&proto.ret) {
+        let d = format!("{args}Ljava/lang/Object;");
+        c.u1(0xb8).u2(cw.pool.member(10, BRIDGE, "callL", &d)?);
+        c.u1(0xc0).u2(cw.pool.class(internal(&proto.ret))?).u1(0xb0);
+    } else {
+        let d = format!("{args}J");
+        c.u1(0xb8).u2(cw.pool.member(10, BRIDGE, "callJ", &d)?);
+        match proto.ret.as_str() {
+            "V" => c.u1(88).u1(0xb1),
+            "J" => c.u1(0xad),
+            "D" => {
+                let m = ("java/lang/Double", "longBitsToDouble", "(J)D");
+                c.u1(0xb8).u2(cw.pool.member(10, m.0, m.1, m.2)?).u1(0xaf)
+            }
+            "F" => {
+                let m = ("java/lang/Float", "intBitsToFloat", "(I)F");
+                c.u1(0x88);
+                c.u1(0xb8).u2(cw.pool.member(10, m.0, m.1, m.2)?).u1(0xae)
+            }
+            _ => c.u1(0x88).u1(0xac),
+        };
+    }
+    let mut b = Buf::default();
+    b.u2(12).u2(locals).u4(c.0.len() as u32).raw(&c.0);
+    b.u2(0).u2(0);
+    Ok(b.0)
 }
 
 /// Body that throws `dev.droine.rt.UnsupportedError`.

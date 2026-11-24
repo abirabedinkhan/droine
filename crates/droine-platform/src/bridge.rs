@@ -239,6 +239,11 @@ extern "system" fn res_xml(mut env: JNIEnv, _: JClass, path: JString) -> jbyteAr
     bytes(&env, b)
 }
 
+/// Reads an APK entry.
+pub fn read_apk(path: &str) -> Option<Vec<u8>> {
+    lock(&host().apk).read(path).ok()
+}
+
 extern "system" fn read_entry(mut env: JNIEnv, _: JClass, path: JString) -> jbyteArray {
     let path = st(&mut env, &path);
     let b = lock(&host().apk).read(&path).ok();

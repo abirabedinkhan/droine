@@ -1,57 +1,49 @@
-//! L4: native library support checks and ELF inspection.
+//! L4: runs AArch64 native libraries.
 //!
-//! The loader itself is not implemented; see `docs/L4-NATIVE.md`.
-#![forbid(unsafe_code)]
+//! [`cpu`] interprets guest code, [`elf`] loads shared objects, [`libc`] replaces the system
+//! libraries and [`jni`] connects the guest with the JVM. See `docs/L4-NATIVE.md`.
 #![warn(missing_docs)]
+
+pub mod bridge;
+pub mod cpu;
+pub mod elf;
+mod files;
+pub mod fmt;
+pub mod jni;
+pub mod libc;
+pub mod rt;
+mod simd;
 
 use droine_common::Unsupported;
 
-/// Explains why an app's native libraries cannot run, or `None` if it ships none.
+/// The ABI Droine executes.
+pub const ABI: &str = "arm64-v8a";
+
+/// Explains why an app's native libraries cannot run, or `None` if they can be tried.
 pub fn check_abis(abis: &[String]) -> Option<Unsupported> {
-    if abis.is_empty() {
+    if abis.is_empty() || abis.iter().any(|a| a == ABI) {
         return None;
     }
-    let reason = if abis.iter().any(|a| a == "x86_64") {
-        "app ships x86_64 native libraries; the L4 ELF loader is not implemented yet".into()
-    } else {
-        format!(
-            "app ships only {}; ARM binary translation is out of scope for v1",
-            abis.join(", ")
-        )
-    };
     Some(Unsupported {
         api: "native libraries".into(),
-        reason,
+        reason: format!(
+            "app ships only {}; Droine executes {ABI} libraries",
+            abis.join(", ")
+        ),
         tracking_doc: "docs/L4-NATIVE.md".into(),
     })
 }
 
-/// Facts read from an ELF header.
-#[derive(Debug, Clone, PartialEq, Eq)]
-pub struct Elf {
-    /// `e_machine`.
-    pub machine: u16,
-    /// Number of program headers.
-    pub program_headers: u16,
-}
-
-/// Reads an ELF64 little-endian shared object header.
-pub fn parse_elf(b: &[u8]) -> Result<Elf, Unsupported> {
-    let bad = |r: &str| Unsupported::new("ELF", r);
-    if b.len() < 64 || !b.starts_with(b"\x7fELF") {
-        return Err(bad("not an ELF file"));
-    }
-    if b[4] != 2 || b[5] != 1 {
-        return Err(bad("only 64-bit little-endian objects are supported"));
-    }
-    let u16at = |p: usize| u16::from_le_bytes([b[p], b[p + 1]]);
-    if u16at(16) != 3 {
-        return Err(bad("not a shared object"));
-    }
-    Ok(Elf {
-        machine: u16at(18),
-        program_headers: u16at(56),
-    })
+/// Reports imported functions that will fail if called.
+pub fn missing_symbols(libs: &[Vec<u8>]) -> Vec<Unsupported> {
+    elf::missing(libs)
+        .into_iter()
+        .map(|s| Unsupported {
+            api: format!("native function {s}"),
+            reason: "not implemented".into(),
+            tracking_doc: "docs/L4-NATIVE.md".into(),
+        })
+        .collect()
 }
 
 #[cfg(test)]
@@ -59,22 +51,20 @@ mod tests {
     use super::*;
 
     #[test]
-    fn arm_only_message() {
-        let e = check_abis(&["arm64-v8a".into()]).unwrap();
-        assert_eq!(
-            e.reason,
-            "app ships only arm64-v8a; ARM binary translation is out of scope for v1"
-        );
+    fn abi_choice() {
+        let v = |l: &[&str]| l.iter().map(|s| s.to_string()).collect::<Vec<_>>();
         assert_eq!(check_abis(&[]), None);
+        assert_eq!(check_abis(&v(&["arm64-v8a", "armeabi-v7a"])), None);
+        assert!(check_abis(&v(&["armeabi-v7a"])).is_some());
     }
 
     #[test]
-    fn elf_header() {
+    fn rejects_garbage() {
+        assert!(elf::symbols(b"\x7fELF").is_err());
         let mut b = vec![0u8; 64];
         b[..6].copy_from_slice(b"\x7fELF\x02\x01");
         b[16] = 3;
         b[18] = 62;
-        assert_eq!(parse_elf(&b).unwrap().machine, 62);
-        assert!(parse_elf(&b[..63]).is_err());
+        assert_eq!(elf::symbols(&b), Err("not an AArch64 object"));
     }
 }

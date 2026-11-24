@@ -1366,6 +1366,19 @@ impl Gen<'_, '_> {
             }
             n += self.args(regs, &proto.params)?;
             // invoke-virtual on an interface class can occur in optimised code.
+            // Library loading goes to L4 instead of the JVM.
+            let redirect = matches!(cls, "java/lang/System" | "java/lang/Runtime")
+                && matches!(m.name.as_str(), "loadLibrary" | "load")
+                && proto.params.len() == 1;
+            if redirect {
+                let bridge = "dev/droine/rt/NativeBridge";
+                let d = if kind == 3 {
+                    proto.descriptor()
+                } else {
+                    "(Ljava/lang/Runtime;Ljava/lang/String;)V".into()
+                };
+                return self.member(0xb8, 10, bridge, &m.name, &d, -n);
+            }
             let op = match kind {
                 3 => 0xb8,
                 1 => 0xb7,

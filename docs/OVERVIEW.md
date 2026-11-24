@@ -3,7 +3,8 @@
 ## `droine build demo.apk`
 
 1. **L0** opens the ZIP, rejects unsafe paths and bombs, decodes the manifest and `resources.arsc`.
-2. **L4** checks `lib/*`. Any native library stops the build with a structured error.
+2. **L4** checks `lib/*`. arm64-v8a libraries are packed and their imports compared with what Droine
+   provides; an app with only other ABIs stops here with a structured error.
 3. **L1** parses each `classes*.dex` (checksums verified) and translates all classes in parallel.
    Methods that cannot be translated become throwing stubs and are listed in the report.
 4. **L1 `api`** compares every method and field reference with the framework jar and reports gaps.

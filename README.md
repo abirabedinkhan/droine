@@ -19,7 +19,7 @@ implementation of the `android.*` API.
  +---------------------------------+----------------------------+
  | L3 framework (Java, android.*)                               |
  +--------------------------------------------------------------+
- | L2 droine-runtime (OpenJDK 21)  | L4 droine-native (partial) |
+ | L2 droine-runtime (OpenJDK 21)  | L4 droine-native (ARM64)   |
  +---------------------------------+----------------------------+
  | L5 droine-platform (winit, tiny-skia, cosmic-text)           |
  +--------------------------------------------------------------+
@@ -51,7 +51,8 @@ out\demo_installer.exe                 # or /S for silent
 | Installer, upgrade, uninstall, shared runtime | Working |
 | androidx / Material / Compose apps | Not yet: about 1100 missing APIs in a typical androidx app |
 | SQLite, WebView, media, notifications, content providers, fragments | Missing |
-| Native libraries (any ABI), games, OpenGL ES, Vulkan | Not supported; clear error at build time |
+| arm64-v8a native libraries | Interpreted: integer, FP, NEON, JNI, libc, threads. About 140 million instructions/s, so heavy code is slow |
+| armeabi-v7a and x86 libraries; games, OpenGL ES, Vulkan | Not supported |
 | Google Play Services, Play Integrity, FCM, DRM | Not supported, and no bypass is attempted |
 
 `droine build --report r.json` lists every API an app uses that Droine lacks, before you run it.

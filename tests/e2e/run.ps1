@@ -5,7 +5,7 @@ param([switch]$Bless)
 $ErrorActionPreference = 'Stop'
 $repo = (Resolve-Path "$PSScriptRoot/../..").Path
 $work = Join-Path ([IO.Path]::GetTempPath()) "droine-e2e-$PID"
-$droine = "$repo/.tools/home/droine.exe"
+$droine = if ($env:DROINE_DIST) { "$env:DROINE_DIST/droine.exe" } else { "$repo/.tools/home/droine.exe" }
 $env:DROINE_ROOT = "$work/root"
 $env:DROINE_DATA = "$work/root/data"
 $env:DROINE_NO_SHELL = '1'
@@ -18,12 +18,12 @@ function Run($exe, [string[]]$arguments) {
     $p = Start-Process $exe $arguments -Wait -PassThru -WindowStyle Hidden
     Assert ($p.ExitCode -eq 0) "$(Split-Path $exe -Leaf) $arguments"
 }
-function App([string]$script) {
+function App([string]$script, [string]$package = 'dev.droine.demo') {
     $env:DROINE_HEADLESS = $script
     $rt = (Get-ChildItem "$work/root/runtime" -Directory | Select-Object -First 1).FullName
-    Run "$rt/droine-host.exe" @("`"$work/root/apps/dev.droine.demo`"")
+    Run "$rt/droine-host.exe" @("`"$work/root/apps/$package`"")
     Remove-Item Env:DROINE_HEADLESS
-    Get-Content "$work/root/data/dev.droine.demo/logcat.log" -Raw
+    Get-Content "$work/root/data/$package/logcat.log" -Raw
 }
 
 try {
@@ -99,6 +99,15 @@ try {
     Assert (-not (Test-Path "$work/root/apps/dev.droine.demo")) 'uninstalled'
     Assert (-not (Test-Path "$work/Droine Demo.lnk")) 'shortcut removed'
     Assert (Test-Path "$work/root/data/dev.droine.demo") 'data kept'
+    # ARM64 native code through the interpreter, from an installed app.
+    & $droine build "$repo/tests/fixtures/nativedemo.apk" -o $work | Out-Null
+    Assert ($LASTEXITCODE -eq 0) 'build app with arm64-v8a library'
+    Run "$work/nativedemo_installer.exe" @('/S')
+    $log = App "frame;quit;wait:500" 'dev.droine.nativedemo'
+    foreach ($want in 'OnLoad ok 7', 'add=42', 'many=4252.0', 'from ARM64 \(64 bits, pi=3.1416\)', 'doubled=\[2, -4, 60\]', 'callbacks=pre81.0',
+        'fields=4.5 3.25', 'fail=boom', 'registered=6 squared is 36', 'eglGetDisplay is not implemented', 'notThere=UnsatisfiedLinkError', 'sync=2199023255553', 'thread=true') {
+        Assert ($log -match $want) "native: $want"
+    }
     Write-Host 'e2e passed'
 } finally {
     Remove-Item -Recurse -Force $work -ErrorAction Ignore

@@ -92,6 +92,7 @@ impl ExecutionBackend for JvmBackend {
             ("theme", m.theme.to_string()),
             ("targetSdk", m.target_sdk.to_string()),
             ("data", s.data.display().to_string()),
+            ("lib", s.app.join("lib").display().to_string()),
             ("apk", s.app.join("base.apk").display().to_string()),
         ];
         let mut b = InitArgsBuilder::new()
@@ -107,6 +108,9 @@ impl ExecutionBackend for JvmBackend {
         let vm = JavaVM::with_libjvm(b.build()?, || Ok(dll.clone()))?;
         let mut env = vm.attach_current_thread()?;
         droine_platform::bridge::register(&mut env)?;
+        droine_native::libc::set_logger(droine_platform::bridge::log_line);
+        droine_native::jni::set_asset_reader(droine_platform::bridge::read_apk);
+        droine_native::bridge::register(&mut env)?;
         let main = env.find_class("dev/droine/host/Main")?;
         let r = env.call_static_method(
             main,
