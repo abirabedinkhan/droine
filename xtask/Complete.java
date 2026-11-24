@@ -114,9 +114,9 @@ public class Complete {
                 inherited(c, mine, have);
                 boolean iface = (c.access & Opcodes.ACC_INTERFACE) != 0;
                 for (MethodNode m : r.methods) {
-                    if (!vis(m.access) || m.name.equals("<clinit>") || (m.access & Opcodes.ACC_ABSTRACT) != 0 || have.contains(m.name + m.desc)) continue;
+                    if (!vis(m.access) || m.name.equals("<clinit>") || iface && (m.access & Opcodes.ACC_ABSTRACT) != 0 || have.contains(m.name + m.desc)) continue;
                     if (iface != ((r.access & Opcodes.ACC_INTERFACE) != 0)) continue;
-                    m.access &= ~Opcodes.ACC_FINAL;
+                    m.access &= ~(Opcodes.ACC_FINAL | Opcodes.ACC_ABSTRACT);
                     stub(r, m, isCallback(r, m));
                     c.methods.add(m);
                     members++;

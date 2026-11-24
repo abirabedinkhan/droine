@@ -1,0 +1,274 @@
+//! eventfd, pipes, epoll, poll and select over in-process objects.
+//!
+//! Waiting polls every two milliseconds, which is simple and good enough for event loops.
+
+use crate::cpu::{Cpu, Trap};
+use crate::libc::Entry;
+use crate::rt::{errno, read, write};
+use std::collections::{HashMap, VecDeque};
+use std::sync::{Mutex, OnceLock};
+use std::time::{Duration, Instant};
+
+type R = Result<(), Trap>;
+/// Descriptors from here on belong to this module.
+pub const FIRST: i32 = 10_000;
+
+enum Kind {
+    Event(u64, bool),
+    /// Read end: queued bytes and whether the writer is open.
+    Read(VecDeque<u8>),
+    /// Write end of the pipe whose read end is this descriptor.
+    Write(i32),
+    Epoll(HashMap<i32, (u32, u64)>),
+}
+struct Fd {
+    kind: Kind,
+    nonblock: bool,
+}
+#[derive(Default)]
+struct State {
+    fds: HashMap<i32, Fd>,
+    next: i32,
+}
+fn st() -> std::sync::MutexGuard<'static, State> {
+    static S: OnceLock<Mutex<State>> = OnceLock::new();
+    S.get_or_init(Default::default)
+        .lock()
+        .unwrap_or_else(|e| e.into_inner())
+}
+impl State {
+    fn add(&mut self, kind: Kind, nonblock: bool) -> i32 {
+        let fd = FIRST + self.next;
+        self.next += 1;
+        self.fds.insert(fd, Fd { kind, nonblock });
+        fd
+    }
+    /// Ready events: 1 readable, 4 writable, 16 hang-up.
+    fn ready(&self, fd: i32) -> u32 {
+        match self.fds.get(&fd).map(|f| &f.kind) {
+            Some(Kind::Event(n, _)) => (*n > 0) as u32 | 4,
+            Some(Kind::Read(q)) => {
+                let open = self
+                    .fds
+                    .values()
+                    .any(|f| matches!(f.kind, Kind::Write(r) if r == fd));
+                !q.is_empty() as u32 | if open { 0 } else { 17 }
+            }
+            Some(Kind::Write(_)) => 4,
+            Some(Kind::Epoll(m)) => m.iter().any(|(k, v)| self.ready(*k) & v.0 != 0) as u32,
+            // Ordinary files are always ready.
+            None => 5,
+        }
+    }
+}
+fn ret(c: &mut Cpu, v: i64) -> R {
+    c.x[0] = v as u64;
+    Ok(())
+}
+fn fail(c: &mut Cpu, e: i32) -> R {
+    errno(e);
+    ret(c, -1)
+}
+fn nap() {
+    std::thread::sleep(Duration::from_millis(2));
+}
+
+/// Reads from an event or pipe descriptor.
+pub fn read_fd(fd: i32, n: usize) -> Result<Vec<u8>, i32> {
+    loop {
+        {
+            let mut s = st();
+            let hung = s.ready(fd) & 16 != 0;
+            let f = s.fds.get_mut(&fd).ok_or(9)?;
+            match &mut f.kind {
+                Kind::Event(v, sem) if *v > 0 => {
+                    let r = if *sem { 1 } else { *v };
+                    *v -= r;
+                    return Ok(r.to_le_bytes().to_vec());
+                }
+                Kind::Read(q) if !q.is_empty() || hung => {
+                    let k = n.min(q.len());
+                    return Ok(q.drain(..k).collect());
+                }
+                Kind::Event(..) | Kind::Read(_) if f.nonblock => return Err(11),
+                Kind::Event(..) | Kind::Read(_) => {}
+                _ => return Err(22),
+            }
+        }
+        nap();
+    }
+}
+/// Writes to an event or pipe descriptor.
+pub fn write_fd(fd: i32, b: &[u8]) -> Result<usize, i32> {
+    let mut s = st();
+    let to = match &mut s.fds.get_mut(&fd).ok_or(9)?.kind {
+        Kind::Event(v, _) if b.len() >= 8 => {
+            let mut x = [0; 8];
+            x.copy_from_slice(&b[..8]);
+            *v = v.saturating_add(u64::from_le_bytes(x));
+            return Ok(8);
+        }
+        Kind::Write(r) => *r,
+        _ => return Err(22),
+    };
+    match s.fds.get_mut(&to).map(|f| &mut f.kind) {
+        Some(Kind::Read(q)) => {
+            q.extend(b);
+            Ok(b.len())
+        }
+        _ => Err(32),
+    }
+}
+/// Closes a descriptor; false if it is not ours.
+pub fn close(fd: i32) -> bool {
+    st().fds.remove(&fd).is_some()
+}
+/// F_GETFL and F_SETFL; other commands succeed without effect.
+pub fn fcntl(c: &mut Cpu) -> R {
+    let (fd, cmd, arg) = (c.x[0] as i32, c.x[1], c.x[2]);
+    let mut s = st();
+    let r = match (s.fds.get_mut(&fd), cmd) {
+        (Some(f), 3) => 2 | (f.nonblock as i64) << 11,
+        (Some(f), 4) => {
+            f.nonblock = arg & 0x800 != 0;
+            0
+        }
+        _ => 0,
+    };
+    ret(c, r)
+}
+
+fn pipe(c: &mut Cpu, flags: u64) -> R {
+    let mut s = st();
+    let nb = flags & 0x800 != 0;
+    let r = s.add(Kind::Read(VecDeque::new()), nb);
+    let w = s.add(Kind::Write(r), nb);
+    write(c.x[0], &r.to_le_bytes());
+    write(c.x[0] + 4, &w.to_le_bytes());
+    ret(c, 0)
+}
+fn epoll_ctl(c: &mut Cpu) -> R {
+    let (ep, op, fd, ev) = (c.x[0] as i32, c.x[1], c.x[2] as i32, c.x[3]);
+    let mut s = st();
+    let Some(Kind::Epoll(m)) = s.fds.get_mut(&ep).map(|f| &mut f.kind) else {
+        return fail(c, 9);
+    };
+    if op == 2 {
+        m.remove(&fd);
+    } else {
+        // struct epoll_event is 16 bytes on arm64.
+        m.insert(fd, (read(ev), read(ev + 8)));
+    }
+    ret(c, 0)
+}
+fn deadline(ms: i32) -> Option<Instant> {
+    (ms >= 0).then(|| Instant::now() + Duration::from_millis(ms as u64))
+}
+fn expired(d: Option<Instant>) -> bool {
+    d.is_some_and(|d| Instant::now() >= d)
+}
+fn epoll_wait(c: &mut Cpu) -> R {
+    let (ep, out, max) = (c.x[0] as i32, c.x[1], c.x[2] as usize);
+    let end = deadline(c.x[3] as i32);
+    loop {
+        {
+            let s = st();
+            let Some(Kind::Epoll(m)) = s.fds.get(&ep).map(|f| &f.kind) else {
+                return fail(c, 9);
+            };
+            let mut n = 0;
+            for (fd, (want, data)) in m {
+                let r = s.ready(*fd) & (want | 16);
+                if r != 0 && n < max {
+                    write(out + 16 * n as u64, &r.to_le_bytes());
+                    write(out + 16 * n as u64 + 8, &data.to_le_bytes());
+                    n += 1;
+                }
+            }
+            if n > 0 || expired(end) {
+                return ret(c, n as i64);
+            }
+        }
+        nap();
+    }
+}
+fn poll(c: &mut Cpu) -> R {
+    let (p, n) = (c.x[0], c.x[1]);
+    let end = deadline(c.x[2] as i32);
+    loop {
+        {
+            let s = st();
+            let mut k = 0;
+            for i in 0..n {
+                let a = p + 8 * i;
+                let (fd, want): (i32, u16) = (read(a), read(a + 4));
+                let r = if fd < 0 {
+                    0
+                } else {
+                    s.ready(fd) as u16 & (want | 16)
+                };
+                write(a + 6, &r.to_le_bytes());
+                k += (r != 0) as i64;
+            }
+            if k > 0 || expired(end) {
+                return ret(c, k);
+            }
+        }
+        nap();
+    }
+}
+fn select(c: &mut Cpu) -> R {
+    let n = c.x[0].min(1024) as i32;
+    let sets = [c.x[1], c.x[2]];
+    let end = match c.x[4] {
+        0 => None,
+        p => {
+            let us = read::<i64>(p) * 1_000_000 + read::<i64>(p + 8);
+            Some(Instant::now() + Duration::from_micros(us.max(0) as u64))
+        }
+    };
+    let get = |p: u64, fd: i32| p != 0 && read::<u64>(p + fd as u64 / 64 * 8) >> (fd % 64) & 1 != 0;
+    loop {
+        {
+            let s = st();
+            let mut hits = vec![];
+            for (i, p) in sets.iter().enumerate() {
+                let bit = if i == 0 { 17 } else { 4 };
+                hits.extend(
+                    (0..n)
+                        .filter(|fd| get(*p, *fd) && s.ready(*fd) & bit != 0)
+                        .map(|f| (i, f)),
+                );
+            }
+            if !hits.is_empty() || expired(end) {
+                for p in [c.x[1], c.x[2], c.x[3]] {
+                    if p != 0 {
+                        write(p, &[0; 128]);
+                    }
+                }
+                for (i, fd) in &hits {
+                    let a = sets[*i] + *fd as u64 / 64 * 8;
+                    write(a, &(read::<u64>(a) | 1 << (fd % 64)).to_le_bytes());
+                }
+                return ret(c, hits.len() as i64);
+            }
+        }
+        nap();
+    }
+}
+fn enosys(c: &mut Cpu) -> R {
+    fail(c, 38)
+}
+
+/// Function table. The last group reports ENOSYS.
+#[rustfmt::skip]
+pub const TABLE: &[Entry] = &[
+    ("eventfd", |c| { let (v, f) = (c.x[0] as u32 as u64, c.x[1]); let fd = st().add(Kind::Event(v, f & 1 != 0), f & 0x800 != 0); ret(c, fd as i64) }),
+    ("pipe", |c| pipe(c, 0)), ("pipe2", |c| { let f = c.x[1]; pipe(c, f) }),
+    ("epoll_create", |c| { let fd = st().add(Kind::Epoll(HashMap::new()), false); ret(c, fd as i64) }), ("epoll_create1", |c| { let fd = st().add(Kind::Epoll(HashMap::new()), false); ret(c, fd as i64) }),
+    ("epoll_ctl", epoll_ctl), ("epoll_wait", epoll_wait), ("epoll_pwait", epoll_wait), ("poll", poll), ("ppoll", enosys), ("select", select), ("fcntl", fcntl),
+    ("__FD_SET_chk", |c| { let (fd, p) = (c.x[0], c.x[1]); let a = p + fd / 64 * 8; write(a, &(read::<u64>(a) | 1 << (fd % 64)).to_le_bytes()); Ok(()) }),
+    ("__FD_CLR_chk", |c| { let (fd, p) = (c.x[0], c.x[1]); let a = p + fd / 64 * 8; write(a, &(read::<u64>(a) & !(1 << (fd % 64))).to_le_bytes()); Ok(()) }),
+    ("__FD_ISSET_chk", |c| { let (fd, p) = (c.x[0], c.x[1]); let r = read::<u64>(p + fd / 64 * 8) >> (fd % 64) & 1; ret(c, r as i64) }),
+    ("statfs", enosys), ("statfs64", enosys), ("fstatfs", enosys), ("statvfs", enosys), ("fstatvfs", enosys), ("link", enosys), ("symlink", enosys), ("mremap", enosys), ("inotify_init", enosys), ("inotify_init1", enosys), ("inotify_add_watch", enosys), ("inotify_rm_watch", enosys), ("sendfile", enosys), ("pwrite64", enosys), ("pwrite", enosys), ("truncate", enosys), ("utime", enosys), ("utimensat", enosys), ("fchown", enosys), ("chown", enosys), ("fchmodat", enosys), ("chdir", enosys), ("mkstemp", enosys), ("dup2", enosys), ("unlinkat", enosys), ("times", enosys), ("timerfd_create", enosys), ("pathconf", enosys), ("sendmmsg", enosys), ("sched_setscheduler", enosys),
+];

@@ -48,6 +48,12 @@ final class ContextImpl extends Context {
             case WINDOW_SERVICE: return new android.view.WindowManager();
             case CLIPBOARD_SERVICE: return new ClipboardManager();
             case INPUT_METHOD_SERVICE: return new android.view.inputmethod.InputMethodManager();
+            case ACTIVITY_SERVICE: return new ActivityManager();
+            case POWER_SERVICE: return new android.os.PowerManager();
+            case CONNECTIVITY_SERVICE: return new android.net.ConnectivityManager();
+            case ALARM_SERVICE: return new AlarmManager();
+            case "phone": return new android.telephony.TelephonyManager();
+            case "account": return android.accounts.AccountManager.get(this);
             default:
                 Log.e("droine", new dev.droine.rt.UnsupportedError("getSystemService(\"" + n + "\")", "service is not implemented; returning null").getMessage());
                 return null;
@@ -59,6 +65,12 @@ final class ContextImpl extends Context {
             case "WindowManager" -> WINDOW_SERVICE;
             case "ClipboardManager" -> CLIPBOARD_SERVICE;
             case "InputMethodManager" -> INPUT_METHOD_SERVICE;
+            case "ActivityManager" -> ACTIVITY_SERVICE;
+            case "PowerManager" -> POWER_SERVICE;
+            case "ConnectivityManager" -> CONNECTIVITY_SERVICE;
+            case "AlarmManager" -> ALARM_SERVICE;
+            case "TelephonyManager" -> "phone";
+            case "AccountManager" -> "account";
             default -> c.getSimpleName();
         };
     }

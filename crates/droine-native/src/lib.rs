@@ -7,6 +7,8 @@
 pub mod bridge;
 pub mod cpu;
 pub mod elf;
+mod events;
+mod extra;
 mod files;
 pub mod fmt;
 pub mod jni;

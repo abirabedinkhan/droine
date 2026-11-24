@@ -2,6 +2,16 @@ package android.os;
 
 public class Process {
     public static final int THREAD_PRIORITY_BACKGROUND = 10, THREAD_PRIORITY_DEFAULT = 0;
+    public static final int SYSTEM_UID = 1000, FIRST_APPLICATION_UID = 10000, SIGNAL_KILL = 9, SIGNAL_QUIT = 3, THREAD_PRIORITY_FOREGROUND = -2, THREAD_PRIORITY_DISPLAY = -4, THREAD_PRIORITY_LOWEST = 19;
+    private static final long START = android.os.SystemClock.elapsedRealtime();
+    public static boolean is64Bit() { return true; }
+    public static boolean isIsolated() { return false; }
+    public static long getStartElapsedRealtime() { return START; }
+    public static long getStartUptimeMillis() { return START; }
+    public static long getElapsedCpuTime() { return android.os.SystemClock.uptimeMillis(); }
+    public static String myProcessName() { return System.getProperty("droine.package"); }
+    public static int getThreadPriority(int t) { return 0; }
+    public static void setThreadPriority(int t, int p) {}
     public static int myPid() { return (int) ProcessHandle.current().pid(); }
     public static int myUid() { return 10000; }
     public static int myTid() { return (int) Thread.currentThread().threadId(); }

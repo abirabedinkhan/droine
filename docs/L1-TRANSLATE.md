@@ -36,7 +36,10 @@ reported. A class that exceeds JVM limits is dropped and reported.
 translates in 0.64 s on 12 threads, 13 336 of 13 337 classes verify (the other fails in its own
 initialiser), and the translated R8 compiles itself to byte-identical DEX.
 
-**Known gaps.** `<init>` of a superclass on a new object (R8 does this in optimised code); `try`
+R8 output may call a superclass constructor on a new object; the skipped constructors are synthesised
+with a `dev.droine.rt.Skip` marker. Protected members become public, as ART checks them more loosely.
+
+**Known gaps.** `try`
 ranges spanning a `super()` call; `int[]`/`float[]` merged to an unknown array; methods over 64 KiB;
 calls to static or private members of JDK interfaces outside a built-in list; unpaired surrogates in
 strings; parameter annotations and records' component lists. Nest attributes are untested.

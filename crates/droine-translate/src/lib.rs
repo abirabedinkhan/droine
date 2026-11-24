@@ -91,6 +91,17 @@ impl Hierarchy {
             None => JDK_INTERFACES.contains(&c) || self.1.contains(c),
         }
     }
+    /// True if the first superclass outside the app is a JDK class other than Object.
+    pub(crate) fn jdk_base(&self, c: &str) -> bool {
+        let mut cur = c;
+        for _ in 0..500 {
+            match self.superclass(cur) {
+                Some(s) => cur = s,
+                None => break,
+            }
+        }
+        cur.starts_with("java/") && cur != "java/lang/Object"
+    }
     pub(crate) fn is_subclass(&self, c: &str, of: &str) -> bool {
         let mut cur = Some(c);
         // The hop limit guards against cyclic input.

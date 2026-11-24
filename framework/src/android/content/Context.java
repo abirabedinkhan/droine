@@ -43,6 +43,30 @@ public abstract class Context {
     public abstract void unregisterReceiver(BroadcastReceiver r);
     public abstract int checkSelfPermission(String p);
 
+    private ContentResolver resolver;
+    public ContentResolver getContentResolver() { if (resolver == null) resolver = new ContentResolver(this); return resolver; }
+    public Context createConfigurationContext(android.content.res.Configuration c) { return new android.view.ContextThemeWrapper(this, 0); }
+    public Context createDeviceProtectedStorageContext() { return this; }
+    public Context createAttributionContext(String t) { return this; }
+    public Context createPackageContext(String p, int f) throws PackageManager.NameNotFoundException { if (!p.equals(getPackageName())) throw new PackageManager.NameNotFoundException(p); return this; }
+    public boolean isDeviceProtectedStorage() { return false; }
+    public boolean isRestricted() { return false; }
+    public String getPackageResourcePath() { return getPackageCodePath(); }
+    public String getOpPackageName() { return getPackageName(); }
+    public String getAttributionTag() { return null; }
+    public int checkPermission(String p, int pid, int uid) { return checkSelfPermission(p); }
+    public int checkCallingOrSelfPermission(String p) { return checkSelfPermission(p); }
+    public void startActivities(Intent[] l) { for (Intent i : l) startActivity(i); }
+    public Intent registerReceiver(BroadcastReceiver r, IntentFilter f, String perm, Handler h) { return registerReceiver(r, f); }
+    public Intent registerReceiver(BroadcastReceiver r, IntentFilter f, String perm, Handler h, int flags) { return registerReceiver(r, f); }
+    public void sendBroadcast(Intent i, String perm) { sendBroadcast(i); }
+    public void sendOrderedBroadcast(Intent i, String perm) { sendBroadcast(i); }
+    public String[] databaseList() { String[] l = new File(getDataDir(), "databases").list(); return l == null ? new String[0] : l; }
+    public boolean deleteDatabase(String n) { return getDatabasePath(n).delete(); }
+    public boolean deleteSharedPreferences(String n) { return new File(getDataDir(), "shared_prefs/" + n + ".xml").delete(); }
+    public File[] getExternalFilesDirs(String t) { return new File[] {getExternalFilesDir(t)}; }
+    public File[] getExternalCacheDirs() { return new File[] {getExternalCacheDir()}; }
+    public File getObbDir() { return dir(getDataDir(), "obb"); }
     public AssetManager getAssets() { return getResources().getAssets(); }
     public Looper getMainLooper() { return Looper.getMainLooper(); }
     public java.util.concurrent.Executor getMainExecutor() { Handler h = new Handler(Looper.getMainLooper()); return h::post; }

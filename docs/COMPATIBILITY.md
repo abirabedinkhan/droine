@@ -34,7 +34,17 @@
 | OpenGL ES, EGL, Vulkan, OpenSL ES, AAudio, NDK media, ANativeWindow, bitmaps, sockets, zlib | Missing | |
 | armeabi-v7a, x86, x86_64 libraries | Missing | Build stops if no arm64-v8a is present |
 
+Classes and members not listed exist as generated stubs: they link, log, and throw `UnsupportedError`.
+Void `on...` callbacks of open classes do nothing (Stub). Accounts, telephony, power, connectivity and
+settings report a device without accounts, SIM or telephone. `AlarmManager` drops PendingIntent alarms
+with a warning; network callbacks and content observers never fire (Stub). Native sockets report that
+the network is down.
+
 ## Apps
+
+imo 2026.10.1031 (450 307 methods, 49 native libraries) was run at the owner's request: every method
+translates, its C++ libraries load, and start-up reaches `IMO.onCreate` line 424, where it needs SQLite.
+It does not show a screen yet.
 
 Built, not run (third-party code was not executed on the development machine):
 

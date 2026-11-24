@@ -6,8 +6,10 @@ Droine third-party notices
 - Roboto (assets/Roboto.ttf), SIL Open Font License 1.1.
 - AOSP, Apache-2.0: the numeric public resource ids in framework/src/android/R.java
   are taken from AOSP; they are ABI constants.
-- Build-time only, never redistributed: R8/D8 (BSD-3-Clause), aapt2 (Apache-2.0),
-  Robolectric android-all (Apache-2.0).
+- AOSP (via Robolectric android-all), Apache-2.0: `xtask/Complete.java` copies pure-Java utility
+  classes (org.json, android.util collections and others) into droine-framework.jar, together with
+  the signatures and constants of the rest of the public API as throwing stubs.
+- Build-time only, never redistributed: R8/D8 (BSD-3-Clause), aapt2 (Apache-2.0).
 - libm (Rust crate, MIT) implements C math functions for native code.
 - Rust crates: see Cargo.lock; mostly MIT OR Apache-2.0. `cargo deny check`
   enforces the allow-list in deny.toml.

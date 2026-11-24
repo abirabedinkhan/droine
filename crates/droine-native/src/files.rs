@@ -153,6 +153,18 @@ impl State {
         }
     }
 }
+fn read_any(fd: i32, n: usize) -> Result<Vec<u8>, i32> {
+    if fd >= crate::events::FIRST {
+        return crate::events::read_fd(fd, n);
+    }
+    st().read(fd, n)
+}
+fn write_any(fd: i32, b: &[u8]) -> Result<usize, i32> {
+    if fd >= crate::events::FIRST {
+        return crate::events::write_fd(fd, b);
+    }
+    st().write(fd, b)
+}
 fn open(path: &str, flags: u64) -> std::io::Result<File> {
     if matches!(path, "/dev/urandom" | "/dev/random") {
         // Served through getrandom instead.
@@ -430,12 +442,12 @@ fn fclose(c: &mut Cpu) -> R {
 pub const TABLE: &[Entry] = &[
     ("open", |c| { let (p, f) = (a(c, 0), a(c, 1)); do_open(c, p, f) }), ("open64", |c| { let (p, f) = (a(c, 0), a(c, 1)); do_open(c, p, f) }), ("__open_2", |c| { let (p, f) = (a(c, 0), a(c, 1)); do_open(c, p, f) }),
     ("openat", |c| { let (p, f) = (a(c, 1), a(c, 2)); do_open(c, p, f) }), ("creat", |c| { let p = a(c, 0); do_open(c, p, 0x241) }),
-    ("close", |c| { let r = st().fds.remove(&(a(c, 0) as i32)); reti(c, if r.is_some() || a(c, 0) < 3 { 0 } else { -1 }) }),
-    ("read", |c| { let (fd, p, n) = (a(c, 0) as i32, a(c, 1), a(c, 2) as usize); let r = st().read(fd, n).map(|b| { put(p, &b); b.len() }); rw(c, r) }),
-    ("__read_chk", |c| { let (fd, p, n) = (a(c, 0) as i32, a(c, 1), a(c, 2) as usize); let r = st().read(fd, n).map(|b| { put(p, &b); b.len() }); rw(c, r) }),
-    ("write", |c| { let b = bytes(a(c, 1), a(c, 2) as usize); let r = st().write(a(c, 0) as i32, &b); rw(c, r) }),
-    ("__write_chk", |c| { let b = bytes(a(c, 1), a(c, 2) as usize); let r = st().write(a(c, 0) as i32, &b); rw(c, r) }),
-    ("writev", |c| { let mut b = vec![]; for i in 0..a(c, 2) { let p = a(c, 1) + 16 * i; b.extend(bytes(read(p), read::<u64>(p + 8) as usize)); } let r = st().write(a(c, 0) as i32, &b); rw(c, r) }),
+    ("close", |c| { if crate::events::close(a(c, 0) as i32) { return reti(c, 0); } let r = st().fds.remove(&(a(c, 0) as i32)); reti(c, if r.is_some() || a(c, 0) < 3 { 0 } else { -1 }) }),
+    ("read", |c| { let (fd, p, n) = (a(c, 0) as i32, a(c, 1), a(c, 2) as usize); let r = read_any(fd, n).map(|b| { put(p, &b); b.len() }); rw(c, r) }),
+    ("__read_chk", |c| { let (fd, p, n) = (a(c, 0) as i32, a(c, 1), a(c, 2) as usize); let r = read_any(fd, n).map(|b| { put(p, &b); b.len() }); rw(c, r) }),
+    ("write", |c| { let b = bytes(a(c, 1), a(c, 2) as usize); let r = write_any(a(c, 0) as i32, &b); rw(c, r) }),
+    ("__write_chk", |c| { let b = bytes(a(c, 1), a(c, 2) as usize); let r = write_any(a(c, 0) as i32, &b); rw(c, r) }),
+    ("writev", |c| { let mut b = vec![]; for i in 0..a(c, 2) { let p = a(c, 1) + 16 * i; b.extend(bytes(read(p), read::<u64>(p + 8) as usize)); } let r = write_any(a(c, 0) as i32, &b); rw(c, r) }),
     ("pread", |c| { let (p, n) = (a(c, 1), a(c, 2) as usize); let r = pread(a(c, 0) as i32, a(c, 3), n).map(|b| { put(p, &b); b.len() }).ok_or(9); rw(c, r) }),
     ("pread64", |c| { let (p, n) = (a(c, 1), a(c, 2) as usize); let r = pread(a(c, 0) as i32, a(c, 3), n).map(|b| { put(p, &b); b.len() }).ok_or(9); rw(c, r) }),
     ("lseek", lseek), ("lseek64", lseek),
@@ -448,7 +460,7 @@ pub const TABLE: &[Entry] = &[
     ("ftruncate", |c| { let n = a(c, 1); let r = st().fds.get(&(a(c, 0) as i32)).map_or(Err(ErrorKind::InvalidInput.into()), |f| f.set_len(n)); result(c, r) }), ("ftruncate64", |c| { let n = a(c, 1); let r = st().fds.get(&(a(c, 0) as i32)).map_or(Err(ErrorKind::InvalidInput.into()), |f| f.set_len(n)); result(c, r) }),
     ("fsync", |c| { let r = st().fds.get(&(a(c, 0) as i32)).map_or(Ok(()), |f| f.sync_all()); result(c, r) }), ("fdatasync", |c| reti(c, 0)),
     ("dup", |c| { let f = st().fds.get(&(a(c, 0) as i32)).and_then(|f| f.try_clone().ok()); match f { Some(f) => { let fd = st().add(f); reti(c, fd as i64) } None => reti(c, -1) } }),
-    ("fcntl", |c| reti(c, 0)), ("ioctl", |c| { errno(25); reti(c, -1) }), ("isatty", |c| reti(c, 0)), ("chmod", |c| reti(c, 0)), ("fchmod", |c| reti(c, 0)), ("umask", |c| reti(c, 18)), ("utimes", |c| reti(c, 0)),
+    ("ioctl", |c| { errno(25); reti(c, -1) }), ("isatty", |c| reti(c, 0)), ("chmod", |c| reti(c, 0)), ("fchmod", |c| reti(c, 0)), ("umask", |c| reti(c, 18)), ("utimes", |c| reti(c, 0)),
     ("getcwd", |c| { let p = std::env::current_dir().map(|p| p.to_string_lossy().into_owned()).unwrap_or_default(); if p.len() as u64 >= a(c, 1) { errno(34); return ret(c, 0); } put(a(c, 0), p.as_bytes()); put(a(c, 0) + p.len() as u64, &[0]); Ok(()) }),
     ("realpath", |c| { let p = cstr(a(c, 0)); if fs::metadata(&p).is_err() { errno(2); return ret(c, 0); } let d = if a(c, 1) == 0 { malloc(4096, 16, true) } else { a(c, 1) }; put(d, p.as_bytes()); put(d + p.len() as u64, &[0]); ret(c, d) }),
     ("readlink", |c| { errno(22); reti(c, -1) }),

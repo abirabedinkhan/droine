@@ -114,7 +114,10 @@ fn framework() -> Res<PathBuf> {
     let af = argfile(&src, &tools().join("fw.args"))?;
     run(Command::new(jdk.join("bin/javac"))
         .args(["--release", "21", "-nowarn", "-Xlint:none"])
-        .args(["-encoding", "UTF-8", "-d"])
+        .args(["-encoding", "UTF-8", "-cp"])
+        // Types Droine does not define come from AOSP; Complete.java provides them at run time.
+        .arg(fetch(&ANDROID)?)
+        .arg("-d")
         .arg(&out)
         .arg(af))?;
     let jar = home().join("droine-api.jar");
@@ -169,6 +172,9 @@ fn fixtures() -> Res {
     let fw = framework()?;
     let r8 = fetch(&R8)?;
     let android = fetch(&ANDROID)?;
+    let mut cp = fw.into_os_string();
+    cp.push(";");
+    cp.push(&android);
     let aapt = tools().join("aapt2/aapt2.exe");
     if !aapt.exists() {
         unzip(&fetch(&AAPT2)?, aapt.parent().unwrap())?;
@@ -206,7 +212,7 @@ fn fixtures() -> Res {
         let cls = w.join("cls");
         run(Command::new(jdk.join("bin/javac"))
             .args(["--release", "17", "-g", "-nowarn", "-cp"])
-            .arg(&fw)
+            .arg(&cp)
             .arg("-d")
             .arg(&cls)
             .args(&src))?;

@@ -1378,7 +1378,18 @@ impl Gen<'_, '_> {
                 let Some((r, rest)) = i.regs.split_first() else {
                     return self.err("invoke without receiver");
                 };
-                let want = if kind == 1 { self.m.class } else { cls };
+                // Protected JDK methods need a receiver of the current class, which is the only
+                // class R8 could have called them on.
+                let guarded = matches!(
+                    m.name.as_str(),
+                    "removeRange" | "setChanged" | "clearChanged" | "findClass" | "setException"
+                ) && cls.starts_with("java/")
+                    && self.m.h.jdk_base(self.m.class);
+                let want = if kind == 1 || guarded {
+                    self.m.class
+                } else {
+                    cls
+                };
                 self.load_ref(*r, want)?;
                 regs = rest;
                 n = 1;

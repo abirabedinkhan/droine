@@ -1,5 +1,7 @@
 # Roadmap
 
+0. For imo, in order: SQLite, remaining start-up services, androidx views, native sockets, WebView,
+   SurfaceView and OpenGL ES, audio. Calls need camera and audio as well.
 1. androidx breadth: spans, `AnimatorSet`, fragments, the window-insets and accessibility types that
    androidx references; then RecyclerView and ConstraintLayout fixtures.
 2. View alpha through layers, blend modes, damage tracking, `wgpu` backend.
