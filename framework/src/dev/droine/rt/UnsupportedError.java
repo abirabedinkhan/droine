@@ -6,6 +6,13 @@ public class UnsupportedError extends UnsupportedOperationException {
         super("Unsupported: " + api + ": " + reason + " (see docs/COMPATIBILITY.md)");
     }
 
+    private static final java.util.Set<String> NOTED = java.util.concurrent.ConcurrentHashMap.newKeySet();
+
+    /** Called by generated manager methods that answer with nothing. Logged once each. */
+    public static void note(String api) {
+        if (NOTED.add(api)) android.util.Log.w("droine", "Unsupported: " + api + ": answered with an empty result");
+    }
+
     /** Called by generated stubs. */
     public static UnsupportedError stub(String api) {
         UnsupportedError e = new UnsupportedError(api, "not implemented");

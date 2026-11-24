@@ -54,12 +54,38 @@ final class ContextImpl extends Context {
             case ALARM_SERVICE: return new AlarmManager();
             case "phone": return new android.telephony.TelephonyManager();
             case "account": return android.accounts.AccountManager.get(this);
-            default:
-                Log.e("droine", new dev.droine.rt.UnsupportedError("getSystemService(\"" + n + "\")", "service is not implemented; returning null").getMessage());
-                return null;
+            default: return generated(n);
         }
     }
+    private static final Map<String, String> NAMES = new HashMap<>();
+    static {
+        String[] l = {"notification", "android.app.NotificationManager", "audio", "android.media.AudioManager", "wifi", "android.net.wifi.WifiManager", "location", "android.location.LocationManager", "sensor", "android.hardware.SensorManager",
+            "vibrator", "android.os.Vibrator", "display", "android.hardware.display.DisplayManager", "jobscheduler", "android.app.job.JobScheduler", "batterymanager", "android.os.BatteryManager", "storage", "android.os.storage.StorageManager",
+            "user", "android.os.UserManager", "keyguard", "android.app.KeyguardManager", "appops", "android.app.AppOpsManager", "usagestats", "android.app.usage.UsageStatsManager", "uimode", "android.app.UiModeManager", "download", "android.app.DownloadManager",
+            "accessibility", "android.view.accessibility.AccessibilityManager", "media_session", "android.media.session.MediaSessionManager", "shortcut", "android.content.pm.ShortcutManager", "telephony_subscription_service", "android.telephony.SubscriptionManager",
+            "telecom", "android.telecom.TelecomManager", "camera", "android.hardware.camera2.CameraManager", "bluetooth", "android.bluetooth.BluetoothManager", "nsd", "android.net.nsd.NsdManager", "search", "android.app.SearchManager", "input", "android.hardware.input.InputManager",
+            "launcherapps", "android.content.pm.LauncherApps", "restrictions", "android.content.RestrictionsManager", "role", "android.app.role.RoleManager", "textservices", "android.view.textservice.TextServicesManager", "media_router", "android.media.MediaRouter",
+            "netstats", "android.app.usage.NetworkStatsManager", "fingerprint", "android.hardware.fingerprint.FingerprintManager", "biometric", "android.hardware.biometrics.BiometricManager", "companiondevice", "android.companion.CompanionDeviceManager", "autofill", "android.view.autofill.AutofillManager",
+            "storagestats", "android.app.usage.StorageStatsManager", "vibrator_manager", "android.os.VibratorManager", "usb", "android.hardware.usb.UsbManager", "locale", "android.app.LocaleManager", "device_policy", "android.app.admin.DevicePolicyManager", "print", "android.print.PrintManager"};
+        for (int i = 0; i < l.length; i += 2) NAMES.put(l[i], l[i + 1]);
+    }
+    private static final Map<String, Object> GENERATED = new java.util.concurrent.ConcurrentHashMap<>();
+    /** A generated manager. Its methods log and answer with nothing. */
+    private static Object generated(String n) {
+        String cls = NAMES.get(n);
+        if (cls == null || n.equals("autofill") || n.equals("fingerprint")) { Log.w("droine", "getSystemService(\"" + n + "\"): not available"); return null; }
+        return GENERATED.computeIfAbsent(cls, k -> {
+            try {
+                var f = sun.misc.Unsafe.class.getDeclaredField("theUnsafe");
+                f.setAccessible(true);
+                return ((sun.misc.Unsafe) f.get(null)).allocateInstance(Class.forName(k));
+            } catch (ReflectiveOperationException e) {
+                throw new AssertionError(e);
+            }
+        });
+    }
     @Override public String getSystemServiceName(Class<?> c) {
+        for (var e : NAMES.entrySet()) if (e.getValue().equals(c.getName())) return e.getKey();
         return switch (c.getSimpleName()) {
             case "LayoutInflater" -> LAYOUT_INFLATER_SERVICE;
             case "WindowManager" -> WINDOW_SERVICE;

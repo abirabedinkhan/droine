@@ -113,7 +113,7 @@ fn framework() -> Res<PathBuf> {
     files(&root().join("framework/src"), "java", &mut src)?;
     let af = argfile(&src, &tools().join("fw.args"))?;
     run(Command::new(jdk.join("bin/javac"))
-        .args(["--release", "21", "-nowarn", "-Xlint:none"])
+        .args(["--source", "21", "--target", "21", "-nowarn", "-Xlint:none"])
         .args(["-encoding", "UTF-8", "-cp"])
         // Types Droine does not define come from AOSP; Complete.java provides them at run time.
         .arg(fetch(&ANDROID)?)

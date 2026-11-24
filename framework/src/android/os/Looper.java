@@ -17,8 +17,15 @@ public final class Looper {
     public static void loop() {
         Looper l = TL.get();
         if (l == null) throw new RuntimeException("No Looper; Looper.prepare() wasn't called on this thread.");
-        for (Message m; (m = l.queue.next()) != null; ) m.target.dispatchMessage(m);
+        for (Message m; (m = l.queue.next()) != null; ) {
+            android.util.Printer p = l.logging;
+            if (p != null) p.println(">>>>> Dispatching to " + m.target + " " + m.callback + ": " + m.what);
+            m.target.dispatchMessage(m);
+            if (p != null) p.println("<<<<< Finished to " + m.target + " " + m.callback);
+        }
     }
+    private android.util.Printer logging;
+    public void setMessageLogging(android.util.Printer p) { logging = p; }
     public Thread getThread() { return thread; }
     public MessageQueue getQueue() { return queue; }
     public boolean isCurrentThread() { return Thread.currentThread() == thread; }

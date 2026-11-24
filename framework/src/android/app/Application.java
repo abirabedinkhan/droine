@@ -7,7 +7,7 @@ import android.os.Bundle;
 import java.util.ArrayList;
 import java.util.List;
 
-public class Application extends ContextWrapper {
+public class Application extends ContextWrapper implements android.content.ComponentCallbacks2 {
     public interface ActivityLifecycleCallbacks {
         void onActivityCreated(Activity a, Bundle b);
         void onActivityStarted(Activity a);

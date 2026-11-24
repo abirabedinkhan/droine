@@ -5,7 +5,11 @@ import android.content.ContextWrapper;
 import android.content.Intent;
 import android.os.IBinder;
 
-public abstract class Service extends ContextWrapper {
+public abstract class Service extends ContextWrapper implements android.content.ComponentCallbacks2 {
+    public void onConfigurationChanged(android.content.res.Configuration c) {}
+    public void onLowMemory() {}
+    public void onTrimMemory(int l) {}
+    public void onTaskRemoved(Intent i) {}
     public static final int START_STICKY = 1, START_NOT_STICKY = 2, START_REDELIVER_INTENT = 3;
     boolean started;
     int startId;

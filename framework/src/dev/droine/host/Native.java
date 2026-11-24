@@ -20,5 +20,8 @@ public final class Native {
     public static native String listEntries(String dir);
     public static native String getClipboard();
     public static native void setClipboard(String text);
+    public static native byte[] sqlOpen(String path, int flags);
+    public static native void sqlClose(long db);
+    public static native byte[] sqlRun(long db, String sql, byte[] args, int mode);
     public static native boolean ask(String title, String message);
 }

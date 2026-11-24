@@ -34,6 +34,9 @@ pub fn register(env: &mut JNIEnv) -> jni::errors::Result<()> {
         "listEntries" "(Ljava/lang/String;)Ljava/lang/String;" list_entries,
         "getClipboard" "()Ljava/lang/String;" get_clipboard,
         "setClipboard" "(Ljava/lang/String;)V" set_clipboard,
+        "sqlOpen" "(Ljava/lang/String;I)[B" crate::sql::sql_open,
+        "sqlClose" "(J)V" crate::sql::sql_close,
+        "sqlRun" "(JLjava/lang/String;[BI)[B" crate::sql::sql_run,
         "ask" "(Ljava/lang/String;Ljava/lang/String;)Z" ask,
     ];
     let c = env.find_class("dev/droine/host/Native")?;

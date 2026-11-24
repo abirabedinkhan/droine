@@ -1397,6 +1397,15 @@ impl Gen<'_, '_> {
             n += self.args(regs, &proto.params)?;
             // invoke-virtual on an interface class can occur in optimised code.
             // Library loading goes to L4 instead of the JVM.
+            if cls == "java/io/File" && m.name == "renameTo" {
+                // POSIX rename replaces the target; Windows refuses.
+                let d = "(Ljava/io/File;Ljava/io/File;)Z";
+                self.member(0xb8, 10, "dev/droine/rt/FileCompat", "renameTo", d, 1 - n)?;
+                if !self.next_is_result(k) {
+                    self.op(87, -1);
+                }
+                return Ok(());
+            }
             let redirect = matches!(cls, "java/lang/System" | "java/lang/Runtime")
                 && matches!(m.name.as_str(), "loadLibrary" | "load")
                 && proto.params.len() == 1;

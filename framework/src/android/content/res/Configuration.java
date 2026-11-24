@@ -9,5 +9,7 @@ public final class Configuration {
     public Configuration(Configuration o) { orientation = o.orientation; uiMode = o.uiMode; screenWidthDp = o.screenWidthDp; screenHeightDp = o.screenHeightDp; smallestScreenWidthDp = o.smallestScreenWidthDp; densityDpi = o.densityDpi; locale = o.locale; }
     public boolean isNightModeActive() { return (uiMode & UI_MODE_NIGHT_MASK) == UI_MODE_NIGHT_YES; }
     public int getLayoutDirection() { return 0; }
+    public android.os.LocaleList getLocales() { return new android.os.LocaleList(locale); }
+    public void setLocales(android.os.LocaleList l) { if (l != null && !l.isEmpty()) locale = l.get(0); }
     public void setLocale(java.util.Locale l) { locale = l; }
 }

@@ -3,6 +3,7 @@
 
 pub mod bridge;
 pub mod render;
+mod sql;
 pub mod text;
 pub mod window;
 

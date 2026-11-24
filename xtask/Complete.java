@@ -19,17 +19,16 @@ public class Complete {
     static final List<String> COPY = List.of(
         "org/json/", "org/xmlpull/", "com/android/org/kxml2/", "android/util/SparseArray", "android/util/SparseIntArray", "android/util/SparseBooleanArray", "android/util/SparseLongArray",
         "android/util/LongSparse", "android/util/ArrayMap", "android/util/ArraySet", "android/util/MapCollections", "android/util/ContainerHelpers", "android/util/LruCache", "android/util/Base64",
-        "android/util/Json", "android/util/MalformedJson", "android/util/Pair", "android/util/Size", "android/util/Rational", "android/util/Range", "android/util/Patterns", "android/util/AtomicFile",
+        "android/util/Json", "android/util/MalformedJson", "android/util/Pair", "android/util/Size", "android/util/Rational", "android/util/Range", "android/util/Patterns",
         "android/util/Property", "android/util/IntProperty", "android/util/FloatProperty", "android/util/MathUtils", "android/util/StateSet", "android/util/AndroidRuntimeException", "android/util/AndroidException",
         "android/util/NoSuchPropertyException", "android/util/Printer", "android/util/StringBuilderPrinter", "android/util/LogPrinter", "android/util/PrintWriterPrinter", "android/util/TimeUtils", "android/util/Pools",
         "android/util/TimingLogger", "android/util/CloseGuard", "com/android/internal/util/ArrayUtils", "com/android/internal/util/GrowingArrayUtils", "com/android/internal/util/Preconditions", "com/android/internal/util/FastMath",
         "libcore/util/", "android/database/SQLException", "android/database/sqlite/SQLite", "android/database/ContentObserver", "android/database/DataSetObservable", "android/database/Observable", "android/database/ContentObservable",
         "android/database/Cursor", "android/database/CrossProcessCursor", "android/database/CharArrayBuffer", "android/database/StaleDataException", "android/database/AbstractCursor", "android/database/MatrixCursor", "android/database/MergeCursor",
         "android/content/ContentValues", "android/content/UriMatcher", "android/content/ContentUris", "android/text/NoCopySpan", "android/text/GetChars", "android/text/ParcelableSpan", "android/os/CancellationSignal", "android/os/OperationCanceledException",
-        "android/os/PatternMatcher", "android/os/RemoteException", "android/os/DeadObjectException", "android/os/TransactionTooLargeException", "android/annotation/");
+        "android/os/LocaleList", "android/os/PatternMatcher", "android/os/RemoteException", "android/os/DeadObjectException", "android/os/TransactionTooLargeException", "android/annotation/");
     /** Real classes in COPY prefixes that need native code and stay stubs. */
-    static final List<String> NOT = List.of("android/database/CursorWindow", "android/database/sqlite/SQLiteDatabase", "android/database/sqlite/SQLiteConnection", "android/database/sqlite/SQLiteStatement", "android/database/sqlite/SQLiteProgram",
-        "android/database/sqlite/SQLiteSession", "android/database/sqlite/SQLiteGlobal", "android/database/sqlite/SQLiteDebug", "android/database/sqlite/SQLiteOpenHelper", "android/database/sqlite/SQLiteQuery", "android/database/sqlite/SQLiteDirect", "android/database/sqlite/SQLiteRaw");
+    static final List<String> NOT = List.of("android/database/CursorWindow", "android/database/sqlite/SQLiteConnection", "android/database/sqlite/SQLiteSession", "android/database/sqlite/SQLiteGlobal", "android/database/sqlite/SQLiteDebug", "android/database/sqlite/SQLiteDirect", "android/database/sqlite/SQLiteRaw");
     static final List<String> SCOPE = List.of("android/", "org/json/", "org/xmlpull/", "dalvik/system/", "javax/microedition/");
 
     static ClassNode read(byte[] b, int flags) { ClassNode n = new ClassNode(API); new ClassReader(b).accept(n, flags); return n; }
@@ -47,6 +46,33 @@ public class Complete {
         return w.toByteArray();
     }
 
+    /** Superclasses with a usable no-argument constructor. */
+    static final Set<String> OPEN = new HashSet<>(Set.of("java/lang/Object"));
+    static final Set<String> LENIENT = Set.of("android/os/Trace", "android/net/TrafficStats", "android/os/Debug", "android/os/Vibrator", "android/os/VibratorManager", "android/view/Display", "android/util/EventLog");
+    /** Logs once and answers with nothing: 0, false, null, or an empty list or array. */
+    static void lenient(ClassNode c, MethodNode m) {
+        InsnList l = m.instructions;
+        l.add(new LdcInsnNode(c.name.replace('/', '.') + "." + m.name));
+        l.add(new MethodInsnNode(Opcodes.INVOKESTATIC, "dev/droine/rt/UnsupportedError", "note", "(Ljava/lang/String;)V", false));
+        Type r = Type.getReturnType(m.desc);
+        m.maxStack = 2;
+        switch (r.getSort()) {
+            case Type.VOID -> l.add(new InsnNode(Opcodes.RETURN));
+            case Type.LONG -> { l.add(new InsnNode(Opcodes.LCONST_0)); l.add(new InsnNode(Opcodes.LRETURN)); }
+            case Type.FLOAT -> { l.add(new InsnNode(Opcodes.FCONST_0)); l.add(new InsnNode(Opcodes.FRETURN)); }
+            case Type.DOUBLE -> { l.add(new InsnNode(Opcodes.DCONST_0)); l.add(new InsnNode(Opcodes.DRETURN)); }
+            case Type.OBJECT, Type.ARRAY -> {
+                String n = r.getInternalName();
+                if (n.equals("java/util/List")) { l.add(new TypeInsnNode(Opcodes.NEW, "java/util/ArrayList")); l.add(new InsnNode(Opcodes.DUP)); l.add(new MethodInsnNode(Opcodes.INVOKESPECIAL, "java/util/ArrayList", "<init>", "()V", false)); }
+                else if (n.startsWith("[L") && n.lastIndexOf('[') == 0) { l.add(new InsnNode(Opcodes.ICONST_0)); l.add(new TypeInsnNode(Opcodes.ANEWARRAY, n.substring(2, n.length() - 1))); }
+                else if (n.equals("[I")) { l.add(new InsnNode(Opcodes.ICONST_0)); l.add(new IntInsnNode(Opcodes.NEWARRAY, Opcodes.T_INT)); }
+                else l.add(new InsnNode(Opcodes.ACONST_NULL));
+                l.add(new InsnNode(Opcodes.ARETURN));
+            }
+            default -> { l.add(new InsnNode(Opcodes.ICONST_0)); l.add(new InsnNode(Opcodes.IRETURN)); }
+        }
+    }
+
     /** Turns a method into a stub. Empty lifecycle callbacks do nothing, as their AOSP bases mostly do. */
     static void stub(ClassNode c, MethodNode m, boolean callback) {
         m.instructions = new InsnList();
@@ -58,6 +84,22 @@ public class Complete {
         if ((m.access & Opcodes.ACC_ABSTRACT) != 0) return;
         int args = Type.getArgumentsAndReturnSizes(m.desc) >> 2;
         m.maxLocals = args;
+        if (m.name.equals("<init>") && OPEN.contains(c.superName)) {
+            // Constructing costs nothing; using the object reports what is missing.
+            m.instructions.add(new VarInsnNode(Opcodes.ALOAD, 0));
+            m.instructions.add(new MethodInsnNode(Opcodes.INVOKESPECIAL, c.superName, "<init>", "()V", false));
+            m.instructions.add(new InsnNode(Opcodes.RETURN));
+            m.maxStack = 1;
+            return;
+        }
+        if (c.name.endsWith("Builder") && m.desc.endsWith(")L" + c.name + ";") && (m.access & Opcodes.ACC_STATIC) == 0) {
+            // Builder options that nothing reads.
+            m.instructions.add(new VarInsnNode(Opcodes.ALOAD, 0));
+            m.instructions.add(new InsnNode(Opcodes.ARETURN));
+            m.maxStack = 1;
+            return;
+        }
+        if (LENIENT.contains(c.name) || c.name.matches("android/.*[A-Za-z]Manager")) { lenient(c, m); return; }
         if (callback && m.desc.endsWith(")V")) {
             m.instructions.add(new InsnNode(Opcodes.RETURN));
             m.maxStack = 0;
@@ -86,6 +128,15 @@ public class Complete {
         try (ZipFile z = new ZipFile(a[1])) {
             for (ZipEntry e : Collections.list(z.entries())) if (e.getName().endsWith(".class")) aosp.put(e.getName().substring(0, e.getName().length() - 6), z.getInputStream(e).readAllBytes());
         }
+        for (ClassNode c : mine.values()) for (MethodNode m : c.methods) if (m.name.equals("<init>") && m.desc.equals("()V") && vis(m.access)) OPEN.add(c.name);
+        // Stub superclasses with a visible no-argument constructor qualify too, level by level.
+        Map<String, String> supers = new HashMap<>();
+        for (var e : aosp.entrySet()) {
+            if (mine.containsKey(e.getKey()) || !starts(SCOPE, e.getKey())) continue;
+            ClassNode c = read(e.getValue(), ClassReader.SKIP_CODE);
+            for (MethodNode m : c.methods) if (m.name.equals("<init>") && m.desc.equals("()V") && vis(m.access)) supers.put(c.name, c.superName);
+        }
+        for (boolean more = true; more; ) { more = false; for (var s : supers.entrySet()) if (OPEN.contains(s.getValue()) && OPEN.add(s.getKey())) more = true; }
         for (var e : aosp.entrySet()) {
             String n = e.getKey();
             if (mine.containsKey(n)) continue;
@@ -117,6 +168,7 @@ public class Complete {
                     if (!vis(m.access) || m.name.equals("<clinit>") || iface && (m.access & Opcodes.ACC_ABSTRACT) != 0 || have.contains(m.name + m.desc)) continue;
                     if (iface != ((r.access & Opcodes.ACC_INTERFACE) != 0)) continue;
                     m.access &= ~(Opcodes.ACC_FINAL | Opcodes.ACC_ABSTRACT);
+                    r.superName = c.superName;
                     stub(r, m, isCallback(r, m));
                     c.methods.add(m);
                     members++;

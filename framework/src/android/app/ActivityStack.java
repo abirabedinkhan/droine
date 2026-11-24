@@ -245,6 +245,7 @@ public final class ActivityStack {
         } else if (front != null) {
             // Windows resize continuously, so activities always get the callback, never a restart.
             ContextImpl.app.onConfigurationChanged(Resources.getSystem().getConfiguration());
+            Context.configurationChanged(Resources.getSystem().getConfiguration());
             front.onConfigurationChanged(Resources.getSystem().getConfiguration());
         }
     }

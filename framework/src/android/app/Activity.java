@@ -12,7 +12,7 @@ import android.os.Looper;
 import android.util.AttributeSet;
 import android.view.*;
 
-public class Activity extends ContextThemeWrapper implements LayoutInflater.Factory2, Window.Callback, KeyEvent.Callback {
+public class Activity extends ContextThemeWrapper implements LayoutInflater.Factory2, Window.Callback, KeyEvent.Callback, android.content.ComponentCallbacks2 {
     public static final int RESULT_OK = -1, RESULT_CANCELED = 0, RESULT_FIRST_USER = 1;
     private final Handler handler = new Handler(Looper.getMainLooper());
     Intent intent;

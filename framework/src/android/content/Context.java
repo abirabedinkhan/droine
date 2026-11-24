@@ -43,6 +43,14 @@ public abstract class Context {
     public abstract void unregisterReceiver(BroadcastReceiver r);
     public abstract int checkSelfPermission(String p);
 
+    /** Components of the app that want configuration and memory events. */
+    static final java.util.List<ComponentCallbacks> CALLBACKS = new java.util.concurrent.CopyOnWriteArrayList<>();
+    public void registerComponentCallbacks(ComponentCallbacks c) { CALLBACKS.add(c); }
+    public void unregisterComponentCallbacks(ComponentCallbacks c) { CALLBACKS.remove(c); }
+    /** Host hook. */
+    public static void configurationChanged(android.content.res.Configuration c) { for (ComponentCallbacks x : CALLBACKS) x.onConfigurationChanged(c); }
+    public android.database.sqlite.SQLiteDatabase openOrCreateDatabase(String n, int mode, android.database.sqlite.SQLiteDatabase.CursorFactory f) { return android.database.sqlite.SQLiteDatabase.openOrCreateDatabase(getDatabasePath(n), f); }
+    public android.database.sqlite.SQLiteDatabase openOrCreateDatabase(String n, int mode, android.database.sqlite.SQLiteDatabase.CursorFactory f, android.database.DatabaseErrorHandler h) { return openOrCreateDatabase(n, mode, f); }
     private ContentResolver resolver;
     public ContentResolver getContentResolver() { if (resolver == null) resolver = new ContentResolver(this); return resolver; }
     public Context createConfigurationContext(android.content.res.Configuration c) { return new android.view.ContextThemeWrapper(this, 0); }
@@ -92,7 +100,7 @@ public abstract class Context {
     public File getDir(String n, int mode) { return dir(getDataDir(), "app_" + n); }
     public File getExternalFilesDir(String t) { File f = dir(getDataDir(), "external/files"); return t == null ? f : dir(f, t); }
     public File getExternalCacheDir() { return dir(getDataDir(), "external/cache"); }
-    public File getDatabasePath(String n) { return new File(dir(getDataDir(), "databases"), n); }
+    public File getDatabasePath(String n) { File f = new File(n); return f.isAbsolute() ? f : new File(dir(getDataDir(), "databases"), n); }
     private File file(String n) { if (n.contains("/") || n.contains("\\")) throw new IllegalArgumentException("File " + n + " contains a path separator"); return new File(getFilesDir(), n); }
     public File getFileStreamPath(String n) { return file(n); }
     public FileInputStream openFileInput(String n) throws FileNotFoundException { return new FileInputStream(file(n)); }

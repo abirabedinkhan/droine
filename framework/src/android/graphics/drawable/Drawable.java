@@ -27,6 +27,7 @@ public abstract class Drawable {
     public void setTint(int c) { setTintList(ColorStateList.valueOf(c)); }
     public void setTintList(ColorStateList c) {}
     public void setTintMode(PorterDuff.Mode m) {}
+    public static int resolveOpacity(int a, int b) { return a == b ? a : a == 0 || b == 0 ? 0 : a == -3 || b == -3 ? -3 : a == -2 || b == -2 ? -2 : -1; }
     public int getAlpha() { return 255; }
     public final Rect getBounds() { return bounds; }
     public void setBounds(int l, int t, int r, int b) { if (l != bounds.left || t != bounds.top || r != bounds.right || b != bounds.bottom) { bounds.set(l, t, r, b); onBoundsChange(bounds); } }
