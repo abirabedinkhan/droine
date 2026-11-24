@@ -1,0 +1,34 @@
+[workspace]
+resolver = "2"
+members = ["crates/*", "xtask"]
+
+[workspace.package]
+version = "0.1.0"
+edition = "2021"
+license = "MIT OR Apache-2.0"
+publish = false
+
+[workspace.dependencies]
+droine-common = { path = "crates/droine-common" }
+droine-apk = { path = "crates/droine-apk" }
+droine-translate = { path = "crates/droine-translate" }
+droine-runtime = { path = "crates/droine-runtime" }
+droine-native = { path = "crates/droine-native" }
+droine-platform = { path = "crates/droine-platform" }
+droine-installer = { path = "crates/droine-installer" }
+thiserror = "2"
+tracing = "0.1"
+tracing-subscriber = { version = "0.3", features = ["env-filter"] }
+clap = { version = "4", features = ["derive"] }
+zip = { version = "2", default-features = false, features = ["deflate"] }
+serde = { version = "1", features = ["derive"] }
+serde_json = "1"
+sha1 = "0.10"
+sha2 = "0.10"
+zstd = "0.13"
+rayon = "1"
+proptest = "1"
+tempfile = "3"
+
+[profile.release]
+lto = "thin"

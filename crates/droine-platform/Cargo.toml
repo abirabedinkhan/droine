@@ -1,0 +1,12 @@
+[package]
+name = "droine-platform"
+description = "L5: windowing, rendering and JNI bridge"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+publish.workspace = true
+
+[dependencies]
+droine-common.workspace = true
+droine-apk.workspace = true
+tracing.workspace = true

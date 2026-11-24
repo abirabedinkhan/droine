@@ -1,0 +1,15 @@
+[package]
+name = "droine-apk"
+description = "L0: APK, AXML and resources.arsc parsers"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+publish.workspace = true
+
+[dependencies]
+droine-common.workspace = true
+thiserror.workspace = true
+zip.workspace = true
+
+[dev-dependencies]
+proptest.workspace = true

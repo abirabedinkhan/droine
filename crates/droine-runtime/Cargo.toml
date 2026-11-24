@@ -1,0 +1,13 @@
+[package]
+name = "droine-runtime"
+description = "L2: JVM host"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+publish.workspace = true
+
+[dependencies]
+droine-common.workspace = true
+droine-platform.workspace = true
+tracing.workspace = true
+serde_json.workspace = true

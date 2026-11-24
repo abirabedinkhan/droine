@@ -1,0 +1,5 @@
+/target
+/.tools
+/out
+*.log
+*_installer.exe
