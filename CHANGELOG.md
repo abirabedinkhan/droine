@@ -6,6 +6,7 @@
 - L1: DEX 035-041 parser with checksum verification and a disassembler.
 - L1: full DEX-to-JVM translator and framework API scan.
 - L3: original android.* framework; L6: installer builder and stub; CLI build/run/doctor.
+- Manifest-backed PackageManager, content providers at start-up, virtual SIM, network callbacks, headless fragments, AOSP spans; imo shows its sign-up screen.
 - SQLite (bundled) behind android.database.sqlite; POSIX rename; generated managers log and answer empty.
 - Framework completed from AOSP at build time; system-service answers; native zlib, epoll, pipes.
 - L4: AArch64 interpreter, ELF loader, bionic replacement and JNI bridge; arm64-v8a apps build and run.

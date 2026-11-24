@@ -6,6 +6,7 @@ import android.util.AttributeSet;
 
 public class CheckBox extends CompoundButton {
     public CheckBox(Context c) { super(c); }
+    public CheckBox(Context c, AttributeSet a, int d, int r) { this(c, a, d); }
     public CheckBox(Context c, AttributeSet a) { super(c, a); }
     public CheckBox(Context c, AttributeSet a, int d) { super(c, a, d); }
     @Override void drawBox(Canvas c, Paint p, float x, float cy) {

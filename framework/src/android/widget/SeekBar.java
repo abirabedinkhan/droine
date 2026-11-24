@@ -14,6 +14,8 @@ public class SeekBar extends ProgressBar {
     private OnSeekBarChangeListener l;
     private boolean user;
     public SeekBar(Context c) { super(c); init(); }
+    public SeekBar(Context c, AttributeSet a, int d) { this(c, a); }
+    public SeekBar(Context c, AttributeSet a, int d, int r) { this(c, a, d); }
     public SeekBar(Context c, AttributeSet a) { super(c, a); init(); }
     private void init() { int p = (int) dp(16); if (getPaddingLeft() == 0) setPadding(p, getPaddingTop(), p, getPaddingBottom()); setMinimumHeight((int) dp(32)); }
     public void setOnSeekBarChangeListener(OnSeekBarChangeListener x) { l = x; }

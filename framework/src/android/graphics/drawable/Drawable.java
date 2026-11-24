@@ -129,4 +129,42 @@ public abstract class Drawable {
         if (d == null) throw new dev.droine.rt.UnsupportedError("drawable item", "no drawable given");
         return d;
     }
+    public abstract static class ConstantState {
+        public abstract Drawable newDrawable();
+        public Drawable newDrawable(Resources r) { return newDrawable(); }
+        public Drawable newDrawable(Resources r, Resources.Theme t) { return newDrawable(); }
+        public abstract int getChangingConfigurations();
+        public boolean canApplyTheme() { return false; }
+    }
+    /** Shares the instance: Droine's drawables are cheap and mutable state is rare. */
+    public ConstantState getConstantState() {
+        Drawable me = this;
+        return new ConstantState() {
+            public Drawable newDrawable() { return me; }
+            public int getChangingConfigurations() { return 0; }
+        };
+    }
+    public final void copyBounds(Rect r) { r.set(bounds); }
+    public Rect getDirtyBounds() { return bounds; }
+    public void getHotspotBounds(Rect r) { r.set(bounds); }
+    public int getChangingConfigurations() { return 0; }
+    public int getLayoutDirection() { return 0; }
+    public boolean setLayoutDirection(int d) { return false; }
+    public ColorFilter getColorFilter() { return null; }
+    public boolean canApplyTheme() { return false; }
+    public void applyTheme(Resources.Theme t) {}
+    public boolean isAutoMirrored() { return false; }
+    public boolean isFilterBitmap() { return true; }
+    public Insets getOpticalInsets() { return Insets.NONE; }
+    public Region getTransparentRegion() { return null; }
+    public void getOutline(Outline o) {}
+    public void setHotspot(float x, float y) {}
+    public void setHotspotBounds(int l, int t, int r, int b) {}
+    public void setDither(boolean b) {}
+    public void setFilterBitmap(boolean b) {}
+    public void setAutoMirrored(boolean b) {}
+    public void setChangingConfigurations(int c) {}
+    public void scheduleSelf(Runnable r, long when) { if (callback != null) callback.scheduleDrawable(this, r, when); }
+    public void unscheduleSelf(Runnable r) { if (callback != null) callback.unscheduleDrawable(this, r); }
+    public static Drawable createFromPath(String p) { Bitmap b = BitmapFactory.decodeFile(p); return b == null ? null : new BitmapDrawable(b); }
 }

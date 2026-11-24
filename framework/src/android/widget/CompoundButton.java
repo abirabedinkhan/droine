@@ -13,6 +13,7 @@ public abstract class CompoundButton extends TextView implements Checkable {
     OnCheckedChangeListener group;
     final int accent;
     public CompoundButton(Context c) { this(c, null); }
+    public CompoundButton(Context c, AttributeSet a, int d, int r) { this(c, a, d); }
     public CompoundButton(Context c, AttributeSet a) { this(c, a, 0); }
     public CompoundButton(Context c, AttributeSet a, int d) {
         super(c, a, d);

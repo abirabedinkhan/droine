@@ -93,4 +93,25 @@ public class Path {
         }
     }
     public void computeBounds(RectF r, boolean exact) { r.set(box); }
+    private FillType fillType = FillType.WINDING;
+    public FillType getFillType() { return fillType; }
+    public void addPath(Path p, Matrix m) { transformInto(p, m); }
+    public void addRoundRect(float l, float t, float r, float b, float rx, float ry, Direction d) { addRoundRect(new RectF(l, t, r, b), rx, ry, d); }
+    /** Four corner radii, clockwise from the top left. */
+    public void addRoundRect(RectF r, float[] q, Direction d) {
+        verb(0, r.left + q[0], r.top);
+        verb(1, r.right - q[2], r.top);
+        verb(3, r.right - q[2] * (1 - K), r.top, r.right, r.top + q[3] * (1 - K), r.right, r.top + q[3]);
+        verb(1, r.right, r.bottom - q[5]);
+        verb(3, r.right, r.bottom - q[5] * (1 - K), r.right - q[4] * (1 - K), r.bottom, r.right - q[4], r.bottom);
+        verb(1, r.left + q[6], r.bottom);
+        verb(3, r.left + q[6] * (1 - K), r.bottom, r.left, r.bottom - q[7] * (1 - K), r.left, r.bottom - q[7]);
+        verb(1, r.left, r.top + q[1]);
+        verb(3, r.left, r.top + q[1] * (1 - K), r.left + q[0] * (1 - K), r.top, r.left + q[0], r.top);
+        verb(4);
+    }
+    public void arcTo(float l, float t, float r, float b, float s, float a, boolean m) { arcTo(new RectF(l, t, r, b), s, a, m); }
+    public void addArc(float l, float t, float r, float b, float s, float a) { addArc(new RectF(l, t, r, b), s, a); }
+    public void rCubicTo(float a, float c, float d, float e, float f, float g) { cubicTo(x + a, y + c, x + d, y + e, x + f, y + g); }
+    public boolean isConvex() { return true; }
 }

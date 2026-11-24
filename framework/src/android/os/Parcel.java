@@ -99,4 +99,41 @@ public final class Parcel {
         for (int i = 0; i < n; i++) r.add(readInt() != 0 ? c.createFromParcel(this) : null);
         return r;
     }
+    private final java.util.List<Object> objects = new ArrayList<>();
+    /** In-process objects travel by reference. */
+    private void ref(Object o) { writeInt(o == null ? -1 : objects.size()); if (o != null) objects.add(o); }
+    private Object deref() { int i = readInt(); return i < 0 || i >= objects.size() ? null : objects.get(i); }
+    public void writeStrongBinder(IBinder b) { ref(b); }
+    public IBinder readStrongBinder() { return (IBinder) deref(); }
+    public void writeStrongInterface(IInterface i) { ref(i == null ? null : i.asBinder()); }
+    public void writeInterfaceToken(String s) { writeString(s); }
+    public void enforceInterface(String s) { if (!s.equals(readString())) throw new SecurityException("Binder invocation to an incorrect interface"); }
+    public void writeNoException() { writeInt(0); }
+    public void writeException(Exception e) { writeInt(-1); ref(e); }
+    public void readException() { if (readInt() != 0) { Object e = deref(); throw e instanceof RuntimeException r ? r : new RuntimeException(String.valueOf(e)); } }
+    public void writeValue(Object o) { ref(o); }
+    public Object readValue(ClassLoader l) { return deref(); }
+    public void writeSerializable(java.io.Serializable o) { ref(o); }
+    public java.io.Serializable readSerializable() { return (java.io.Serializable) deref(); }
+    public void writeBundle(Bundle b) { ref(b); }
+    public Bundle readBundle() { return (Bundle) deref(); }
+    public Bundle readBundle(ClassLoader l) { return readBundle(); }
+    public void writeMap(java.util.Map m) { ref(m); }
+    public java.util.HashMap readHashMap(ClassLoader l) { Object o = deref(); return o == null ? null : new java.util.HashMap((java.util.Map) o); }
+    public void readMap(java.util.Map out, ClassLoader l) { Object o = deref(); if (o != null) out.putAll((java.util.Map) o); }
+    public void writeList(List l) { ref(l); }
+    public ArrayList readArrayList(ClassLoader l) { Object o = deref(); return o == null ? null : new ArrayList((List) o); }
+    public void readList(List out, ClassLoader l) { Object o = deref(); if (o != null) out.addAll((List) o); }
+    public void readStringList(List<String> out) { String[] v = createStringArray(); out.clear(); if (v != null) out.addAll(java.util.Arrays.asList(v)); }
+    public <T extends Parcelable> void writeTypedArray(T[] v, int f) { writeTypedList(v == null ? null : java.util.Arrays.asList(v)); }
+    public <T> T[] createTypedArray(Parcelable.Creator<T> c) { ArrayList<T> l = createTypedArrayList(c); return l == null ? null : l.toArray(c.newArray(l.size())); }
+    public <T> void readTypedList(List<T> out, Parcelable.Creator<T> c) { ArrayList<T> l = createTypedArrayList(c); out.clear(); if (l != null) out.addAll(l); }
+    public <T extends Parcelable> void writeTypedObject(T t, int f) { writeInt(t == null ? 0 : 1); if (t != null) t.writeToParcel(this, f); }
+    public <T> T readTypedObject(Parcelable.Creator<T> c) { return readInt() != 0 ? c.createFromParcel(this) : null; }
+    public void writeLongArray(long[] v) { if (v == null) { writeInt(-1); return; } writeInt(v.length); for (long x : v) writeLong(x); }
+    public long[] createLongArray() { int n = readInt(); if (n < 0) return null; long[] v = new long[n]; for (int i = 0; i < n; i++) v[i] = readLong(); return v; }
+    public void writeFloatArray(float[] v) { if (v == null) { writeInt(-1); return; } writeInt(v.length); for (float x : v) writeFloat(x); }
+    public float[] createFloatArray() { int n = readInt(); if (n < 0) return null; float[] v = new float[n]; for (int i = 0; i < n; i++) v[i] = readFloat(); return v; }
+    public void writeBooleanArray(boolean[] v) { if (v == null) { writeInt(-1); return; } writeInt(v.length); for (boolean x : v) writeBoolean(x); }
+    public boolean[] createBooleanArray() { int n = readInt(); if (n < 0) return null; boolean[] v = new boolean[n]; for (int i = 0; i < n; i++) v[i] = readBoolean(); return v; }
 }

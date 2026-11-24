@@ -33,4 +33,24 @@ public final class MotionEvent extends InputEvent {
     public void offsetLocation(float dx, float dy) { x += dx; y += dy; }
     public void setLocation(float x, float y) { this.x = x; this.y = y; }
     public void recycle() {}
+    public float getRawX(int i) { return rx; }
+    public float getRawY(int i) { return ry; }
+    public float getPressure(int i) { return 1; }
+    public float getSize() { return 0; }
+    public float getSize(int i) { return 0; }
+    public float getTouchMajor() { return 0; }
+    public float getTouchMinor() { return 0; }
+    public float getXPrecision() { return 1; }
+    public float getYPrecision() { return 1; }
+    public int getFlags() { return 0; }
+    public int getEdgeFlags() { return 0; }
+    public int getClassification() { return 0; }
+    public float getHistoricalX(int i) { return x; }
+    public float getHistoricalY(int i) { return y; }
+    public long getHistoricalEventTime(int i) { return time; }
+    public boolean isFromSource(int s) { return (getSource() & s) == s; }
+    public float getAxisValue(int a, int i) { return getAxisValue(a); }
+    public static MotionEvent obtainNoHistory(MotionEvent e) { return obtain(e); }
+    public static MotionEvent obtain(long d, long t, int a, float x, float y, float p, float s, int m, float px, float py, int dev, int edge) { return new MotionEvent(a, x, y, 0, 0); }
+    public static MotionEvent obtain(long d, long t, int a, int n, float x, float y, float p, float s, int m, float px, float py, int dev, int edge) { return new MotionEvent(a, x, y, 0, 0); }
 }

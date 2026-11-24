@@ -14,6 +14,7 @@ public class ProgressBar extends View {
     final boolean bar;
     final int accent;
     public ProgressBar(Context c) { this(c, null); }
+    public ProgressBar(Context c, AttributeSet a, int d, int r) { this(c, a, d); }
     public ProgressBar(Context c, AttributeSet a) { this(c, a, 0); }
     public ProgressBar(Context c, AttributeSet set, int d) {
         super(c, set, d);

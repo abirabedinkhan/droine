@@ -1,36 +1,71 @@
 package android.content.pm;
 
+import android.content.ComponentName;
+import android.content.Intent;
+import android.content.IntentFilter;
+import java.util.ArrayList;
 import java.util.List;
+import java.util.Map;
 
-/** Read-only view in which only the app itself is installed. */
+/** Read-only view in which only the app itself is installed; Google Play services are absent. */
 public class PackageManager {
     public static final int PERMISSION_GRANTED = 0, PERMISSION_DENIED = -1, GET_META_DATA = 128, GET_PERMISSIONS = 4096, GET_SIGNATURES = 64, MATCH_DEFAULT_ONLY = 0x10000;
-    public static final String FEATURE_CAMERA = "android.hardware.camera", FEATURE_TOUCHSCREEN = "android.hardware.touchscreen";
-    public static class NameNotFoundException extends Exception { public NameNotFoundException(String n) { super(n); } }
+    public static final String FEATURE_CAMERA = "android.hardware.camera", FEATURE_TOUCHSCREEN = "android.hardware.touchscreen", FEATURE_WIFI = "android.hardware.wifi", FEATURE_TELEPHONY = "android.hardware.telephony";
+    public static class NameNotFoundException extends android.util.AndroidException { public NameNotFoundException() {} public NameNotFoundException(String n) { super(n); } }
+    private final Manifest man = Manifest.get();
     private static String p(String k) { return System.getProperty("droine." + k); }
-    public PackageInfo getPackageInfo(String name, int flags) throws NameNotFoundException {
-        if (!name.equals(p("package"))) throw new NameNotFoundException(name);
+    private void own(String n) throws NameNotFoundException { if (!p("package").equals(n)) throw new NameNotFoundException(n); }
+    public PackageInfo getPackageInfo(String n, int f) throws NameNotFoundException {
+        own(n);
         PackageInfo i = new PackageInfo();
-        i.packageName = name;
+        i.packageName = n;
         i.versionName = p("versionName");
         i.versionCode = Integer.parseInt(p("versionCode"));
         i.requestedPermissions = p("permissions").split(",");
-        i.applicationInfo = getApplicationInfo(name, flags);
+        i.requestedPermissionsFlags = new int[i.requestedPermissions.length];
+        for (int k = 0; k < i.requestedPermissions.length; k++) i.requestedPermissionsFlags[k] = 1 | (android.app.Permissions.check(i.requestedPermissions[k]) == 0 ? 2 : 0);
+        i.applicationInfo = man.app;
+        i.activities = man.activities.values().toArray(new ActivityInfo[0]);
+        i.receivers = man.receivers.values().toArray(new ActivityInfo[0]);
+        i.services = man.services.values().toArray(new ServiceInfo[0]);
+        i.providers = man.providers.values().toArray(new ProviderInfo[0]);
+        i.firstInstallTime = i.lastUpdateTime = new java.io.File(p("apk")).lastModified();
         return i;
     }
-    public ApplicationInfo getApplicationInfo(String name, int flags) throws NameNotFoundException {
-        if (!name.equals(p("package"))) throw new NameNotFoundException(name);
-        ApplicationInfo a = new ApplicationInfo();
-        a.packageName = a.processName = name;
-        a.dataDir = p("data");
-        a.sourceDir = p("apk");
-        a.nativeLibraryDir = p("lib");
-        a.className = a.name = p("application");
-        a.targetSdkVersion = Integer.parseInt(p("targetSdk"));
-        return a;
+    public ApplicationInfo getApplicationInfo(String n, int f) throws NameNotFoundException { own(n); return man.app; }
+    private static <T> T need(T t, ComponentName c) throws NameNotFoundException { if (t == null) throw new NameNotFoundException(c.toString()); return t; }
+    public ActivityInfo getActivityInfo(ComponentName c, int f) throws NameNotFoundException { return need(man.activities.get(c.getClassName()), c); }
+    public ActivityInfo getReceiverInfo(ComponentName c, int f) throws NameNotFoundException { return need(man.receivers.get(c.getClassName()), c); }
+    public ServiceInfo getServiceInfo(ComponentName c, int f) throws NameNotFoundException { return need(man.services.get(c.getClassName()), c); }
+    public ProviderInfo getProviderInfo(ComponentName c, int f) throws NameNotFoundException { return need(man.providers.get(c.getClassName()), c); }
+    public ProviderInfo resolveContentProvider(String a, int f) { for (ProviderInfo i : man.providers.values()) if (i.authority != null && List.of(i.authority.split(";")).contains(a)) return i; return null; }
+    private <T extends ComponentInfo> List<T> match(Map<String, T> m, Intent i) {
+        List<T> r = new ArrayList<>();
+        if (i.getPackage() != null && !i.getPackage().equals(p("package"))) return r;
+        if (i.getComponent() != null) { T t = i.getComponent().getPackageName().equals(p("package")) ? m.get(i.getComponent().getClassName()) : null; if (t != null) r.add(t); return r; }
+        for (T t : m.values()) for (IntentFilter f : man.filters.getOrDefault(t.name, List.of())) if (f.hasAction(i.getAction()) && (i.getScheme() == null || f.hasDataScheme(i.getScheme())) && !r.contains(t)) r.add(t);
+        return r;
     }
+    public List<ResolveInfo> queryIntentActivities(Intent i, int f) { List<ResolveInfo> l = new ArrayList<>(); for (ActivityInfo a : match(man.activities, i)) { ResolveInfo r = new ResolveInfo(); r.activityInfo = a; l.add(r); } return l; }
+    public List<ResolveInfo> queryBroadcastReceivers(Intent i, int f) { List<ResolveInfo> l = new ArrayList<>(); for (ActivityInfo a : match(man.receivers, i)) { ResolveInfo r = new ResolveInfo(); r.activityInfo = a; l.add(r); } return l; }
+    public List<ResolveInfo> queryIntentServices(Intent i, int f) { List<ResolveInfo> l = new ArrayList<>(); for (ServiceInfo a : match(man.services, i)) { ResolveInfo r = new ResolveInfo(); r.serviceInfo = a; l.add(r); } return l; }
+    public List<ResolveInfo> queryIntentContentProviders(Intent i, int f) { return new ArrayList<>(); }
+    public ResolveInfo resolveActivity(Intent i, int f) { List<ResolveInfo> l = queryIntentActivities(i, f); return l.isEmpty() ? null : l.get(0); }
+    public ResolveInfo resolveService(Intent i, int f) { List<ResolveInfo> l = queryIntentServices(i, f); return l.isEmpty() ? null : l.get(0); }
+    public Intent getLaunchIntentForPackage(String n) { return p("package").equals(n) ? new Intent(Intent.ACTION_MAIN).addCategory(Intent.CATEGORY_LAUNCHER).setClassName(n, p("launcher")).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK) : null; }
+    public List<PackageInfo> getInstalledPackages(int f) { try { return new ArrayList<>(List.of(getPackageInfo(p("package"), f))); } catch (NameNotFoundException e) { throw new AssertionError(e); } }
+    public List<ApplicationInfo> getInstalledApplications(int f) { return new ArrayList<>(List.of(man.app)); }
     public CharSequence getApplicationLabel(ApplicationInfo a) { return p("label"); }
-    public boolean hasSystemFeature(String n) { return FEATURE_TOUCHSCREEN.equals(n); }
-    public int checkPermission(String perm, String pkg) { return android.app.Permissions.check(perm); }
-    public List<Object> queryIntentActivities(android.content.Intent i, int flags) { return List.of(); }
+    public String getNameForUid(int u) { return p("package"); }
+    public String[] getPackagesForUid(int u) { return new String[] {p("package")}; }
+    public int getPackageUid(String n, int f) throws NameNotFoundException { own(n); return 10000; }
+    public String getInstallerPackageName(String n) { return null; }
+    public boolean hasSystemFeature(String n) { return FEATURE_TOUCHSCREEN.equals(n) || FEATURE_WIFI.equals(n); }
+    public int checkPermission(String perm, String pkg) { return p("package").equals(pkg) ? android.app.Permissions.check(perm) : PERMISSION_DENIED; }
+    public int getComponentEnabledSetting(ComponentName c) { return 0; }
+    public void setComponentEnabledSetting(ComponentName c, int s, int f) {}
+    public int getApplicationEnabledSetting(String n) { return 0; }
+    public boolean isInstantApp() { return false; }
+    public boolean isSafeMode() { return false; }
+    public boolean canRequestPackageInstalls() { return false; }
 }

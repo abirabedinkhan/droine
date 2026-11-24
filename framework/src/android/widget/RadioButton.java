@@ -6,6 +6,7 @@ import android.util.AttributeSet;
 
 public class RadioButton extends CompoundButton {
     public RadioButton(Context c) { super(c); }
+    public RadioButton(Context c, AttributeSet a, int d, int r) { this(c, a, d); }
     public RadioButton(Context c, AttributeSet a) { super(c, a); }
     public RadioButton(Context c, AttributeSet a, int d) { super(c, a, d); }
     @Override public void toggle() { if (!isChecked()) setChecked(true); }

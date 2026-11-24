@@ -42,4 +42,9 @@ public class Handler {
     public final Message obtainMessage(int w, Object o) { return Message.obtain(this, w, o); }
     public final Message obtainMessage(int w, int a, int b) { return Message.obtain(this, w, a, b); }
     public final Message obtainMessage(int w, int a, int b, Object o) { Message m = Message.obtain(this, w, a, b); m.obj = o; return m; }
+    public final boolean hasMessages(int w, Object o) { return looper.queue.has(m -> m.target == this && m.callback == null && m.what == w && (o == null || m.obj == o)); }
+    public final boolean postAtTime(Runnable r, Object t, long at) { Message m = Message.obtain(this, r); m.obj = t; return sendMessageAtTime(m, at); }
+    public final void removeCallbacks(Runnable r, Object t) { looper.queue.remove(m -> m.target == this && m.callback == r && (t == null || m.obj == t)); }
+    public final boolean sendEmptyMessageAtTime(int w, long at) { return sendMessageAtTime(obtainMessage(w), at); }
+    public String getMessageName(Message m) { return m.callback != null ? m.callback.getClass().getName() : "0x" + Integer.toHexString(m.what); }
 }

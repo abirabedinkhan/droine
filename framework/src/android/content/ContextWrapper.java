@@ -10,6 +10,7 @@ public class ContextWrapper extends Context {
     public ContextWrapper(Context b) { base = b; }
     protected void attachBaseContext(Context b) { if (base != null) throw new IllegalStateException("Base context already set"); base = b; }
     public Context getBaseContext() { return base; }
+    @Override public Context createConfigurationContext(android.content.res.Configuration c) { return base.createConfigurationContext(c); }
     @Override public Resources getResources() { return base.getResources(); }
     @Override public Resources.Theme getTheme() { return base.getTheme(); }
     @Override public void setTheme(int id) { base.setTheme(id); }

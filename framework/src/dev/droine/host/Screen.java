@@ -52,6 +52,7 @@ public final class Screen {
     public void addActivity(Activity a) { Layer l = new Layer(); l.view = a.getWindow().getDecorView(); l.activity = a; add(l); }
     public void addDialog(Dialog d, View v) { Layer l = new Layer(); l.view = v; l.dialog = d; add(l); }
     public void addToast(View v, long ms) { Layer l = new Layer(); l.view = v; l.toast = true; add(l); handler.postDelayed(() -> remove(v), ms); }
+    public void addOverlay(View v) { Layer l = new Layer(); l.view = v; l.toast = true; add(l); }
     public boolean has(View v) { return layers.stream().anyMatch(l -> l.view == v); }
     public void remove(View v) {
         for (Layer l : new ArrayList<>(layers))

@@ -41,6 +41,7 @@ public class ValueAnimator extends Animator {
         return f[i] + (f[i + 1] - f[i]) * (x * n - i);
     }
     public Object getAnimatedValue() {
+        if (objects != null) return objectAt(frac);
         if (ints == null) return floatAt(frac);
         int n = ints.length - 1, i = Math.max(0, Math.min(n - 1, (int) (frac * n))), p = ints[i], q = ints[i + 1];
         float k = frac * n - i;
@@ -82,4 +83,19 @@ public class ValueAnimator extends Animator {
     }
     public void cancel() { if (running) { for (AnimatorListener l : new ArrayList<>(listeners)) l.onAnimationCancel(this); finish(); } }
     public void end() { if (running) { set(1); finish(); } }
+    private TypeEvaluator eval;
+    public static ValueAnimator ofObject(TypeEvaluator e, Object... v) { ValueAnimator a = ofFloat(0, 1); a.eval = e; a.objects = v; return a; }
+    public static ValueAnimator ofPropertyValuesHolder(PropertyValuesHolder... v) { return ofFloat(0, 1); }
+    Object[] objects;
+    public void setEvaluator(TypeEvaluator e) { eval = e; }
+    public void setObjectValues(Object... v) { objects = v; }
+    @SuppressWarnings("unchecked") Object objectAt(float x) { if (objects == null || eval == null) return null; int n = objects.length - 1, i = Math.max(0, Math.min(n - 1, (int) (x * n))); return n == 0 ? objects[0] : eval.evaluate(x * n - i, objects[i], objects[i + 1]); }
+    public static boolean areAnimatorsEnabled() { return true; }
+    public long getCurrentPlayTime() { return running ? Math.max(0, SystemClock.uptimeMillis() - t0) : 0; }
+    public TimeInterpolator getInterpolator() { return interp; }
+    public int getRepeatCount() { return repeat; }
+    public int getRepeatMode() { return mode; }
+    public long getStartDelay() { return delay; }
+    public Object getAnimatedValue(String n) { return getAnimatedValue(); }
+    public void setCurrentFraction(float f) { set(f); }
 }

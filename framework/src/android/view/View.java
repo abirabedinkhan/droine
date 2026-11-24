@@ -123,6 +123,7 @@ public class View implements Drawable.Callback, KeyEvent.Callback {
     public void setTag(int k, Object o) { if (tags == null) tags = new java.util.HashMap<>(); tags.put(k, o); }
     @SuppressWarnings("unchecked") public final <T extends View> T findViewById(int i) { return i == NO_ID ? null : (T) find(i); }
     public final <T extends View> T requireViewById(int i) { T v = findViewById(i); if (v == null) throw new IllegalArgumentException("ID does not reference a View inside this View"); return v; }
+    @SuppressWarnings("unchecked") protected <T extends View> T findViewTraversal(int i) { return (T) find(i); }
     protected View find(int i) { return id == i ? this : null; }
     @SuppressWarnings("unchecked") public final <T extends View> T findViewWithTag(Object t) { return (T) findTag(t); }
     protected View findTag(Object t) { return t != null && t.equals(tag) ? this : null; }
@@ -177,7 +178,7 @@ public class View implements Drawable.Callback, KeyEvent.Callback {
     public void setBackgroundColor(int c) { if (bg instanceof ColorDrawable d) d.setColor(c); else setBackground(new ColorDrawable(c)); }
     public void setBackgroundResource(int r) { setBackground(r == 0 ? null : mContext.getDrawable(r)); }
     public void setBackgroundTintList(ColorStateList c) { if (bg != null) { bg.setTintList(c); invalidate(); } }
-    public void setForeground(Drawable d) {}
+    public void setForeground(Drawable d) { foreground = d; invalidate(); }
     public float getAlpha() { return alpha; }
     public void setAlpha(float a) { alpha = a; invalidate(); }
     public float getTranslationX() { return tx; }
@@ -424,4 +425,140 @@ public class View implements Drawable.Callback, KeyEvent.Callback {
     }
     public boolean onKeyLongPress(int c, KeyEvent e) { return false; }
     public boolean onKeyMultiple(int c, int n, KeyEvent e) { return false; }
+    public static final android.util.Property<View, Float> ALPHA = new android.util.FloatProperty<View>("alpha") {
+        @Override public void setValue(View v, float x) { v.setAlpha(x); }
+        @Override public Float get(View v) { return v.getAlpha(); }
+    };
+    public static final android.util.Property<View, Float> TRANSLATION_X = new android.util.FloatProperty<View>("translationX") {
+        @Override public void setValue(View v, float x) { v.setTranslationX(x); }
+        @Override public Float get(View v) { return v.getTranslationX(); }
+    };
+    public static final android.util.Property<View, Float> TRANSLATION_Y = new android.util.FloatProperty<View>("translationY") {
+        @Override public void setValue(View v, float x) { v.setTranslationY(x); }
+        @Override public Float get(View v) { return v.getTranslationY(); }
+    };
+    public static final android.util.Property<View, Float> SCALE_X = new android.util.FloatProperty<View>("scaleX") {
+        @Override public void setValue(View v, float x) { v.setScaleX(x); }
+        @Override public Float get(View v) { return v.getScaleX(); }
+    };
+    public static final android.util.Property<View, Float> SCALE_Y = new android.util.FloatProperty<View>("scaleY") {
+        @Override public void setValue(View v, float x) { v.setScaleY(x); }
+        @Override public Float get(View v) { return v.getScaleY(); }
+    };
+    public static final android.util.Property<View, Float> ROTATION = new android.util.FloatProperty<View>("rotation") {
+        @Override public void setValue(View v, float x) { v.setRotation(x); }
+        @Override public Float get(View v) { return v.getRotation(); }
+    };
+    public static final android.util.Property<View, Float> X = new android.util.FloatProperty<View>("x") {
+        @Override public void setValue(View v, float x) { v.setX(x); }
+        @Override public Float get(View v) { return v.getX(); }
+    };
+    public static final android.util.Property<View, Float> Y = new android.util.FloatProperty<View>("y") {
+        @Override public void setValue(View v, float x) { v.setY(x); }
+        @Override public Float get(View v) { return v.getY(); }
+    };
+
+    protected static final int[] EMPTY_STATE_SET = {}, ENABLED_STATE_SET = {android.R.attr.state_enabled}, FOCUSED_STATE_SET = {android.R.attr.state_focused}, SELECTED_STATE_SET = {android.R.attr.state_selected}, PRESSED_ENABLED_STATE_SET = {android.R.attr.state_pressed, android.R.attr.state_enabled};
+    public static class BaseSavedState extends AbsSavedState {
+        public BaseSavedState(android.os.Parcelable p) { super(p); }
+        public BaseSavedState(android.os.Parcel p) { super(p); }
+        public BaseSavedState(android.os.Parcel p, ClassLoader l) { super(p); }
+    }
+    public interface OnApplyWindowInsetsListener { WindowInsets onApplyWindowInsets(View v, WindowInsets i); }
+    public interface OnSystemUiVisibilityChangeListener { void onSystemUiVisibilityChange(int v); }
+    public interface OnScrollChangeListener { void onScrollChange(View v, int x, int y, int ox, int oy); }
+    public interface OnHoverListener { boolean onHover(View v, MotionEvent e); }
+    public interface OnGenericMotionListener { boolean onGenericMotion(View v, MotionEvent e); }
+    public interface OnDragListener { boolean onDrag(View v, DragEvent e); }
+    private String transitionName;
+    private Rect clipBounds;
+    private float rotX, rotY, z;
+    private Drawable foreground;
+    private int nextLeft = NO_ID, nextUp = NO_ID, nextRight = NO_ID, nextDown = NO_ID;
+    public static int combineMeasuredStates(int a, int b) { return a | b; }
+    public final int getMeasuredWidthAndState() { return mw; }
+    public final int getMeasuredHeightAndState() { return mh; }
+    public final int getMeasuredState() { return 0; }
+    public int getBaseline() { return -1; }
+    protected int[] onCreateDrawableState(int extra) { int[] s = getDrawableState(); return Arrays.copyOf(s, s.length + extra); }
+    protected static int[] mergeDrawableStates(int[] base, int[] add) { int i = base.length; while (i > 0 && base[i - 1] == 0) i--; System.arraycopy(add, 0, base, i, Math.min(add.length, base.length - i)); return base; }
+    public WindowInsets dispatchApplyWindowInsets(WindowInsets i) { return i; }
+    public WindowInsets onApplyWindowInsets(WindowInsets i) { return i; }
+    protected android.os.Parcelable onSaveInstanceState() { return AbsSavedState.EMPTY_STATE; }
+    protected void onRestoreInstanceState(android.os.Parcelable p) {}
+    public void saveHierarchyState(android.util.SparseArray<android.os.Parcelable> c) { dispatchSaveInstanceState(c); }
+    protected void dispatchSaveInstanceState(android.util.SparseArray<android.os.Parcelable> c) { if (id != NO_ID) { android.os.Parcelable p = onSaveInstanceState(); if (p != null) c.put(id, p); } }
+    public void restoreHierarchyState(android.util.SparseArray<android.os.Parcelable> c) { dispatchRestoreInstanceState(c); }
+    protected void dispatchRestoreInstanceState(android.util.SparseArray<android.os.Parcelable> c) { if (id != NO_ID) { android.os.Parcelable p = c.get(id); if (p != null) onRestoreInstanceState(p); } }
+    public final boolean requestFocus(int dir) { return requestFocus(); }
+    public boolean requestFocus(int dir, Rect r) { return requestFocus(); }
+    public final boolean requestFocusFromTouch() { return requestFocus(); }
+    public boolean hasFocusable() { return focusable && visibility == VISIBLE; }
+    public boolean hasWindowFocus() { return attached; }
+    public boolean isInTouchMode() { return true; }
+    public boolean isOpaque() { return false; }
+    public boolean hasOverlappingRendering() { return true; }
+    public boolean isNestedScrollingEnabled() { return false; }
+    public int getWindowVisibility() { return attached ? VISIBLE : GONE; }
+    public int getSystemUiVisibility() { return 0; }
+    public int getWindowSystemUiVisibility() { return 0; }
+    public long getDrawingTime() { return android.os.SystemClock.uptimeMillis(); }
+    public Matrix getMatrix() { Matrix m = new Matrix(); float px = getPivotX(), py = getPivotY(); m.setTranslate(tx + px, ty + py); m.preRotate(rot); m.preScale(scx, scy); m.preTranslate(-px, -py); return m; }
+    public float getPivotX() { return Float.isNaN(pivotX) ? getWidth() / 2f : pivotX; }
+    public float getPivotY() { return Float.isNaN(pivotY) ? getHeight() / 2f : pivotY; }
+    public void resetPivot() { pivotX = pivotY = Float.NaN; invalidate(); }
+    public boolean isPivotSet() { return !Float.isNaN(pivotX); }
+    public float getRotationX() { return rotX; }
+    public void setRotationX(float v) { rotX = v; }
+    public float getRotationY() { return rotY; }
+    public void setRotationY(float v) { rotY = v; }
+    public float getZ() { return elevation + z; }
+    public void setZ(float v) { z = v - elevation; }
+    public float getTranslationZ() { return z; }
+    public final void setLeft(int v) { left = v; invalidate(); }
+    public final void setTop(int v) { top = v; invalidate(); }
+    public final void setRight(int v) { right = v; invalidate(); }
+    public final void setBottom(int v) { bottom = v; invalidate(); }
+    public void setScrollX(int v) { scrollTo(v, sy); }
+    public void setScrollY(int v) { scrollTo(sx, v); }
+    public Rect getClipBounds() { return clipBounds; }
+    public void setClipBounds(Rect r) { clipBounds = r; }
+    public Drawable getForeground() { return foreground; }
+    public String getTransitionName() { return transitionName; }
+    public final void setTransitionName(String n) { transitionName = n; }
+    public int getLayerType() { return LAYER_TYPE_NONE; }
+    public int getNextFocusDownId() { return nextDown; }
+    public void setNextFocusDownId(int i) { nextDown = i; }
+    public boolean getLocalVisibleRect(Rect r) { r.set(0, 0, getWidth(), getHeight()); return isShown() && !r.isEmpty(); }
+    public boolean getGlobalVisibleRect(Rect r, Point o) { boolean b = getGlobalVisibleRect(r); if (o != null) o.set(r.left, r.top); return b; }
+    public void getWindowVisibleDisplayFrame(Rect r) { var m = getResources().getDisplayMetrics(); r.set(0, 0, m.widthPixels, m.heightPixels); }
+    public IBinder getApplicationWindowToken() { return getWindowToken(); }
+    public Display getDisplay() { return new Display(); }
+    public ColorStateList getBackgroundTintList() { return null; }
+    public OnFocusChangeListener getOnFocusChangeListener() { return focus; }
+    public void postOnAnimationDelayed(Runnable r, long ms) { postDelayed(r, ms); }
+    public void jumpDrawablesToCurrentState() {}
+    public boolean performClickInternal() { return performClick(); }
+    public void requestApplyInsets() {}
+    public void requestFitSystemWindows() {}
+    public boolean requestRectangleOnScreen(Rect r) { return false; }
+    public boolean requestRectangleOnScreen(Rect r, boolean now) { return false; }
+    public void setOnApplyWindowInsetsListener(OnApplyWindowInsetsListener l) {}
+    public void setTouchDelegate(TouchDelegate d) {}
+    public boolean isDirty() { return false; }
+    public final boolean isHorizontalScrollBarEnabled() { return false; }
+    public boolean isVerticalScrollBarEnabled() { return false; }
+    public android.view.animation.Animation getAnimation() { return null; }
+    public void startNestedScroll() {}
+    public boolean performContextClick() { return false; }
+    public int getTextAlignment() { return 1; }
+    public int getTextDirection() { return 1; }
+    public void setLayoutDirection(int d) {}
+    public boolean isLayoutDirectionResolved() { return true; }
+    public boolean canResolveLayoutDirection() { return true; }
+    public int getImportantForAccessibility() { return 0; }
+    public int getOverScrollMode() { return OVER_SCROLL_NEVER; }
+    public boolean getFitsSystemWindows() { return false; }
+    public boolean getClipToOutline() { return false; }
+    public ViewOutlineProvider getOutlineProvider() { return null; }
 }

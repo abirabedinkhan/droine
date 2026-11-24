@@ -54,4 +54,18 @@ public class Dialog implements DialogInterface {
         onStop();
         if (onDismiss != null) onDismiss.onDismiss(this);
     }
+    public boolean dispatchKeyEvent(KeyEvent e) { return window.superDispatchKeyEvent(e); }
+    public boolean dispatchTouchEvent(MotionEvent e) { return window.superDispatchTouchEvent(e) || onTouchEvent(e); }
+    public boolean onTouchEvent(MotionEvent e) { return false; }
+    public boolean onKeyDown(int c, KeyEvent e) { return false; }
+    public boolean onKeyUp(int c, KeyEvent e) { return false; }
+    public void addContentView(View v, ViewGroup.LayoutParams p) { window.addContentView(v, p); }
+    private android.app.Activity owner;
+    public final void setOwnerActivity(android.app.Activity a) { owner = a; }
+    public final android.app.Activity getOwnerActivity() { return owner; }
+    public android.os.Bundle onSaveInstanceState() { return new android.os.Bundle(); }
+    public void onRestoreInstanceState(android.os.Bundle b) {}
+    public void onAttachedToWindow() {}
+    public void onDetachedFromWindow() {}
+    public void onWindowFocusChanged(boolean f) {}
 }

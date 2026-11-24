@@ -14,6 +14,11 @@ public final class Main {
 
     public static void main(String[] args) {
         Thread.setDefaultUncaughtExceptionHandler((t, e) -> crash(t, e));
+        // Values every ART device reports; libraries use them to detect native multidex.
+        System.setProperty("java.vm.version", "2.1.0");
+        System.setProperty("java.vm.name", "Dalvik");
+        System.setProperty("java.vm.vendor", "The Android Project");
+        System.setProperty("java.vendor", "The Android Project");
         System.setProperty("http.agent", "Droine");
         System.setProperty("java.io.tmpdir", System.getProperty("droine.data") + "/cache");
         Looper.prepareMainLooper();

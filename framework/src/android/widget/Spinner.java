@@ -10,6 +10,8 @@ public class Spinner extends AdapterView<SpinnerAdapter> {
     private SpinnerAdapter adapter;
     private int sel = -1;
     public Spinner(Context c) { this(c, null); }
+    public Spinner(Context c, AttributeSet a, int d) { this(c, a); }
+    public Spinner(Context c, AttributeSet a, int d, int r) { this(c, a, d); }
     public Spinner(Context c, AttributeSet a) {
         super(c, a, 0);
         setClickable(true);

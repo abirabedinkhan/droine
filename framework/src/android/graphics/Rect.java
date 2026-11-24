@@ -27,4 +27,5 @@ public final class Rect {
     @Override public boolean equals(Object o) { return o instanceof Rect r && r.left == left && r.top == top && r.right == right && r.bottom == bottom; }
     @Override public int hashCode() { return ((left * 31 + top) * 31 + right) * 31 + bottom; }
     @Override public String toString() { return "Rect(" + left + ", " + top + " - " + right + ", " + bottom + ")"; }
+    public boolean intersect(int l, int t, int r, int b) { return intersect(new Rect(l, t, r, b)); }
 }

@@ -60,4 +60,17 @@ public class Window {
     public void addContentView(View v, ViewGroup.LayoutParams p) { content.addView(v, p); }
     public boolean superDispatchTouchEvent(MotionEvent e) { return getDecorView().dispatchTouchEvent(e); }
     public boolean superDispatchKeyEvent(KeyEvent e) { return getDecorView().dispatchKeyEvent(e); }
+    private int status = 0xff000000, navigation = 0xff000000;
+    private WindowManager.LayoutParams live() { return lp; }
+    public View peekDecorView() { return getDecorView(); }
+    public View getCurrentFocus() { return getDecorView().findFocus(); }
+    public WindowManager getWindowManager() { return new WindowManager(); }
+    public int getStatusBarColor() { return status; }
+    public int getNavigationBarColor() { return navigation; }
+    public boolean hasFeature(int f) { return false; }
+    public Window getContainer() { return null; }
+    public boolean isActive() { return true; }
+    public boolean isFloating() { return false; }
+    public int getVolumeControlStream() { return -1; }
+    public void setDimAmount(float d) { lp.dimAmount = d; }
 }

@@ -171,4 +171,42 @@ public abstract class ViewGroup extends View implements ViewParent, ViewManager 
         View f = getFocusedChild();
         return f != null && f.dispatchKeyEvent(e) || super.dispatchKeyEvent(e);
     }
+    protected boolean addViewInLayout(View v, int i, LayoutParams p) { return addViewInLayout(v, i, p, false); }
+    protected boolean addViewInLayout(View v, int i, LayoutParams p, boolean noLayout) { if (v == null) throw new IllegalArgumentException("Cannot add a null child view to a ViewGroup"); addView(v, i, p); return true; }
+    protected void attachViewToParent(View v, int i, LayoutParams p) { v.parent = this; v.setLayoutParams(p); kids.add(i < 0 ? kids.size() : i, v); invalidate(); }
+    protected void detachViewFromParent(View v) { int i = kids.indexOf(v); if (i >= 0) detachViewFromParent(i); }
+    protected void detachViewFromParent(int i) { View v = kids.remove(i); if (target == v) target = null; v.parent = null; }
+    protected void removeDetachedView(View v, boolean anim) { if (v.hasFocus()) dev.droine.host.Screen.get().focus(null); v.parent = null; v.dispatchDetachedFromWindow(); onViewRemoved(v); }
+    protected void cleanupLayoutState(View v) {}
+    public void removeViewInLayout(View v) { removeView(v); }
+    public void removeViewsInLayout(int s, int n) { removeViews(s, n); }
+    public final void offsetDescendantRectToMyCoords(View v, android.graphics.Rect r) { offset(v, r, 1); }
+    public final void offsetRectIntoDescendantCoords(View v, android.graphics.Rect r) { offset(v, r, -1); }
+    private void offset(View v, android.graphics.Rect r, int k) {
+        for (View x = v; x != this && x != null; x = x.parent) { r.offset(k * x.getLeft(), k * x.getTop()); if (x.parent != null && x.parent != this) r.offset(-k * x.parent.getScrollX(), -k * x.parent.getScrollY()); }
+    }
+    public void requestChildFocus(View c, View f) {}
+    public void clearChildFocus(View c) {}
+    public boolean requestChildRectangleOnScreen(View c, android.graphics.Rect r, boolean now) { return false; }
+    public View focusSearch(View f, int dir) { return null; }
+    public boolean getClipChildren() { return clip; }
+    public boolean getClipToPadding() { return true; }
+    public int getDescendantFocusability() { return FOCUS_BEFORE_DESCENDANTS; }
+    public boolean shouldDelayChildPressedState() { return true; }
+    public boolean isTransitionGroup() { return false; }
+    public boolean hasFocusable() { if (super.hasFocusable()) return true; for (View v : kids) if (v.hasFocusable()) return true; return false; }
+    public void childDrawableStateChanged(View v) {}
+    public void childHasTransientStateChanged(View v, boolean b) {}
+    protected int getChildDrawingOrder(int n, int i) { return i; }
+    public ViewParent invalidateChildInParent(int[] l, android.graphics.Rect r) { invalidate(); return getParent(); }
+    public void onDescendantInvalidated(View c, View t) { invalidate(); }
+    public boolean onStartNestedScroll(View c, View t, int a) { return false; }
+    public void onNestedScrollAccepted(View c, View t, int a) {}
+    public void onStopNestedScroll(View t) {}
+    public int getNestedScrollAxes() { return 0; }
+    public void suppressLayout(boolean b) {}
+    @Override protected void dispatchSaveInstanceState(android.util.SparseArray<android.os.Parcelable> c) { super.dispatchSaveInstanceState(c); for (View v : kids) v.dispatchSaveInstanceState(c); }
+    @Override protected void dispatchRestoreInstanceState(android.util.SparseArray<android.os.Parcelable> c) { super.dispatchRestoreInstanceState(c); for (View v : kids) v.dispatchRestoreInstanceState(c); }
+    protected void dispatchFreezeSelfOnly(android.util.SparseArray<android.os.Parcelable> c) { super.dispatchSaveInstanceState(c); }
+    protected void dispatchThawSelfOnly(android.util.SparseArray<android.os.Parcelable> c) { super.dispatchRestoreInstanceState(c); }
 }

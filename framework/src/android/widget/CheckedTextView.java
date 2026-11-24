@@ -7,6 +7,8 @@ import android.util.AttributeSet;
 public class CheckedTextView extends TextView implements Checkable {
     private boolean checked;
     public CheckedTextView(Context c) { super(c); }
+    public CheckedTextView(Context c, AttributeSet a, int d) { this(c, a); }
+    public CheckedTextView(Context c, AttributeSet a, int d, int r) { this(c, a, d); }
     public CheckedTextView(Context c, AttributeSet a) { super(c, a); }
     public boolean isChecked() { return checked; }
     public void setChecked(boolean b) { checked = b; invalidate(); }

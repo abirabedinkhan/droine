@@ -108,6 +108,7 @@ impl State {
     fn read(&mut self, fd: i32, n: usize) -> Result<Vec<u8>, i32> {
         let f = match fd {
             0 => return Ok(vec![]),
+            fd if fd >= crate::events::FIRST => return crate::events::read_fd(fd, n),
             fd => self.fds.get_mut(&fd).ok_or(9)?,
         };
         let mut v = vec![];
@@ -166,10 +167,6 @@ fn write_any(fd: i32, b: &[u8]) -> Result<usize, i32> {
     st().write(fd, b)
 }
 fn open(path: &str, flags: u64) -> std::io::Result<File> {
-    if matches!(path, "/dev/urandom" | "/dev/random") {
-        // Served through getrandom instead.
-        return Err(ErrorKind::NotFound.into());
-    }
     let mut o = OpenOptions::new();
     let w = flags & 3;
     o.read(w != 1).write(w != 0);
@@ -189,6 +186,9 @@ fn open(path: &str, flags: u64) -> std::io::Result<File> {
     o.open(path)
 }
 fn do_open(c: &mut Cpu, path: u64, flags: u64) -> R {
+    if let Some(fd) = crate::events::device(&cstr(path)) {
+        return reti(c, fd as i64);
+    }
     match open(&cstr(path), flags) {
         Ok(f) => {
             let fd = st().add(f);
@@ -202,6 +202,10 @@ fn do_open(c: &mut Cpu, path: u64, flags: u64) -> R {
 }
 fn fopen(c: &mut Cpu) -> R {
     let (path, mode) = (cstr(a(c, 0)), cstr(a(c, 1)));
+    if let Some(fd) = crate::events::device(&path) {
+        let p = new_stream(&mut st(), fd);
+        return ret(c, p);
+    }
     let plus = mode.contains('+');
     let flags = match mode.as_bytes().first() {
         Some(b'w') => 0x240 | if plus { 2 } else { 1 },

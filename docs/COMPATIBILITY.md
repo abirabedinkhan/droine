@@ -37,16 +37,19 @@
 
 Generated `...Manager` methods, tracing and traffic statistics log once and answer with an empty result;
 generated builder options are ignored (all Stub). Other classes and members not listed exist as generated stubs: they link, log, and throw `UnsupportedError`.
-Void `on...` callbacks of open classes do nothing (Stub). Accounts, telephony, power, connectivity and
-settings report a device without accounts, SIM or telephone. `AlarmManager` drops PendingIntent alarms
+Void `on...` callbacks of open classes do nothing (Stub). Telephony reports a clearly virtual SIM with the
+Android emulator's test operator 310/260 and no number or identifiers. Connectivity presents the host's
+network as Wi-Fi. There are no accounts. Google Play services are reported as not installed; Droine does
+not imitate Google's signature and does not forge Play Integrity or SafetyNet results. Members missing
+from implemented classes log once and answer with a default (Stub). `AlarmManager` drops PendingIntent alarms
 with a warning; network callbacks and content observers never fire (Stub). Native sockets report that
 the network is down.
 
 ## Apps
 
 imo 2026.10.1031 (450 307 methods, 49 native libraries) was run at the owner's request: every method
-translates, its C++ libraries load, and start-up reached `IMO.onCreate` line 1071 with SQLite working.
-It does not show a screen yet.
+translates, its C++ libraries load, and it starts, reaches `SignupActivity3`, draws it and reacts to taps.
+The form's layout is wrong and native networking is missing, so signing up does not work.
 
 Built, not run (third-party code was not executed on the development machine):
 

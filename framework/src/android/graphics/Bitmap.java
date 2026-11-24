@@ -51,4 +51,24 @@ public final class Bitmap {
     public void recycle() { recycled = true; }
     public boolean isRecycled() { return recycled; }
     public boolean compress(CompressFormat f, int q, OutputStream o) { throw new dev.droine.rt.UnsupportedError("Bitmap.compress", "no encoder"); }
+    public static Bitmap createBitmap(int w, int h, Config c, boolean alpha) { return createBitmap(w, h, c); }
+    public static Bitmap createBitmap(android.util.DisplayMetrics m, int w, int h, Config c) { return createBitmap(w, h, c); }
+    public static Bitmap createBitmap(int[] p, int off, int stride, int w, int h, Config c) { int[] o = new int[w * h]; for (int j = 0; j < h; j++) System.arraycopy(p, off + j * stride, o, j * w, w); return new Bitmap(w, h, o); }
+    /** Scales only; rotation and skew are ignored. */
+    public static Bitmap createBitmap(Bitmap s, int x, int y, int w, int h, Matrix m, boolean f) {
+        Bitmap b = x == 0 && y == 0 && w == s.w && h == s.h ? s : createBitmap(s, x, y, w, h);
+        return m == null || m.isIdentity() ? b : createScaledBitmap(b, Math.max(1, Math.round(w * Math.abs(m.a == 0 ? 1 : m.a))), Math.max(1, Math.round(h * Math.abs(m.d == 0 ? 1 : m.d))), f);
+    }
+    public int getAllocationByteCount() { return getByteCount(); }
+    public int getRowBytes() { return w * 4; }
+    public void setDensity(int d) {}
+    public void setHasAlpha(boolean b) {}
+    public void prepareToDraw() {}
+    public boolean isPremultiplied() { return true; }
+    public int getGenerationId() { return id; }
+    public byte[] getNinePatchChunk() { return null; }
+    public int getScaledWidth(int d) { return w; }
+    public int getScaledHeight(int d) { return h; }
+    public boolean sameAs(Bitmap o) { return o != null && o.w == w && o.h == h && java.util.Arrays.equals(o.px, px); }
+    public void copyPixelsFromBuffer(java.nio.Buffer b) { if (b instanceof java.nio.ByteBuffer x) { for (int i = 0; i < px.length; i++) { int r = x.get() & 255, g = x.get() & 255, l = x.get() & 255, a = x.get() & 255; px[i] = a << 24 | r << 16 | g << 8 | l; } } else if (b instanceof java.nio.IntBuffer x) x.get(px); dirty = true; }
 }

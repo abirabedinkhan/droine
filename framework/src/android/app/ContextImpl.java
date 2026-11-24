@@ -25,6 +25,7 @@ final class ContextImpl extends Context {
     static Application app;
     private Resources.Theme theme;
 
+    @Override public Context createConfigurationContext(android.content.res.Configuration c) { return new ContextImpl(); }
     @Override public Resources getResources() { return Resources.getSystem(); }
     @Override public Resources.Theme getTheme() {
         if (theme == null) {
@@ -54,6 +55,7 @@ final class ContextImpl extends Context {
             case ALARM_SERVICE: return new AlarmManager();
             case "phone": return new android.telephony.TelephonyManager();
             case "account": return android.accounts.AccountManager.get(this);
+            case NOTIFICATION_SERVICE: return new NotificationManager();
             default: return generated(n);
         }
     }
@@ -110,6 +112,10 @@ final class ContextImpl extends Context {
     @Override public void startActivity(Intent i) { ActivityStack.get().start(i, null, -1); }
     @Override public int checkSelfPermission(String p) { return Permissions.check(p); }
 
+    /** Services outside the app, such as Google Play services, do not exist. */
+    private static boolean known(Intent i) {
+        return i.getComponent() != null && i.getComponent().getPackageName().equals(System.getProperty("droine.package")) && android.content.pm.Manifest.get().services.containsKey(i.getComponent().getClassName());
+    }
     private static Service service(Intent i) {
         if (i.getComponent() == null) throw new IllegalArgumentException("Service Intent must be explicit: " + i);
         String n = i.getComponent().getClassName();
@@ -123,6 +129,7 @@ final class ContextImpl extends Context {
         return s;
     }
     @Override public ComponentName startService(Intent i) {
+        if (!known(i)) { Log.w("droine", "Unable to start service " + i + ": not found"); return null; }
         Handler h = new Handler(Looper.getMainLooper());
         h.post(() -> { Service s = service(i); s.started = true; s.onStartCommand(i, 0, ++s.startId); });
         return i.getComponent();
@@ -136,6 +143,7 @@ final class ContextImpl extends Context {
     }
     @Override public boolean stopService(Intent i) { return stop(i.getComponent().getClassName()); }
     @Override public boolean bindService(Intent i, ServiceConnection c, int flags) {
+        if (!known(i)) { Log.w("droine", "Unable to bind service " + i + ": not found"); return false; }
         new Handler(Looper.getMainLooper()).post(() -> {
             Service s = service(i);
             BOUND.put(c, s);

@@ -10,6 +10,7 @@ import android.view.Gravity;
 public class Button extends TextView {
     private static final int[] A = {android.R.attr.background, android.R.attr.textColor, android.R.attr.gravity, android.R.attr.textSize, android.R.attr.textStyle, android.R.attr.backgroundTint, android.R.attr.minHeight, android.R.attr.padding};
     public Button(Context c) { this(c, null); }
+    public Button(Context c, AttributeSet a, int d, int r) { this(c, a, d); }
     public Button(Context c, AttributeSet a) { this(c, a, android.R.attr.buttonStyle); }
     public Button(Context c, AttributeSet set, int d) {
         super(c, set, d);

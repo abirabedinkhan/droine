@@ -71,4 +71,23 @@ public class Paint {
         if (w != null) w[0] = a[n];
         return n;
     }
+    private ColorFilter filter;
+    public ColorFilter getColorFilter() { return filter; }
+    public Cap getStrokeCap() { return Cap.BUTT; }
+    public Join getStrokeJoin() { return Join.MITER; }
+    public float getStrokeMiter() { return 4; }
+    public float getTextScaleX() { return 1; }
+    public float getTextSkewX() { return 0; }
+    public float getLetterSpacing() { return 0; }
+    public Xfermode getXfermode() { return null; }
+    public Xfermode setXfermode(Xfermode x) { return x; }
+    public PathEffect setPathEffect(PathEffect e) { return e; }
+    public boolean isFilterBitmap() { return true; }
+    public boolean isFakeBoldText() { return fakeBold; }
+    public java.util.Locale getTextLocale() { return java.util.Locale.getDefault(); }
+    public int getFontMetricsInt(FontMetricsInt m) { FontMetricsInt f = getFontMetricsInt(); if (m != null) { m.top = f.top; m.ascent = f.ascent; m.descent = f.descent; m.bottom = f.bottom; m.leading = 0; } return f.descent - f.ascent; }
+    public void getTextBounds(CharSequence s, int b, int e, Rect r) { getTextBounds(s.toString(), b, e, r); }
+    public boolean hasGlyph(String s) { return true; }
+    public int getTextWidths(String s, float[] w) { float[] a = advances(s); for (int i = 0; i < s.length(); i++) w[i] = a[i + 1] - a[i]; return s.length(); }
+    public float measureText(char[] c, int i, int n) { return measureText(new String(c, i, n)); }
 }

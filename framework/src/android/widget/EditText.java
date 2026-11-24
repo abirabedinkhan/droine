@@ -18,6 +18,7 @@ public class EditText extends TextView {
     private final int accent;
     private final Runnable blink = this::blink;
     public EditText(Context c) { this(c, null); }
+    public EditText(Context c, AttributeSet a, int d, int r) { this(c, a, d); }
     public EditText(Context c, AttributeSet a) { this(c, a, android.R.attr.editTextStyle); }
     public EditText(Context c, AttributeSet a, int d) {
         super(c, a, d);
@@ -34,7 +35,11 @@ public class EditText extends TextView {
     @Override CharSequence wrap(String s) {
         SpannableStringBuilder b = new SpannableStringBuilder(s);
         // Edits made by the app through getText() re-enter as a text change.
-        b.onChange(() -> { if (text == b) { String n = b.toString(); change(s, n, () -> { }); } });
+        b.setSpan(new android.text.TextWatcher() {
+            public void beforeTextChanged(CharSequence c, int x, int y, int z) {}
+            public void onTextChanged(CharSequence c, int x, int y, int z) {}
+            public void afterTextChanged(Editable e) { if (text == b) { String n = b.toString(); change(s, n, () -> { }); } }
+        }, 0, s.length(), android.text.Spanned.SPAN_INCLUSIVE_INCLUSIVE);
         selA = Math.min(selA, s.length());
         selB = Math.min(selB, s.length());
         return b;
@@ -42,6 +47,7 @@ public class EditText extends TextView {
     @Override public Editable getText() { return (Editable) (text instanceof Editable ? text : wrap(text.toString())); }
     public int getSelectionStart() { return Math.min(selA, selB); }
     public int getSelectionEnd() { return Math.max(selA, selB); }
+    @Override public boolean hasSelection() { return selA != selB; }
     public void setSelection(int i) { setSelection(i, i); }
     public void setSelection(int a, int b) { if (a < 0 || b > length()) throw new IndexOutOfBoundsException("setSelection (" + a + " ... " + b + ") ends beyond length " + length()); selA = a; selB = b; invalidate(); }
     public void selectAll() { setSelection(0, length()); }

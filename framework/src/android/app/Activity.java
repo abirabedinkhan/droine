@@ -23,6 +23,8 @@ public class Activity extends ContextThemeWrapper implements LayoutInflater.Fact
     Intent resultData;
     Activity caller;
     private CharSequence title;
+    final FragmentManager fragments = new FragmentManager(this);
+    public FragmentManager getFragmentManager() { return fragments; }
     private ActionBar bar;
     private boolean barChecked, noTitle;
 
@@ -59,7 +61,7 @@ public class Activity extends ContextThemeWrapper implements LayoutInflater.Fact
     public void onLowMemory() {}
     public void onTrimMemory(int l) {}
     public void onBackPressed() { finish(); }
-    final void create(Bundle b) { onCreate(b); onPostCreate(b); }
+    final void create(Bundle b) { onCreate(b); fragments.move(1, b); onPostCreate(b); }
 
     public Window getWindow() { return window; }
     public WindowManager getWindowManager() { return new WindowManager(); }
@@ -146,4 +148,32 @@ public class Activity extends ContextThemeWrapper implements LayoutInflater.Fact
     public boolean onKeyMultiple(int c, int n, KeyEvent e) { return false; }
     public View onCreateView(String n, Context c, AttributeSet a) { return null; }
     public View onCreateView(View p, String n, Context c, AttributeSet a) { return onCreateView(n, c, a); }
+    public boolean hasWindowFocus() { return resumed; }
+    public boolean isChild() { return false; }
+    public boolean isInMultiWindowMode() { return false; }
+    public boolean isInPictureInPictureMode() { return false; }
+    public ComponentName getCallingActivity() { return caller == null ? null : caller.component; }
+    public String getCallingPackage() { return caller == null ? null : getPackageName(); }
+    public Object getLastNonConfigurationInstance() { return null; }
+    public Object onRetainNonConfigurationInstance() { return null; }
+    public Display getDisplay() { return new Display(); }
+    public void onCreate(Bundle b, android.os.PersistableBundle p) { onCreate(b); }
+    public boolean startActivityIfNeeded(Intent i, int r) { startActivityForResult(i, r); return true; }
+    public void finishAfterTransition() { finish(); }
+    public void finishActivity(int r) {}
+    public Intent getParentActivityIntent() { return null; }
+    public boolean navigateUpTo(Intent i) { finish(); return true; }
+    public boolean shouldUpRecreateTask(Intent i) { return false; }
+    public boolean onCreatePanelMenu(int f, Menu m) { return f != 0 || onCreateOptionsMenu(m); }
+    public boolean onPreparePanel(int f, View v, Menu m) { return true; }
+    public void onPanelClosed(int f, Menu m) {}
+    public View onCreatePanelView(int f) { return null; }
+    protected void onTitleChanged(CharSequence t, int c) {}
+    public boolean dispatchKeyShortcutEvent(KeyEvent e) { return false; }
+    public boolean dispatchTrackballEvent(MotionEvent e) { return false; }
+    public boolean dispatchGenericMotionEvent(MotionEvent e) { return window.getDecorView().dispatchGenericMotionEvent(e); }
+    public void registerActivityLifecycleCallbacks(Application.ActivityLifecycleCallbacks c) { getApplication().registerActivityLifecycleCallbacks(c); }
+    public void unregisterActivityLifecycleCallbacks(Application.ActivityLifecycleCallbacks c) { getApplication().unregisterActivityLifecycleCallbacks(c); }
+    public void reportFullyDrawn() {}
+    public void dump(String p, java.io.FileDescriptor f, java.io.PrintWriter w, String[] a) {}
 }

@@ -32,6 +32,7 @@ public class ListView extends AdapterView<ListAdapter> {
         @Override public void onInvalidated() { onChanged(); }
     };
     public ListView(Context c) { this(c, null); }
+    public ListView(Context c, AttributeSet a, int d, int r) { this(c, a, d); }
     public ListView(Context c, AttributeSet a) { this(c, a, 0); }
     public ListView(Context c, AttributeSet a, int d) { super(c, a, d); dividerH = (int) Math.max(1, dp(1)); dividerH = c.obtainStyledAttributes(a, new int[] {android.R.attr.dividerHeight}).getDimensionPixelSize(0, dividerH); }
     @Override public ListAdapter getAdapter() { return adapter; }

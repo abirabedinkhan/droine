@@ -18,14 +18,14 @@ public class Complete {
     /** Copied as they are, unless Droine has the class. */
     static final List<String> COPY = List.of(
         "org/json/", "org/xmlpull/", "com/android/org/kxml2/", "android/util/SparseArray", "android/util/SparseIntArray", "android/util/SparseBooleanArray", "android/util/SparseLongArray",
-        "android/util/LongSparse", "android/util/ArrayMap", "android/util/ArraySet", "android/util/MapCollections", "android/util/ContainerHelpers", "android/util/LruCache", "android/util/Base64",
+        "android/util/LongSparse", "android/util/ArrayMap", "android/util/ArraySet", "android/util/MapCollections", "android/util/ContainerHelpers", "android/util/Base64",
         "android/util/Json", "android/util/MalformedJson", "android/util/Pair", "android/util/Size", "android/util/Rational", "android/util/Range", "android/util/Patterns",
-        "android/util/Property", "android/util/IntProperty", "android/util/FloatProperty", "android/util/MathUtils", "android/util/StateSet", "android/util/AndroidRuntimeException", "android/util/AndroidException",
+        "android/util/Property", "android/util/ReflectiveProperty", "android/util/IntProperty", "android/util/FloatProperty", "android/util/MathUtils", "android/util/StateSet", "android/util/AndroidRuntimeException", "android/util/AndroidException",
         "android/util/NoSuchPropertyException", "android/util/Printer", "android/util/StringBuilderPrinter", "android/util/LogPrinter", "android/util/PrintWriterPrinter", "android/util/TimeUtils", "android/util/Pools",
         "android/util/TimingLogger", "android/util/CloseGuard", "com/android/internal/util/ArrayUtils", "com/android/internal/util/GrowingArrayUtils", "com/android/internal/util/Preconditions", "com/android/internal/util/FastMath",
         "libcore/util/", "android/database/SQLException", "android/database/sqlite/SQLite", "android/database/ContentObserver", "android/database/DataSetObservable", "android/database/Observable", "android/database/ContentObservable",
         "android/database/Cursor", "android/database/CrossProcessCursor", "android/database/CharArrayBuffer", "android/database/StaleDataException", "android/database/AbstractCursor", "android/database/MatrixCursor", "android/database/MergeCursor",
-        "android/content/ContentValues", "android/content/UriMatcher", "android/content/ContentUris", "android/text/NoCopySpan", "android/text/GetChars", "android/text/ParcelableSpan", "android/os/CancellationSignal", "android/os/OperationCanceledException",
+        "android/content/ContentValues", "android/content/UriMatcher", "android/content/ContentUris", "android/text/Spannable", "android/text/Spanned", "android/text/SpanSet", "android/text/SpanWatcher", "android/text/Editable", "android/text/Selection", "android/text/InputFilter", "android/text/TextWatcher", "android/text/style/", "android/text/LoginFilter", "android/text/AlteredCharSequence", "android/text/util/Rfc822", "android/text/format/DateUtils", "android/text/format/Formatter", "android/text/method/BaseKeyListener", "android/text/method/DigitsKeyListener", "android/text/method/NumberKeyListener", "android/text/method/PasswordTransformationMethod", "android/text/method/ReplacementTransformationMethod", "android/text/method/SingleLineTransformationMethod", "android/text/method/AllCapsTransformationMethod", "android/view/animation/", "android/animation/ArgbEvaluator", "android/animation/FloatEvaluator", "android/animation/IntEvaluator", "android/animation/TypeEvaluator", "android/graphics/PathEffect", "android/graphics/Insets", "android/util/ArrayMap", "android/text/NoCopySpan", "android/text/GetChars", "android/text/ParcelableSpan", "android/os/CancellationSignal", "android/os/OperationCanceledException",
         "android/os/LocaleList", "android/os/PatternMatcher", "android/os/RemoteException", "android/os/DeadObjectException", "android/os/TransactionTooLargeException", "android/annotation/");
     /** Real classes in COPY prefixes that need native code and stay stubs. */
     static final List<String> NOT = List.of("android/database/CursorWindow", "android/database/sqlite/SQLiteConnection", "android/database/sqlite/SQLiteSession", "android/database/sqlite/SQLiteGlobal", "android/database/sqlite/SQLiteDebug", "android/database/sqlite/SQLiteDirect", "android/database/sqlite/SQLiteRaw");
@@ -48,7 +48,7 @@ public class Complete {
 
     /** Superclasses with a usable no-argument constructor. */
     static final Set<String> OPEN = new HashSet<>(Set.of("java/lang/Object"));
-    static final Set<String> LENIENT = Set.of("android/os/Trace", "android/net/TrafficStats", "android/os/Debug", "android/os/Vibrator", "android/os/VibratorManager", "android/view/Display", "android/util/EventLog");
+    static final Set<String> LENIENT = Set.of("android/os/Trace", "android/net/TrafficStats", "android/os/Debug", "android/os/Vibrator", "android/os/VibratorManager", "android/view/Display", "android/util/EventLog", "android/app/job/JobScheduler");
     /** Logs once and answers with nothing: 0, false, null, or an empty list or array. */
     static void lenient(ClassNode c, MethodNode m) {
         InsnList l = m.instructions;
@@ -149,7 +149,9 @@ public class Complete {
             c.fields.removeIf(f -> !vis(f.access));
             c.fields.forEach(Complete::field);
             c.methods.removeIf(m -> m.name.equals("<clinit>") || !vis(m.access) && (m.access & Opcodes.ACC_ABSTRACT) == 0);
-            for (MethodNode m : c.methods) stub(c, m, isCallback(c, m));
+            boolean service = (LENIENT.contains(n) || n.matches("android/.*[A-Za-z]Manager|android/app/job/JobScheduler")) && (c.access & Opcodes.ACC_INTERFACE) == 0;
+            if (service) { c.access &= ~Opcodes.ACC_ABSTRACT; for (MethodNode m : c.methods) m.access &= ~Opcodes.ACC_ABSTRACT; }
+            for (MethodNode m : c.methods) { stub(c, m, isCallback(c, m)); m.access &= ~Opcodes.ACC_FINAL; }
             if (c.recordComponents != null) c.recordComponents = null;
             c.permittedSubclasses = null;
             c.nestMembers = null;
@@ -159,17 +161,25 @@ public class Complete {
         }
         for (ClassNode c : mine.values()) {
             byte[] b = aosp.get(c.name);
+            if (b != null) adopt(c, read(b, ClassReader.SKIP_CODE), out, mine);
             if (b != null && !c.name.startsWith("android/R")) {
                 ClassNode r = read(b, ClassReader.SKIP_CODE);
                 Set<String> have = new HashSet<>();
                 inherited(c, mine, have);
                 boolean iface = (c.access & Opcodes.ACC_INTERFACE) != 0;
                 for (MethodNode m : r.methods) {
-                    if (!vis(m.access) || m.name.equals("<clinit>") || iface && (m.access & Opcodes.ACC_ABSTRACT) != 0 || have.contains(m.name + m.desc)) continue;
+                    if (!vis(m.access) || m.name.equals("<clinit>") || have.contains(m.name + m.desc)) continue;
                     if (iface != ((r.access & Opcodes.ACC_INTERFACE) != 0)) continue;
+                    if (iface && (m.access & Opcodes.ACC_ABSTRACT) != 0) { c.methods.add(m); members++; continue; }
                     m.access &= ~(Opcodes.ACC_FINAL | Opcodes.ACC_ABSTRACT);
                     r.superName = c.superName;
-                    stub(r, m, isCallback(r, m));
+                    if (m.name.equals("<init>") || isCallback(r, m) && m.desc.endsWith(")V") || iface) stub(r, m, isCallback(r, m));
+                    else {
+                        // Gaps in implemented classes answer with nothing, so that optional calls do not end the app.
+                        stub(r, m, true);
+                        m.instructions = new InsnList();
+                        lenient(r, m);
+                    }
                     c.methods.add(m);
                     members++;
                 }
@@ -188,6 +198,21 @@ public class Complete {
             }
         }
         System.out.println(mine.size() + " own classes, " + copied + " copied, " + stubs + " stub classes, " + members + " stub members");
+    }
+    /** Gives a class the AOSP superclass and interfaces that apps cast to. */
+    static void adopt(ClassNode c, ClassNode r, Map<String, byte[]> out, Map<String, ClassNode> mine) {
+        boolean iface = (c.access & Opcodes.ACC_INTERFACE) != 0;
+        String up = r.superName;
+        if (!iface && c.superName.equals("java/lang/Object") && !up.equals("java/lang/Object") && OPEN.contains(up) && (out.containsKey(up) || mine.containsKey(up))) {
+            for (MethodNode m : c.methods) if (m.name.equals("<init>")) for (AbstractInsnNode i : m.instructions)
+                if (i instanceof MethodInsnNode x && x.getOpcode() == Opcodes.INVOKESPECIAL && x.name.equals("<init>") && x.owner.equals("java/lang/Object")) {
+                    // new Object() inside a constructor is preceded by NEW and DUP.
+                    if (i.getPrevious() instanceof InsnNode d && d.getOpcode() == Opcodes.DUP) continue;
+                    x.owner = up;
+                }
+            c.superName = up;
+        }
+        if (!iface) for (String n : r.interfaces) if (!c.interfaces.contains(n) && (n.startsWith("java/") || out.containsKey(n) || mine.containsKey(n))) c.interfaces.add(n);
     }
     /** Methods of a class and its Droine superclasses, so that stubs never hide an implementation. */
     static void inherited(ClassNode c, Map<String, ClassNode> mine, Set<String> have) {

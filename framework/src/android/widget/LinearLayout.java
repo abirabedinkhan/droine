@@ -30,6 +30,7 @@ public class LinearLayout extends ViewGroup {
     private float weightSum;
     private Drawable divider;
     public LinearLayout(Context c) { super(c); }
+    public LinearLayout(Context c, AttributeSet a, int d, int r) { this(c, a, d); }
     public LinearLayout(Context c, AttributeSet a) { this(c, a, 0); }
     public LinearLayout(Context c, AttributeSet a, int d) {
         super(c, a, d);

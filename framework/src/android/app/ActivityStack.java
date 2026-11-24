@@ -27,6 +27,8 @@ public final class ActivityStack {
     private final Map<String, Integer> themes = new HashMap<>();
     private Handler handler;
     private boolean launched;
+    /** Starts that are queued; the task must not end before they ran. */
+    private final java.util.concurrent.atomic.AtomicInteger pending = new java.util.concurrent.atomic.AtomicInteger();
     private Activity front;
 
     public static ActivityStack get() { return INSTANCE; }
@@ -53,6 +55,13 @@ public final class ActivityStack {
         Application a = cls.isEmpty() ? new Application() : (Application) make(cls);
         ContextImpl.app = a;
         a.attach(new ContextImpl());
+        var providers = new ArrayList<>(android.content.pm.Manifest.get().providers.values());
+        providers.sort((x, y) -> y.initOrder - x.initOrder);
+        String main = System.getProperty("droine.package");
+        for (var p : providers) {
+            // Providers of other processes are not started; Droine runs a single process.
+            if (p.enabled && p.processName.equals(main)) ((android.content.ContentProvider) make(p.name)).attachInfo(a, p);
+        }
         a.onCreate();
         Intent i = new Intent(Intent.ACTION_MAIN).addCategory(Intent.CATEGORY_LAUNCHER).setClassName(System.getProperty("droine.package"), System.getProperty("droine.launcher"));
         start(i, null, -1);
@@ -67,7 +76,10 @@ public final class ActivityStack {
         if (c == null) { external(it); return; }
         if (!themes.containsKey(c.getClassName())) throw new ActivityNotFoundException("Unable to find explicit activity class " + c + "; have you declared this activity in your AndroidManifest.xml?");
         Intent go = it;
+        pending.incrementAndGet();
         handler.post(() -> {
+            pending.decrementAndGet();
+            Log.i("droine", "starting " + c.getClassName());
             Activity top = top();
             if ((go.getFlags() & Intent.FLAG_ACTIVITY_CLEAR_TASK) != 0) for (Activity x : new ArrayList<>(stack)) { x.finished = true; destroy(x); }
             if ((go.getFlags() & Intent.FLAG_ACTIVITY_CLEAR_TOP) != 0 && stack.stream().anyMatch(x -> x.component.equals(c))) {
@@ -110,6 +122,7 @@ public final class ActivityStack {
         a.create(b);
         each(x -> x.onActivityCreated(a, b));
         a.onStart();
+        a.fragments.move(2, null);
         each(x -> x.onActivityStarted(a));
         if (b != null) a.onRestoreInstanceState(b);
     }
@@ -118,6 +131,7 @@ public final class ActivityStack {
         Activity a = front;
         front = null;
         a.resumed = false;
+        a.fragments.move(2, null);
         a.onPause();
         each(x -> x.onActivityPaused(a));
     }
@@ -127,6 +141,7 @@ public final class ActivityStack {
         Bundle b = new Bundle();
         a.onSaveInstanceState(b);
         each(x -> x.onActivitySaveInstanceState(a, b));
+        a.fragments.move(1, null);
         a.onStop();
         each(x -> x.onActivityStopped(a));
     }
@@ -136,6 +151,7 @@ public final class ActivityStack {
         Screen.get().remove(a.window.getDecorView());
         a.onStop();
         each(x -> x.onActivityStopped(a));
+        a.fragments.move(0, null);
         a.onDestroy();
         a.destroyed = true;
         each(x -> x.onActivityDestroyed(a));
@@ -147,17 +163,19 @@ public final class ActivityStack {
     private void settle() {
         Activity a;
         while ((a = top()) != null && a.finished) destroy(a);
+        if (a == null && pending.get() > 0) return;
         if (a == null) { Log.i("droine", "last activity finished"); quit(); return; }
         if (a == front) return;
         Activity t = a;
         if (!Screen.get().has(a.window.getDecorView())) {
-            if (a.window.wasShown) { a.onRestart(); a.onStart(); each(x -> x.onActivityStarted(t)); }
+            if (a.window.wasShown) { a.onRestart(); a.onStart(); a.fragments.move(2, null); each(x -> x.onActivityStarted(t)); }
             if (!a.window.wasShown) { a.initBar(); a.invalidateOptionsMenu(); }
             a.window.wasShown = true;
             Screen.get().addActivity(a);
         }
         front = a;
         a.onResume();
+        a.fragments.move(3, null);
         a.resumed = true;
         a.onPostResume();
         each(x -> x.onActivityResumed(t));

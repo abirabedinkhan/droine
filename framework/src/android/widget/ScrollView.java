@@ -11,6 +11,7 @@ public class ScrollView extends FrameLayout {
     private boolean dragging, fill;
     private long lastT;
     public ScrollView(Context c) { super(c); }
+    public ScrollView(Context c, AttributeSet a, int d, int r) { this(c, a, d); }
     public ScrollView(Context c, AttributeSet a) { this(c, a, 0); }
     public ScrollView(Context c, AttributeSet a, int d) { super(c, a, d); fill = c.obtainStyledAttributes(a, new int[] {android.R.attr.fillViewport}).getBoolean(0, false); }
     public void setFillViewport(boolean f) { fill = f; requestLayout(); }

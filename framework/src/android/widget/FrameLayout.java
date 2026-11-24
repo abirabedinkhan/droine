@@ -17,6 +17,7 @@ public class FrameLayout extends ViewGroup {
         public LayoutParams(Context c, AttributeSet a) { super(c, a); gravity = c.obtainStyledAttributes(a, LG).getInt(0, -1); }
     }
     public FrameLayout(Context c) { super(c); }
+    public FrameLayout(Context c, AttributeSet a, int d, int r) { this(c, a, d); }
     public FrameLayout(Context c, AttributeSet a) { super(c, a); }
     public FrameLayout(Context c, AttributeSet a, int d) { super(c, a, d); }
     @Override protected LayoutParams generateDefaultLayoutParams() { return new LayoutParams(-1, -1); }

@@ -118,4 +118,10 @@ public class LayoutInflater {
             throw new InflateException("Error inflating class " + n, e);
         }
     }
+    protected LayoutInflater(LayoutInflater o, Context c) { ctx = c; f1 = o.f1; f2 = o.f2; }
+    /** Creates a view by class name; null when the class does not exist. */
+    public final View createView(Context c, String name, String prefix, AttributeSet a) throws ClassNotFoundException { Class.forName(prefix == null ? name : prefix + name); return make(prefix == null ? name : prefix + name, c, a); }
+    public final View createView(String name, String prefix, AttributeSet a) throws ClassNotFoundException { return createView(ctx, name, prefix, a); }
+    protected View onCreateView(String n, AttributeSet a) throws ClassNotFoundException { for (String p : PACKAGES) { try { return createView(n, p, a); } catch (ClassNotFoundException e) { continue; } } throw new ClassNotFoundException(n); }
+    protected View onCreateView(View p, String n, AttributeSet a) throws ClassNotFoundException { return onCreateView(n, a); }
 }

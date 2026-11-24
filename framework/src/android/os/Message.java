@@ -24,4 +24,11 @@ public final class Message implements Parcelable {
     public void recycle() {}
     public int describeContents() { return 0; }
     public void writeToParcel(Parcel p, int flags) { p.writeInt(what); p.writeInt(arg1); p.writeInt(arg2); }
+    public Messenger replyTo;
+    public int sendingUid = -1;
+    public static Message obtain(Message o) { Message m = new Message(); m.copyFrom(o); m.target = o.target; m.callback = o.callback; return m; }
+    public static Message obtain(Handler h, int what, int a, int b, Object o) { Message m = obtain(h, what, a, b); m.obj = o; return m; }
+    public void copyFrom(Message o) { what = o.what; arg1 = o.arg1; arg2 = o.arg2; obj = o.obj; replyTo = o.replyTo; data = o.data == null ? null : new Bundle(o.data); }
+    public boolean isAsynchronous() { return false; }
+    public void setAsynchronous(boolean b) {}
 }

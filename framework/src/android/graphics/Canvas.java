@@ -137,4 +137,24 @@ public class Canvas {
         b.putFloat(d.left).putFloat(d.top).putFloat(d.right).putFloat(d.bottom).putFloat(p == null ? 1 : p.getAlpha() / 255f);
     }
     public void drawBitmap(Bitmap i, Matrix x, Paint p) { save(); concat(x); drawBitmap(i, 0, 0, p); restore(); }
+    public int getDensity() { return 160; }
+    public int getMaximumBitmapWidth() { return 16384; }
+    public int getMaximumBitmapHeight() { return 16384; }
+    public Matrix getMatrix() { return new Matrix(m); }
+    public void getMatrix(Matrix o) { o.set(m); }
+    public void setMatrix(Matrix x) { Matrix inv = new Matrix(); if (m.invert(inv)) concat(inv); if (x != null) concat(x); }
+    public boolean quickReject(RectF r) { return quickReject(r.left, r.top, r.right, r.bottom); }
+    public boolean quickReject(Path p) { return false; }
+    public int saveLayer(float l, float t, float r, float b, Paint p) { return save(); }
+    public int saveLayer(float l, float t, float r, float b, Paint p, int f) { return save(); }
+    public int saveLayer(RectF r, Paint p, int f) { return save(); }
+    public int saveLayerAlpha(RectF r, int a) { return save(); }
+    public int saveLayerAlpha(RectF r, int a, int f) { return save(); }
+    public int saveLayerAlpha(float l, float t, float r, float b, int a, int f) { return save(); }
+    public void drawColor(int c, PorterDuff.Mode mode) { drawColor(c); }
+    public void drawPoints(float[] v, Paint p) { for (int i = 0; i + 1 < v.length; i += 2) drawPoint(v[i], v[i + 1], p); }
+    public void drawLines(float[] v, int off, int n, Paint p) { for (int i = off; i + 3 < off + n; i += 4) drawLine(v[i], v[i + 1], v[i + 2], v[i + 3], p); }
+    public void drawTextRun(CharSequence s, int b0, int e, int cs, int ce, float x, float y, boolean rtl, Paint p) { drawText(s, b0, e, x, y, p); }
+    public void drawTextRun(char[] s, int i, int n, int ci, int cn, float x, float y, boolean rtl, Paint p) { drawText(s, i, n, x, y, p); }
+    public void drawDoubleRoundRect(RectF o, float ox, float oy, RectF i, float ix, float iy, Paint p) { Paint s = new Paint(p); s.setStyle(Paint.Style.STROKE); float w = i.left - o.left; s.setStrokeWidth(w); RectF r = new RectF(o); r.inset(w / 2, w / 2); drawRoundRect(r, ox - w / 2, oy - w / 2, s); }
 }

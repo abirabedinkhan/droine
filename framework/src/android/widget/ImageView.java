@@ -17,6 +17,7 @@ public class ImageView extends View {
     private Matrix matrix = new Matrix();
     private ColorStateList tint;
     public ImageView(Context c) { super(c); }
+    public ImageView(Context c, AttributeSet a, int d, int r) { this(c, a, d); }
     public ImageView(Context c, AttributeSet a) { this(c, a, 0); }
     public ImageView(Context c, AttributeSet set, int def) {
         super(c, set, def);
@@ -74,4 +75,11 @@ public class ImageView extends View {
         d.draw(c);
         c.restore();
     }
+    public ColorStateList getImageTintList() { return tint; }
+    public void setColorFilter(ColorFilter f) { if (d != null) d.setColorFilter(f); invalidate(); }
+    public void setImageLevel(int l) { if (d != null) d.setLevel(l); invalidate(); }
+    public void setAlpha(int a) { setImageAlpha(a); }
+    public int getImageAlpha() { return 255; }
+    public boolean getAdjustViewBounds() { return adjust; }
+    public void setImageURI(android.net.Uri u) { try { setImageBitmap(u == null ? null : BitmapFactory.decodeStream(getContext().getContentResolver().openInputStream(u))); } catch (java.io.FileNotFoundException e) { setImageDrawable(null); } }
 }

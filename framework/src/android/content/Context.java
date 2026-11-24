@@ -53,7 +53,8 @@ public abstract class Context {
     public android.database.sqlite.SQLiteDatabase openOrCreateDatabase(String n, int mode, android.database.sqlite.SQLiteDatabase.CursorFactory f, android.database.DatabaseErrorHandler h) { return openOrCreateDatabase(n, mode, f); }
     private ContentResolver resolver;
     public ContentResolver getContentResolver() { if (resolver == null) resolver = new ContentResolver(this); return resolver; }
-    public Context createConfigurationContext(android.content.res.Configuration c) { return new android.view.ContextThemeWrapper(this, 0); }
+    /** Configuration overrides are not applied: there is one configuration per process. */
+    public abstract Context createConfigurationContext(android.content.res.Configuration c);
     public Context createDeviceProtectedStorageContext() { return this; }
     public Context createAttributionContext(String t) { return this; }
     public Context createPackageContext(String p, int f) throws PackageManager.NameNotFoundException { if (!p.equals(getPackageName())) throw new PackageManager.NameNotFoundException(p); return this; }

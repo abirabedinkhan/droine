@@ -39,4 +39,27 @@ public class Matrix {
     }
     public void getValues(float[] v) { v[0] = a; v[1] = c; v[2] = e; v[3] = b; v[4] = d; v[5] = f; v[6] = v[7] = 0; v[8] = 1; }
     public void setValues(float[] v) { set(v[0], v[3], v[1], v[4], v[2], v[5]); }
+    public enum ScaleToFit { FILL, START, CENTER, END }
+    public void mapPoints(float[] o, float[] s) { System.arraycopy(s, 0, o, 0, s.length); mapPoints(o); }
+    public void mapVectors(float[] p) { for (int i = 0; i + 1 < p.length; i += 2) { float x = p[i], y = p[i + 1]; p[i] = a * x + c * y; p[i + 1] = b * x + d * y; } }
+    public boolean mapRect(RectF r) { return mapRect(r, r); }
+    public boolean mapRect(RectF o, RectF s) {
+        float[] p = {s.left, s.top, s.right, s.top, s.right, s.bottom, s.left, s.bottom};
+        mapPoints(p);
+        o.set(Math.min(Math.min(p[0], p[2]), Math.min(p[4], p[6])), Math.min(Math.min(p[1], p[3]), Math.min(p[5], p[7])), Math.max(Math.max(p[0], p[2]), Math.max(p[4], p[6])), Math.max(Math.max(p[1], p[3]), Math.max(p[5], p[7])));
+        return rectStaysRect();
+    }
+    public boolean rectStaysRect() { return b == 0 && c == 0 || a == 0 && d == 0; }
+    public float mapRadius(float r) { return r * (float) Math.sqrt(Math.abs(a * d - b * c)); }
+    public boolean preRotate(float r, float px, float py) { return preTranslate(px, py) && preRotate(r) && preTranslate(-px, -py); }
+    public boolean preScale(float x, float y, float px, float py) { return preTranslate(px, py) && preScale(x, y) && preTranslate(-px, -py); }
+    public boolean preSkew(float x, float y) { return preConcat(of(1, y, x, 1, 0, 0)); }
+    public boolean setRectToRect(RectF s, RectF o, ScaleToFit f) {
+        if (s.isEmpty()) { reset(); return false; }
+        float kx = o.width() / s.width(), ky = o.height() / s.height();
+        if (f != ScaleToFit.FILL) kx = ky = Math.min(kx, ky);
+        float k = f == ScaleToFit.CENTER ? .5f : f == ScaleToFit.END ? 1 : 0;
+        set(kx, 0, 0, ky, o.left - s.left * kx + (o.width() - s.width() * kx) * k, o.top - s.top * ky + (o.height() - s.height() * ky) * k);
+        return true;
+    }
 }

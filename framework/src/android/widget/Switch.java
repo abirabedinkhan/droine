@@ -6,6 +6,7 @@ import android.util.AttributeSet;
 
 public class Switch extends CompoundButton {
     public Switch(Context c) { super(c); }
+    public Switch(Context c, AttributeSet a, int d, int r) { this(c, a, d); }
     public Switch(Context c, AttributeSet a) { super(c, a); }
     public Switch(Context c, AttributeSet a, int d) { super(c, a, d); }
     @Override float boxWidth() { return 38; }

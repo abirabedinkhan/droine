@@ -50,6 +50,8 @@ public class XmlResourceParser implements AttributeSet, AutoCloseable {
     public String getPositionDescription() { return "compiled XML <" + name + ">"; }
     public int getLineNumber() { return -1; }
     public void close() {}
+    /** Host hook: the typed value of an attribute. */
+    public boolean valueOf(String n, TypedValue out) { At a = find(null, n); if (a != null) out.setTo(a.v); return a != null; }
     TypedValue typed(int id) { for (At a : attrs) if (a.id == id) return a.v; return null; }
     private At find(String ns, String n) { for (At a : attrs) if (a.name.equals(n) && (ns == null || ns.equals(a.ns))) return a; return null; }
     private String text(TypedValue v) {

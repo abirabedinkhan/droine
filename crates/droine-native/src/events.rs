@@ -20,6 +20,8 @@ enum Kind {
     /// Write end of the pipe whose read end is this descriptor.
     Write(i32),
     Epoll(HashMap<i32, (u32, u64)>),
+    /// `/dev/urandom` (true) or `/dev/null`.
+    Device(bool),
 }
 struct Fd {
     kind: Kind,
@@ -55,6 +57,7 @@ impl State {
                 !q.is_empty() as u32 | if open { 0 } else { 17 }
             }
             Some(Kind::Write(_)) => 4,
+            Some(Kind::Device(_)) => 5,
             Some(Kind::Epoll(m)) => m.iter().any(|(k, v)| self.ready(*k) & v.0 != 0) as u32,
             // Ordinary files are always ready.
             None => 5,
@@ -81,6 +84,11 @@ pub fn read_fd(fd: i32, n: usize) -> Result<Vec<u8>, i32> {
             let hung = s.ready(fd) & 16 != 0;
             let f = s.fds.get_mut(&fd).ok_or(9)?;
             match &mut f.kind {
+                Kind::Device(random) => {
+                    let mut b = vec![0; if *random { n } else { 0 }];
+                    getrandom::fill(&mut b).map_err(|_| 5)?;
+                    return Ok(b);
+                }
                 Kind::Event(v, sem) if *v > 0 => {
                     let r = if *sem { 1 } else { *v };
                     *v -= r;
@@ -109,6 +117,7 @@ pub fn write_fd(fd: i32, b: &[u8]) -> Result<usize, i32> {
             return Ok(8);
         }
         Kind::Write(r) => *r,
+        Kind::Device(_) => return Ok(b.len()),
         _ => return Err(22),
     };
     match s.fds.get_mut(&to).map(|f| &mut f.kind) {
@@ -118,6 +127,15 @@ pub fn write_fd(fd: i32, b: &[u8]) -> Result<usize, i32> {
         }
         _ => Err(32),
     }
+}
+/// Opens a supported device node.
+pub fn device(path: &str) -> Option<i32> {
+    let random = match path {
+        "/dev/urandom" | "/dev/random" => true,
+        "/dev/null" => false,
+        _ => return None,
+    };
+    Some(st().add(Kind::Device(random), false))
 }
 /// Closes a descriptor; false if it is not ours.
 pub fn close(fd: i32) -> bool {
@@ -270,5 +288,5 @@ pub const TABLE: &[Entry] = &[
     ("__FD_SET_chk", |c| { let (fd, p) = (c.x[0], c.x[1]); let a = p + fd / 64 * 8; write(a, &(read::<u64>(a) | 1 << (fd % 64)).to_le_bytes()); Ok(()) }),
     ("__FD_CLR_chk", |c| { let (fd, p) = (c.x[0], c.x[1]); let a = p + fd / 64 * 8; write(a, &(read::<u64>(a) & !(1 << (fd % 64))).to_le_bytes()); Ok(()) }),
     ("__FD_ISSET_chk", |c| { let (fd, p) = (c.x[0], c.x[1]); let r = read::<u64>(p + fd / 64 * 8) >> (fd % 64) & 1; ret(c, r as i64) }),
-    ("statfs", enosys), ("statfs64", enosys), ("fstatfs", enosys), ("statvfs", enosys), ("fstatvfs", enosys), ("link", enosys), ("symlink", enosys), ("mremap", enosys), ("inotify_init", enosys), ("inotify_init1", enosys), ("inotify_add_watch", enosys), ("inotify_rm_watch", enosys), ("sendfile", enosys), ("pwrite64", enosys), ("pwrite", enosys), ("truncate", enosys), ("utime", enosys), ("utimensat", enosys), ("fchown", enosys), ("chown", enosys), ("fchmodat", enosys), ("chdir", enosys), ("mkstemp", enosys), ("dup2", enosys), ("unlinkat", enosys), ("times", enosys), ("timerfd_create", enosys), ("pathconf", enosys), ("sendmmsg", enosys), ("sched_setscheduler", enosys),
+    ("statfs", enosys), ("statfs64", enosys), ("fstatfs", enosys), ("statvfs", enosys), ("fstatvfs", enosys), ("link", enosys), ("symlink", enosys), ("mremap", enosys), ("inotify_init", enosys), ("inotify_init1", enosys), ("inotify_add_watch", enosys), ("inotify_rm_watch", enosys), ("sendfile", enosys), ("pwrite64", enosys), ("pwrite", enosys), ("truncate", enosys), ("utime", enosys), ("utimensat", enosys), ("fchown", enosys), ("chown", enosys), ("fchmodat", enosys), ("chdir", enosys), ("mkstemp", enosys), ("dup2", enosys), ("unlinkat", enosys), ("times", enosys), ("timerfd_create", enosys), ("pathconf", enosys), ("sendmmsg", enosys), ("sched_setscheduler", enosys), ("scandir", enosys), ("fdopendir", enosys), ("readdir_r", enosys), ("fnmatch", enosys), ("regcomp", enosys), ("regexec", enosys), ("res_search", enosys), ("getservbyname", enosys), ("getpwuid", enosys), ("getline", enosys), ("__fgets_chk", enosys), ("setgroups", enosys), ("setregid", enosys), ("setresgid", enosys), ("setresuid", enosys), ("setreuid", enosys), ("mallinfo", enosys), ("tmpfile", enosys), ("swprintf", enosys), ("getwc", enosys), ("ungetwc", enosys), ("fputwc", enosys), ("getchar", enosys), ("execlp", enosys), ("pclose", enosys), ("sched_getparam", enosys), ("__cmsg_nxthdr", enosys), ("regfree", |_| Ok(())),
 ];

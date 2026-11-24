@@ -10,4 +10,5 @@ public final class SystemClock {
     public static void sleep(long ms) {
         try { Thread.sleep(ms); } catch (InterruptedException e) { Thread.currentThread().interrupt(); }
     }
+    public static long uptimeNanos() { return System.nanoTime() - START; }
 }

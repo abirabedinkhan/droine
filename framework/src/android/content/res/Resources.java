@@ -25,6 +25,9 @@ public class Resources {
     private final Configuration config = new Configuration();
     private final AssetManager assets = new AssetManager();
 
+    private Resources() {}
+    /** All instances share the app's resources. */
+    public Resources(AssetManager a, DisplayMetrics m, Configuration c) { update(m.widthPixels, m.heightPixels, m.density); }
     public static Resources getSystem() { return SYSTEM; }
     public DisplayMetrics getDisplayMetrics() { return metrics; }
     public Configuration getConfiguration() { return config; }
@@ -134,6 +137,16 @@ public class Resources {
     }
     public String getQuantityString(int id, int n, Object... a) { return String.format(getQuantityString(id, n), a); }
     public CharSequence getQuantityText(int id, int n) { return getQuantityString(id, n); }
+    public XmlResourceParser getAnimation(int id) { return getXml(id); }
+    public Drawable getDrawableForDensity(int id, int d) { return getDrawable(id); }
+    public Drawable getDrawableForDensity(int id, int d, Theme t) { return getDrawable(id, t); }
+    public void getValueForDensity(int id, int d, TypedValue out, boolean r) { getValue(id, out, r); }
+    public void getValue(String n, TypedValue out, boolean r) { int id = getIdentifier(n, "string", null); if (id == 0) throw new NotFoundException(n); getValue(id, out, r); }
+    public float getFraction(int id, int base, int pbase) { int c = resolve(id, null).data; return TypedValue.complexToFloat(c) * ((c & 15) == 0 ? base : pbase); }
+    public android.graphics.Typeface getFont(int id) { return android.graphics.Typeface.DEFAULT; }
+    public InputStream openRawResource(int id, TypedValue v) { getValue(id, v, true); return openRawResource(id); }
+    /** Apps change language this way; the window's size and density stay. */
+    public void updateConfiguration(Configuration c, DisplayMetrics m) { if (c != null && c.locale != null) { config.locale = c.locale; java.util.Locale.setDefault(c.locale); } }
     public XmlResourceParser getLayout(int id) { return getXml(id); }
     public XmlResourceParser getXml(int id) { return xml(resolve(id, null).string.toString()); }
     public XmlResourceParser xml(String path) {
@@ -161,6 +174,8 @@ public class Resources {
     public final class Theme {
         private final Map<Integer, TypedValue> map = new HashMap<>();
         private boolean dark, bar = true;
+        public void rebase() {}
+        public int getChangingConfigurations() { return 0; }
         public Resources getResources() { return Resources.this; }
         /** Host hook: whether windows with this theme have an action bar. */
         public boolean wantsActionBar() {

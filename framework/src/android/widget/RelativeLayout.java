@@ -30,6 +30,7 @@ public class RelativeLayout extends ViewGroup {
         int rule(int a, int b) { return rules[a] != 0 ? rules[a] : rules[b]; }
     }
     public RelativeLayout(Context c) { super(c); }
+    public RelativeLayout(Context c, AttributeSet a, int d, int r) { this(c, a, d); }
     public RelativeLayout(Context c, AttributeSet a) { super(c, a); }
     public RelativeLayout(Context c, AttributeSet a, int d) { super(c, a, d); }
     @Override protected LayoutParams generateDefaultLayoutParams() { return new LayoutParams(-2, -2); }

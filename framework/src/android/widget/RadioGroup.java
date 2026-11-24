@@ -9,6 +9,8 @@ public class RadioGroup extends LinearLayout {
     private int checked = -1;
     private OnCheckedChangeListener listener;
     public RadioGroup(Context c) { this(c, null); }
+    public RadioGroup(Context c, AttributeSet a, int d) { this(c, a); }
+    public RadioGroup(Context c, AttributeSet a, int d, int r) { this(c, a, d); }
     public RadioGroup(Context c, AttributeSet a) { super(c, a); if (a == null || a.getAttributeValue(null, "orientation") == null) setOrientation(VERTICAL); }
     @Override public void onViewAdded(View v) {
         if (!(v instanceof RadioButton b)) return;

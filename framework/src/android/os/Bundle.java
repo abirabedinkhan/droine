@@ -6,7 +6,7 @@ import java.util.LinkedHashMap;
 import java.util.Map;
 import java.util.Set;
 
-public final class Bundle implements Parcelable, Cloneable {
+public final class Bundle extends BaseBundle implements Parcelable, Cloneable {
     public static final Bundle EMPTY = new Bundle();
     public static final Parcelable.Creator<Bundle> CREATOR = new Parcelable.Creator<>() {
         public Bundle createFromParcel(Parcel p) {
@@ -29,28 +29,15 @@ public final class Bundle implements Parcelable, Cloneable {
         }
         public Bundle[] newArray(int n) { return new Bundle[n]; }
     };
-    private final Map<String, Object> m = new LinkedHashMap<>();
     public Bundle() {}
+    Bundle(BaseBundle b) { m.putAll(b.m); }
     public Bundle(int cap) {}
     public Bundle(ClassLoader l) {}
+    public Bundle(PersistableBundle b) { if (b != null) m.putAll(b.m); }
     public Bundle(Bundle b) { if (b != null) m.putAll(b.m); }
-    @SuppressWarnings("unchecked") private <T> T g(String k, Class<T> c, T d) { Object v = m.get(k); return c.isInstance(v) ? (T) v : d; }
-    public int size() { return m.size(); }
-    public boolean isEmpty() { return m.isEmpty(); }
-    public void clear() { m.clear(); }
-    public boolean containsKey(String k) { return m.containsKey(k); }
-    public Object get(String k) { return m.get(k); }
-    public void remove(String k) { m.remove(k); }
-    public Set<String> keySet() { return m.keySet(); }
     public void putAll(Bundle b) { m.putAll(b.m); }
     public void setClassLoader(ClassLoader l) {}
     public Object clone() { return new Bundle(this); }
-    public void putString(String k, String v) { m.put(k, v); }
-    public void putInt(String k, int v) { m.put(k, v); }
-    public void putLong(String k, long v) { m.put(k, v); }
-    public void putFloat(String k, float v) { m.put(k, v); }
-    public void putDouble(String k, double v) { m.put(k, v); }
-    public void putBoolean(String k, boolean v) { m.put(k, v); }
     public void putByte(String k, byte v) { m.put(k, v); }
     public void putChar(String k, char v) { m.put(k, v); }
     public void putShort(String k, short v) { m.put(k, v); }
@@ -58,27 +45,11 @@ public final class Bundle implements Parcelable, Cloneable {
     public void putBundle(String k, Bundle v) { m.put(k, v); }
     public void putParcelable(String k, Parcelable v) { m.put(k, v); }
     public void putSerializable(String k, Serializable v) { m.put(k, v); }
-    public void putStringArray(String k, String[] v) { m.put(k, v); }
-    public void putIntArray(String k, int[] v) { m.put(k, v); }
     public void putByteArray(String k, byte[] v) { m.put(k, v); }
-    public void putLongArray(String k, long[] v) { m.put(k, v); }
-    public void putBooleanArray(String k, boolean[] v) { m.put(k, v); }
     public void putParcelableArray(String k, Parcelable[] v) { m.put(k, v); }
     public void putStringArrayList(String k, ArrayList<String> v) { m.put(k, v); }
     public void putIntegerArrayList(String k, ArrayList<Integer> v) { m.put(k, v); }
     public void putParcelableArrayList(String k, ArrayList<? extends Parcelable> v) { m.put(k, v); }
-    public String getString(String k) { return g(k, String.class, null); }
-    public String getString(String k, String d) { return g(k, String.class, d); }
-    public int getInt(String k) { return getInt(k, 0); }
-    public int getInt(String k, int d) { return g(k, Integer.class, d); }
-    public long getLong(String k) { return getLong(k, 0); }
-    public long getLong(String k, long d) { return g(k, Long.class, d); }
-    public float getFloat(String k) { return getFloat(k, 0); }
-    public float getFloat(String k, float d) { return g(k, Float.class, d); }
-    public double getDouble(String k) { return getDouble(k, 0); }
-    public double getDouble(String k, double d) { return g(k, Double.class, d); }
-    public boolean getBoolean(String k) { return getBoolean(k, false); }
-    public boolean getBoolean(String k, boolean d) { return g(k, Boolean.class, d); }
     public byte getByte(String k) { return g(k, Byte.class, (byte) 0); }
     public char getChar(String k) { return g(k, Character.class, (char) 0); }
     public short getShort(String k) { return g(k, Short.class, (short) 0); }
@@ -87,11 +58,7 @@ public final class Bundle implements Parcelable, Cloneable {
     @SuppressWarnings("unchecked") public <T extends Parcelable> T getParcelable(String k) { return (T) m.get(k); }
     public <T> T getParcelable(String k, Class<T> c) { return g(k, c, null); }
     public Serializable getSerializable(String k) { return g(k, Serializable.class, null); }
-    public String[] getStringArray(String k) { return g(k, String[].class, null); }
-    public int[] getIntArray(String k) { return g(k, int[].class, null); }
     public byte[] getByteArray(String k) { return g(k, byte[].class, null); }
-    public long[] getLongArray(String k) { return g(k, long[].class, null); }
-    public boolean[] getBooleanArray(String k) { return g(k, boolean[].class, null); }
     @SuppressWarnings("unchecked") public ArrayList<String> getStringArrayList(String k) { return g(k, ArrayList.class, null); }
     @SuppressWarnings("unchecked") public ArrayList<Integer> getIntegerArrayList(String k) { return g(k, ArrayList.class, null); }
     @SuppressWarnings("unchecked") public <T extends Parcelable> ArrayList<T> getParcelableArrayList(String k) { return g(k, ArrayList.class, null); }
