@@ -9,6 +9,8 @@ public final class Native {
     public static native void setTitle(String title);
     public static native void quit();
     public static native void putImage(int id, int w, int h, int[] argb);
+    /** Draws a display list over the given pixels. */
+    public static native void rasterize(byte[] list, int w, int h, int[] argb);
     public static native void freeImage(int id);
     public static native int[] decodeImage(byte[] data);
     public static native float[] advances(String text, float size, int flags);

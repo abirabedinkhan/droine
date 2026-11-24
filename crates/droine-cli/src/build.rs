@@ -236,9 +236,42 @@ pub fn run(apk: &Path) -> Res {
         .status()
         .map_err(|e| format!("droine-host.exe: {e}; run `cargo xtask dist`"))?;
     if !s.success() {
-        return Err(format!("the app ended with {s}").into());
+        return Err(format!("the app ended with {s}{}", last_crash(&app.meta.package)).into());
     }
     Ok(())
+}
+
+/// Where the newest crash report is and what it says.
+fn last_crash(package: &str) -> String {
+    let root = match std::env::var_os("DROINE_DATA") {
+        Some(d) => PathBuf::from(d),
+        None => match std::env::var_os("LOCALAPPDATA") {
+            Some(d) => PathBuf::from(d).join("Droine/data"),
+            None => return String::new(),
+        },
+    };
+    let newest = fs::read_dir(root.join(package).join("crash"))
+        .into_iter()
+        .flatten()
+        .flatten()
+        .map(|e| e.path())
+        .max();
+    let Some(p) = newest else {
+        return String::new();
+    };
+    let text = fs::read_to_string(&p).unwrap_or_default();
+    let causes: Vec<&str> = text
+        .lines()
+        .skip(6)
+        .enumerate()
+        .filter(|(i, l)| *i == 0 || l.starts_with("Caused by"))
+        .map(|x| x.1)
+        .collect();
+    format!(
+        "\n  {}\n  full report: {}",
+        causes.join("\n  "),
+        p.display()
+    )
 }
 
 pub fn doctor() -> Res {

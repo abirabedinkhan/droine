@@ -23,6 +23,7 @@ pub fn register(env: &mut JNIEnv) -> jni::errors::Result<()> {
         "setTitle" "(Ljava/lang/String;)V" set_title,
         "quit" "()V" quit,
         "putImage" "(III[I)V" put_image,
+        "rasterize" "([BII[I)V" rasterize,
         "freeImage" "(I)V" free_image,
         "decodeImage" "([B)[I" decode_image,
         "advances" "(Ljava/lang/String;FI)[F" advances,
@@ -105,6 +106,35 @@ extern "system" fn put_image(env: JNIEnv, _: JClass, id: jint, w: jint, h: jint,
         }
         lock(&host().renderer).images.insert(id, pm);
     }
+}
+
+/// Draws a list over ARGB pixels, in place.
+extern "system" fn rasterize(
+    env: JNIEnv,
+    _: JClass,
+    list: JByteArray,
+    w: jint,
+    h: jint,
+    px: JIntArray,
+) {
+    let mut v = vec![0; (w.max(0) as usize) * (h.max(0) as usize)];
+    let (Ok(list), Ok(()), Some(mut pm)) = (
+        env.convert_byte_array(&list),
+        env.get_int_array_region(&px, 0, &mut v),
+        Pixmap::new(w as u32, h as u32),
+    ) else {
+        return;
+    };
+    for (d, s) in pm.pixels_mut().iter_mut().zip(&v) {
+        let [a, r, g, b] = (*s as u32).to_be_bytes();
+        *d = ColorU8::from_rgba(r, g, b, a).premultiply();
+    }
+    lock(&host().renderer).render(&list, &mut pm);
+    for (d, s) in v.iter_mut().zip(pm.pixels()) {
+        let c = s.demultiply();
+        *d = i32::from_be_bytes([c.alpha(), c.red(), c.green(), c.blue()]);
+    }
+    let _ = env.set_int_array_region(&px, 0, &v);
 }
 
 extern "system" fn free_image(_: JNIEnv, _: JClass, id: jint) {

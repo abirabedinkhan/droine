@@ -1,6 +1,5 @@
 package android.graphics;
 
-import dev.droine.rt.UnsupportedError;
 import java.nio.ByteBuffer;
 import java.nio.ByteOrder;
 import java.nio.charset.StandardCharsets;
@@ -15,12 +14,36 @@ public class Canvas {
     /** Device-space clip, used for quickReject. */
     private RectF clip = new RectF();
     public Canvas() {}
-    public Canvas(Bitmap x) { throw new UnsupportedError("Canvas(Bitmap)", "drawing into bitmaps is not implemented"); }
+    public Canvas(Bitmap x) { setBitmap(x); }
+    private Bitmap target;
+    /** Drawing is recorded and applied when the bitmap is next read or shown. */
+    public void setBitmap(Bitmap x) {
+        target = x;
+        b.clear();
+        stack.clear();
+        saves = 0;
+        m = new Matrix();
+        if (x == null) return;
+        w = x.getWidth();
+        h = x.getHeight();
+        clip.set(0, 0, w, h);
+        x.drawnBy(this);
+    }
+    /** Takes what was recorded since the last call. State set up before is replayed. */
+    byte[] take() {
+        byte[] r = finish();
+        b.clear();
+        if (stack.isEmpty()) {
+            if (!m.isIdentity()) { Matrix k = m; m = new Matrix(); concat(k); }
+        }
+        return r;
+    }
     /** Host hook: starts a frame. */
     public void begin(int w, int h) { this.w = w; this.h = h; clip.set(0, 0, w, h); drawColor(0xff000000); }
     /** Host hook: returns the recorded list. */
     public byte[] finish() { byte[] r = new byte[b.position()]; System.arraycopy(b.array(), 0, r, 0, r.length); return r; }
     private ByteBuffer op(int o, int room) {
+        if (target != null) target.drawnBy(this);
         if (b.remaining() < room + 80) { ByteBuffer n = ByteBuffer.allocate(b.capacity() * 2 + room).order(ByteOrder.LITTLE_ENDIAN); b.flip(); n.put(b); b = n; }
         return b.put((byte) o);
     }
@@ -151,7 +174,7 @@ public class Canvas {
     public int saveLayerAlpha(RectF r, int a) { return save(); }
     public int saveLayerAlpha(RectF r, int a, int f) { return save(); }
     public int saveLayerAlpha(float l, float t, float r, float b, int a, int f) { return save(); }
-    public void drawColor(int c, PorterDuff.Mode mode) { drawColor(c); }
+    public void drawColor(int c, PorterDuff.Mode mode) { if (mode == PorterDuff.Mode.CLEAR) op(12, 4).putInt(0); else if (mode == PorterDuff.Mode.SRC) op(12, 4).putInt(c); else drawColor(c); }
     public void drawPoints(float[] v, Paint p) { for (int i = 0; i + 1 < v.length; i += 2) drawPoint(v[i], v[i + 1], p); }
     public void drawLines(float[] v, int off, int n, Paint p) { for (int i = off; i + 3 < off + n; i += 4) drawLine(v[i], v[i + 1], v[i + 2], v[i + 3], p); }
     public void drawTextRun(CharSequence s, int b0, int e, int cs, int ce, float x, float y, boolean rtl, Paint p) { drawText(s, b0, e, x, y, p); }

@@ -300,9 +300,17 @@ public class View implements Drawable.Callback, KeyEvent.Callback {
     public void onDrawForeground(Canvas c) {}
     /** Position, transform and clip set up by the parent. Alpha below 0.004 hides the view. */
     void drawIn(Canvas c, boolean clip) {
-        if (visibility != VISIBLE || alpha < .004f) return;
+        if (visibility != VISIBLE) return;
+        android.view.animation.Transformation anim = stepAnimation();
+        float own = alpha;
+        if (anim != null) alpha *= anim.getAlpha();
+        if (alpha >= .004f) drawIn(c, clip, anim);
+        alpha = own;
+    }
+    private void drawIn(Canvas c, boolean clip, android.view.animation.Transformation anim) {
         c.save();
         c.translate(left + tx, top + ty);
+        if (anim != null) c.concat(anim.getMatrix());
         if (scx != 1 || scy != 1 || rot != 0) {
             float px = Float.isNaN(pivotX) ? getWidth() / 2f : pivotX, py = Float.isNaN(pivotY) ? getHeight() / 2f : pivotY;
             c.translate(px, py);
@@ -548,7 +556,40 @@ public class View implements Drawable.Callback, KeyEvent.Callback {
     public boolean isDirty() { return false; }
     public final boolean isHorizontalScrollBarEnabled() { return false; }
     public boolean isVerticalScrollBarEnabled() { return false; }
-    public android.view.animation.Animation getAnimation() { return null; }
+    private android.view.animation.Animation animation;
+    private android.view.animation.Transformation transformation;
+    public android.view.animation.Animation getAnimation() { return animation; }
+    public void setAnimation(android.view.animation.Animation a) {
+        animation = a;
+        if (a != null) a.reset();
+    }
+    public void startAnimation(android.view.animation.Animation a) {
+        a.setStartTime(android.view.animation.Animation.START_ON_FIRST_FRAME);
+        setAnimation(a);
+        invalidate();
+    }
+    public void clearAnimation() {
+        android.view.animation.Animation a = animation;
+        animation = null;
+        if (a != null) a.detach();
+        invalidate();
+    }
+    /** Advances the animation; null without one. */
+    private android.view.animation.Transformation stepAnimation() {
+        android.view.animation.Animation a = animation;
+        if (a == null) return null;
+        if (!a.isInitialized()) {
+            View p = parent instanceof View v ? v : this;
+            a.initialize(getWidth(), getHeight(), p.getWidth(), p.getHeight());
+            a.setListenerHandler(HANDLER);
+        }
+        if (transformation == null) transformation = new android.view.animation.Transformation();
+        boolean more = a.getTransformation(android.view.animation.AnimationUtils.currentAnimationTimeMillis(), transformation);
+        if (more) postInvalidateDelayed(16);
+        else if (!a.getFillAfter()) { animation = null; HANDLER.post(() -> { onAnimationEnd(); invalidate(); }); }
+        return transformation;
+    }
+    protected void onAnimationEnd() {}
     public void startNestedScroll() {}
     public boolean performContextClick() { return false; }
     public int getTextAlignment() { return 1; }

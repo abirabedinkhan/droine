@@ -228,9 +228,6 @@ fn ntop(c: &mut Cpu) -> R {
     let d = c.x[2];
     ret(c, d as i64)
 }
-fn no_network(c: &mut Cpu) -> R {
-    fail(c, 100) // ENETDOWN
-}
 fn no_process(c: &mut Cpu) -> R {
     fail(c, 1) // EPERM
 }
@@ -257,10 +254,8 @@ pub const TABLE: &[Entry] = &[
     ("inet_addr", |c| { let r = cstr(c.x[0]).parse::<Ipv4Addr>().map_or(0xffff_ffff, |a| u32::from_le_bytes(a.octets())); ret(c, r as i64) }),
     ("inet_aton", |c| match cstr(c.x[0]).parse::<Ipv4Addr>() { Ok(a) => { write(c.x[1], &a.octets()); ret(c, 1) } Err(_) => ret(c, 0) }),
     ("inet_ntoa", |c| { let p = leak(&Ipv4Addr::from((c.x[0] as u32).to_le_bytes()).to_string()); ret(c, p as i64) }),
-    ("gai_strerror", |c| { let p = leak("network is not available to native code"); ret(c, p as i64) }), ("freeaddrinfo", |_| Ok(())), ("if_nametoindex", |c| ret(c, 0)),
-    // Native networking is missing; every call reports that the network is down.
-    ("socket", no_network), ("connect", no_network), ("bind", no_network), ("listen", no_network), ("accept", no_network), ("accept4", no_network), ("send", no_network), ("sendto", no_network), ("sendmsg", no_network), ("recv", no_network), ("recvfrom", no_network), ("recvmsg", no_network),
-    ("setsockopt", no_network), ("getsockopt", no_network), ("getsockname", no_network), ("getpeername", no_network), ("shutdown", no_network), ("socketpair", no_network), ("getaddrinfo", |c| ret(c, 4)), ("getnameinfo", |c| ret(c, 4)), ("gethostbyname", |c| ret(c, 0)), ("gethostbyname2", |c| ret(c, 0)),
+    ("gai_strerror", |c| { let p = leak("name lookup failed"); ret(c, p as i64) }), ("if_nametoindex", |c| ret(c, 0)),
+    ("gethostbyname", |c| ret(c, 0)), ("gethostbyname2", |c| ret(c, 0)),
     ("gethostname", |c| { write(c.x[0], b"localhost\0"); ret(c, 0) }),
     // Processes cannot be created and identities cannot change.
     ("fork", no_process), ("clone", no_process), ("execl", no_process), ("execv", no_process), ("ptrace", no_process), ("system", no_process), ("popen", |c| { errno(1); ret(c, 0) }), ("waitpid", |c| fail(c, 10)),

@@ -152,7 +152,7 @@ public class Resources {
     public XmlResourceParser xml(String path) {
         byte[] b = Native.resXml(path);
         if (b == null) throw new NotFoundException("File " + path);
-        return new XmlResourceParser(b, this);
+        return new XmlBlockParser(b, this);
     }
     public InputStream openRawResource(int id) {
         byte[] b = Native.readEntry(resolve(id, null).string.toString());
@@ -233,7 +233,7 @@ public class Resources {
                 TypedValue v = attr(defAttr);
                 collect(v != null && v.type == TypedValue.TYPE_REFERENCE ? v.data : defRes, st, 0, false);
             } else collect(defRes, st, 0, false);
-            XmlResourceParser x = (XmlResourceParser) set;
+            XmlBlockParser x = set instanceof XmlBlockParser b ? b : null;
             if (x != null && x.getStyleAttribute() != 0) collect(x.getStyleAttribute(), st, 0, false);
             TypedValue[] out = new TypedValue[attrs.length];
             for (int i = 0; i < attrs.length; i++) {

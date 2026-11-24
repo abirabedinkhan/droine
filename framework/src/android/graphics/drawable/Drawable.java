@@ -103,9 +103,19 @@ public abstract class Drawable {
                 return l;
             }
             case "inset": {
-                LayerDrawable l = new LayerDrawable(new Drawable[0]);
-                l.add(child(r, p, t), new int[4]);
-                return l;
+                TypedArray a = t.obtainStyledAttributes(p, new int[] {android.R.attr.inset, android.R.attr.insetLeft, android.R.attr.insetTop, android.R.attr.insetRight, android.R.attr.insetBottom}, 0, 0);
+                int in = a.getDimensionPixelOffset(0, 0);
+                return new InsetDrawable(child(r, p, t), a.getDimensionPixelOffset(1, in), a.getDimensionPixelOffset(2, in), a.getDimensionPixelOffset(3, in), a.getDimensionPixelOffset(4, in));
+            }
+            case "clip": return new ClipDrawable(child(r, p, t), android.view.Gravity.LEFT, ClipDrawable.HORIZONTAL);
+            case "scale": return child(r, p, t);
+            case "rotate": case "animated-rotate": { RotateDrawable d = new RotateDrawable(); d.setDrawable(child(r, p, t)); return d; }
+            case "animation-list": {
+                AnimationDrawable d = new AnimationDrawable();
+                d.setOneShot(p.getAttributeBooleanValue(null, "oneshot", false));
+                int depth = p.getDepth();
+                while (next(p, depth)) if (p.getName().equals("item")) { int ms = p.getAttributeIntValue(null, "duration", 100); d.addFrame(child(r, p, t), ms); }
+                return d;
             }
             default: throw new dev.droine.rt.UnsupportedError("drawable <" + tag + ">", "not implemented");
         }

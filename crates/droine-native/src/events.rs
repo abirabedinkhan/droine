@@ -22,6 +22,9 @@ enum Kind {
     Epoll(HashMap<i32, (u32, u64)>),
     /// `/dev/urandom` (true) or `/dev/null`.
     Device(bool),
+    Sock(socket2::Socket),
+    /// One end of a socket pair: received bytes and the other end.
+    Pair(VecDeque<u8>, i32),
 }
 struct Fd {
     kind: Kind,
@@ -58,11 +61,59 @@ impl State {
             }
             Some(Kind::Write(_)) => 4,
             Some(Kind::Device(_)) => 5,
+            Some(Kind::Sock(s)) => poll_socket(s, 5),
+            Some(Kind::Pair(q, o)) => {
+                (!q.is_empty()) as u32 | if self.fds.contains_key(o) { 4 } else { 17 }
+            }
             Some(Kind::Epoll(m)) => m.iter().any(|(k, v)| self.ready(*k) & v.0 != 0) as u32,
             // Ordinary files are always ready.
             None => 5,
         }
     }
+}
+/// Registers a socket.
+pub fn add_socket(s: socket2::Socket, nonblock: bool) -> i32 {
+    st().add(Kind::Sock(s), nonblock)
+}
+/// A second handle to a socket, so that blocking calls hold no lock.
+pub fn socket(fd: i32) -> Option<socket2::Socket> {
+    match st().fds.get(&fd).map(|f| &f.kind) {
+        Some(Kind::Sock(s)) => s.try_clone().ok(),
+        _ => None,
+    }
+}
+/// True if data can be read now.
+pub fn socket_ready(s: &socket2::Socket) -> bool {
+    poll_socket(s, 1) & 17 != 0
+}
+#[cfg(windows)]
+fn poll_socket(s: &socket2::Socket, want: u32) -> u32 {
+    use std::os::windows::io::AsRawSocket;
+    use windows_sys::Win32::Networking::WinSock as w;
+    let mut events = 0;
+    if want & 1 != 0 {
+        events |= w::POLLRDNORM;
+    }
+    if want & 4 != 0 {
+        events |= w::POLLWRNORM;
+    }
+    let mut p = w::WSAPOLLFD {
+        fd: s.as_raw_socket() as usize,
+        events,
+        revents: 0,
+    };
+    // SAFETY: one valid descriptor structure, zero timeout.
+    unsafe { w::WSAPoll(&mut p, 1, 0) };
+    let has = |f: i16| p.revents & f != 0;
+    has(w::POLLRDNORM) as u32
+        | (has(w::POLLWRNORM) as u32) << 2
+        | (has(w::POLLERR) as u32) << 3
+        | (has(w::POLLHUP) as u32) << 4
+}
+/// Only Windows hosts run apps; elsewhere sockets count as ready.
+#[cfg(not(windows))]
+fn poll_socket(_: &socket2::Socket, want: u32) -> u32 {
+    want
 }
 fn ret(c: &mut Cpu, v: i64) -> R {
     c.x[0] = v as u64;
@@ -78,6 +129,12 @@ fn nap() {
 
 /// Reads from an event or pipe descriptor.
 pub fn read_fd(fd: i32, n: usize) -> Result<Vec<u8>, i32> {
+    if let Some(s) = socket(fd) {
+        let mut b = vec![0; n];
+        let k = std::io::Read::read(&mut &s, &mut b).map_err(|e| crate::net::code(&e))?;
+        b.truncate(k);
+        return Ok(b);
+    }
     loop {
         {
             let mut s = st();
@@ -94,12 +151,16 @@ pub fn read_fd(fd: i32, n: usize) -> Result<Vec<u8>, i32> {
                     *v -= r;
                     return Ok(r.to_le_bytes().to_vec());
                 }
+                Kind::Pair(q, _) if !q.is_empty() || hung => {
+                    let k = n.min(q.len());
+                    return Ok(q.drain(..k).collect());
+                }
                 Kind::Read(q) if !q.is_empty() || hung => {
                     let k = n.min(q.len());
                     return Ok(q.drain(..k).collect());
                 }
-                Kind::Event(..) | Kind::Read(_) if f.nonblock => return Err(11),
-                Kind::Event(..) | Kind::Read(_) => {}
+                Kind::Event(..) | Kind::Read(_) | Kind::Pair(..) if f.nonblock => return Err(11),
+                Kind::Event(..) | Kind::Read(_) | Kind::Pair(..) => {}
                 _ => return Err(22),
             }
         }
@@ -108,6 +169,9 @@ pub fn read_fd(fd: i32, n: usize) -> Result<Vec<u8>, i32> {
 }
 /// Writes to an event or pipe descriptor.
 pub fn write_fd(fd: i32, b: &[u8]) -> Result<usize, i32> {
+    if let Some(s) = socket(fd) {
+        return s.send(b).map_err(|e| crate::net::code(&e));
+    }
     let mut s = st();
     let to = match &mut s.fds.get_mut(&fd).ok_or(9)?.kind {
         Kind::Event(v, _) if b.len() >= 8 => {
@@ -116,12 +180,12 @@ pub fn write_fd(fd: i32, b: &[u8]) -> Result<usize, i32> {
             *v = v.saturating_add(u64::from_le_bytes(x));
             return Ok(8);
         }
-        Kind::Write(r) => *r,
+        Kind::Write(r) | Kind::Pair(_, r) => *r,
         Kind::Device(_) => return Ok(b.len()),
         _ => return Err(22),
     };
     match s.fds.get_mut(&to).map(|f| &mut f.kind) {
-        Some(Kind::Read(q)) => {
+        Some(Kind::Read(q) | Kind::Pair(q, _)) => {
             q.extend(b);
             Ok(b.len())
         }
@@ -149,6 +213,9 @@ pub fn fcntl(c: &mut Cpu) -> R {
         (Some(f), 3) => 2 | (f.nonblock as i64) << 11,
         (Some(f), 4) => {
             f.nonblock = arg & 0x800 != 0;
+            if let Kind::Sock(s) = &f.kind {
+                let _ = s.set_nonblocking(f.nonblock);
+            }
             0
         }
         _ => 0,
@@ -163,6 +230,23 @@ fn pipe(c: &mut Cpu, flags: u64) -> R {
     let w = s.add(Kind::Write(r), nb);
     write(c.x[0], &r.to_le_bytes());
     write(c.x[0] + 4, &w.to_le_bytes());
+    ret(c, 0)
+}
+/// Both ends of a local stream or datagram pair.
+fn socketpair(c: &mut Cpu) -> R {
+    let mut s = st();
+    let nb = c.x[1] & 0x800 != 0;
+    let a = s.add(Kind::Pair(VecDeque::new(), 0), nb);
+    let b = s.add(Kind::Pair(VecDeque::new(), a), nb);
+    if let Some(Fd {
+        kind: Kind::Pair(_, o),
+        ..
+    }) = s.fds.get_mut(&a)
+    {
+        *o = b;
+    }
+    write(c.x[3], &a.to_le_bytes());
+    write(c.x[3] + 4, &b.to_le_bytes());
     ret(c, 0)
 }
 fn epoll_ctl(c: &mut Cpu) -> R {
@@ -196,7 +280,7 @@ fn epoll_wait(c: &mut Cpu) -> R {
             };
             let mut n = 0;
             for (fd, (want, data)) in m {
-                let r = s.ready(*fd) & (want | 16);
+                let r = s.ready(*fd) & (want | 24);
                 if r != 0 && n < max {
                     write(out + 16 * n as u64, &r.to_le_bytes());
                     write(out + 16 * n as u64 + 8, &data.to_le_bytes());
@@ -223,7 +307,7 @@ fn poll(c: &mut Cpu) -> R {
                 let r = if fd < 0 {
                     0
                 } else {
-                    s.ready(fd) as u16 & (want | 16)
+                    s.ready(fd) as u16 & (want | 24)
                 };
                 write(a + 6, &r.to_le_bytes());
                 k += (r != 0) as i64;
@@ -251,7 +335,7 @@ fn select(c: &mut Cpu) -> R {
             let s = st();
             let mut hits = vec![];
             for (i, p) in sets.iter().enumerate() {
-                let bit = if i == 0 { 17 } else { 4 };
+                let bit = if i == 0 { 25 } else { 12 };
                 hits.extend(
                     (0..n)
                         .filter(|fd| get(*p, *fd) && s.ready(*fd) & bit != 0)
@@ -282,7 +366,7 @@ fn enosys(c: &mut Cpu) -> R {
 #[rustfmt::skip]
 pub const TABLE: &[Entry] = &[
     ("eventfd", |c| { let (v, f) = (c.x[0] as u32 as u64, c.x[1]); let fd = st().add(Kind::Event(v, f & 1 != 0), f & 0x800 != 0); ret(c, fd as i64) }),
-    ("pipe", |c| pipe(c, 0)), ("pipe2", |c| { let f = c.x[1]; pipe(c, f) }),
+    ("socketpair", socketpair), ("pipe", |c| pipe(c, 0)), ("pipe2", |c| { let f = c.x[1]; pipe(c, f) }),
     ("epoll_create", |c| { let fd = st().add(Kind::Epoll(HashMap::new()), false); ret(c, fd as i64) }), ("epoll_create1", |c| { let fd = st().add(Kind::Epoll(HashMap::new()), false); ret(c, fd as i64) }),
     ("epoll_ctl", epoll_ctl), ("epoll_wait", epoll_wait), ("epoll_pwait", epoll_wait), ("poll", poll), ("ppoll", enosys), ("select", select), ("fcntl", fcntl),
     ("__FD_SET_chk", |c| { let (fd, p) = (c.x[0], c.x[1]); let a = p + fd / 64 * 8; write(a, &(read::<u64>(a) | 1 << (fd % 64)).to_le_bytes()); Ok(()) }),

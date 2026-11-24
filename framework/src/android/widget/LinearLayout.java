@@ -55,12 +55,14 @@ public class LinearLayout extends ViewGroup {
     @Override protected boolean checkLayoutParams(ViewGroup.LayoutParams p) { return p instanceof LayoutParams; }
     private int gap() { return divider == null || (dividers & SHOW_DIVIDER_MIDDLE) == 0 ? 0 : Math.max(0, orientation == VERTICAL ? divider.getIntrinsicHeight() : divider.getIntrinsicWidth()); }
 
+    private static int cross(View v, LayoutParams p, boolean vert) { return vert ? v.getMeasuredWidth() + p.leftMargin + p.rightMargin : v.getMeasuredHeight() + p.topMargin + p.bottomMargin; }
     @Override protected void onMeasure(int w, int h) {
         boolean vert = orientation == VERTICAL;
         int main = vert ? h : w, cross = vert ? w : h;
         int mode = MeasureSpec.getMode(main);
         int used = vert ? getPaddingTop() + getPaddingBottom() : getPaddingLeft() + getPaddingRight(), base = used;
-        int gap = gap(), shown = 0, maxCross = 0;
+        int gap = gap(), shown = 0, maxCross = 0, altCross = 0;
+        boolean allFill = true;
         float total = 0;
         boolean stretch = false;
         for (int i = 0; i < getChildCount(); i++) {
@@ -79,7 +81,10 @@ public class LinearLayout extends ViewGroup {
             measureChildWithMargins(v, w, vert ? 0 : taken, h, vert ? taken : 0);
             if (vert) p.height = keep; else p.width = keep;
             used += margins + (vert ? v.getMeasuredHeight() : v.getMeasuredWidth());
-            maxCross = Math.max(maxCross, vert ? v.getMeasuredWidth() + p.leftMargin + p.rightMargin : v.getMeasuredHeight() + p.topMargin + p.bottomMargin);
+            maxCross = Math.max(maxCross, cross(v, p, vert));
+            boolean fill = (vert ? p.width : p.height) == -1;
+            allFill &= fill;
+            altCross = Math.max(altCross, fill ? cross(v, p, vert) - (vert ? v.getMeasuredWidth() : v.getMeasuredHeight()) : cross(v, p, vert));
         }
         int size = resolveSize(Math.max(used, vert ? getSuggestedMinimumHeight() : getSuggestedMinimumWidth()), main);
         int left = size - used;
@@ -97,9 +102,14 @@ public class LinearLayout extends ViewGroup {
                 int cs = vert ? getChildMeasureSpec(cross, getPaddingLeft() + getPaddingRight() + p.leftMargin + p.rightMargin, p.width) : getChildMeasureSpec(cross, getPaddingTop() + getPaddingBottom() + p.topMargin + p.bottomMargin, p.height);
                 int ms = MeasureSpec.makeMeasureSpec(len, MeasureSpec.EXACTLY);
                 v.measure(vert ? cs : ms, vert ? ms : cs);
-                maxCross = Math.max(maxCross, vert ? v.getMeasuredWidth() + p.leftMargin + p.rightMargin : v.getMeasuredHeight() + p.topMargin + p.bottomMargin);
+                maxCross = Math.max(maxCross, cross(v, p, vert));
+                boolean fill = (vert ? p.width : p.height) == -1;
+                allFill &= fill;
+                altCross = Math.max(altCross, fill ? cross(v, p, vert) - (vert ? v.getMeasuredWidth() : v.getMeasuredHeight()) : cross(v, p, vert));
             }
         }
+        // Children that fill a wrapped axis do not widen it, unless there is nothing else.
+        if (!allFill && MeasureSpec.getMode(cross) != MeasureSpec.EXACTLY) maxCross = altCross;
         maxCross += vert ? getPaddingLeft() + getPaddingRight() : getPaddingTop() + getPaddingBottom();
         int c = resolveSize(Math.max(maxCross, vert ? getSuggestedMinimumWidth() : getSuggestedMinimumHeight()), cross);
         setMeasuredDimension(vert ? c : size, vert ? size : c);

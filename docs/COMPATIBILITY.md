@@ -20,9 +20,9 @@
 | Permissions | Implemented | Prompt per permission; headless runs deny |
 | System services | Partial | inflater, window, clipboard, input method (Stub); others log an error and return null |
 | `android.os.Handler`, `Looper`, `AsyncTask`, `HandlerThread` | Implemented | |
-| `android.graphics.Canvas`, `Paint`, `Path`, `Matrix` | Partial | Linear gradients; no blend modes, colour filters, layers, caps/joins, bitmap canvas |
+| `android.graphics.Canvas`, `Paint`, `Path`, `Matrix` | Partial | Linear gradients; no blend modes, colour filters, layers, caps/joins |
 | `Bitmap`, `BitmapFactory` | Partial | Decode PNG, JPEG, WebP, GIF, BMP; no encode |
-| Drawables | Partial | shape, vector, selector, layer-list, ripple (static), bitmap; no animation, nine-patch, inset values |
+| Drawables | Partial | shape, vector, selector, layer-list, ripple (static), bitmap; inset, clip, rotate, frame animation, shapes; no nine-patch |
 | `View`, `ViewGroup` | Partial | Single pointer; `alpha` is not applied except when fully transparent; elevation, accessibility, RTL, hardware layers: Stub |
 | Widgets | Partial | TextView, EditText, Button, ImageView, CheckBox, RadioButton, Switch, ToggleButton, ProgressBar, SeekBar, Spinner, ListView, ScrollView, Linear/Relative/FrameLayout |
 | Spans, `Html` | Partial | Text only, styling dropped |
@@ -32,7 +32,7 @@
 | WebView, media, camera, sensors, location | Missing | |
 | `com.google.android.gms` | Missing | The stub package from the brief is not written |
 | JNI, NDK libc/libm/libdl/liblog, AAsset | Partial | arm64-v8a only, interpreted; the build report lists missing native functions |
-| OpenGL ES, EGL, Vulkan, OpenSL ES, AAudio, NDK media, ANativeWindow, bitmaps, sockets, zlib | Missing | |
+| OpenGL ES, EGL, Vulkan, OpenSL ES, AAudio, NDK media, ANativeWindow, bitmaps | Missing | |
 | armeabi-v7a, x86, x86_64 libraries | Missing | Build stops if no arm64-v8a is present |
 
 Generated `...Manager` methods, tracing and traffic statistics log once and answer with an empty result;
@@ -42,14 +42,18 @@ Android emulator's test operator 310/260 and no number or identifiers. Connectiv
 network as Wi-Fi. There are no accounts. Google Play services are reported as not installed; Droine does
 not imitate Google's signature and does not forge Play Integrity or SafetyNet results. Members missing
 from implemented classes log once and answer with a default (Stub). `AlarmManager` drops PendingIntent alarms
-with a warning; network callbacks and content observers never fire (Stub). Native sockets report that
-the network is down.
+with a warning; network callbacks and content observers never fire (Stub). Native sockets use the
+host's network; `getaddrinfo` accepts numeric services, http and https only. Per-domain network security
+configuration is not read: an app that ships one may use cleartext (Stub). Window insets are always empty.
+Notifications are built and logged, not shown. Ripples are static and overscroll is not drawn.
 
 ## Apps
 
 imo 2026.10.1031 (450 307 methods, 49 native libraries) was run at the owner's request: every method
 translates, its C++ libraries load, and it starts, reaches `SignupActivity3`, draws it and reacts to taps.
-The form's layout is wrong and native networking is missing, so signing up does not work.
+It stayed open for 150 seconds in a window. The help screen opens but shows its network error page, as web
+pages are not rendered. The language list scrolls, but its rows and title overlap. Some icons and buttons
+are drawn black. Signing up was not attempted and is untested; Firebase registration is rejected.
 
 Built, not run (third-party code was not executed on the development machine):
 

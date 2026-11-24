@@ -64,7 +64,7 @@ public class Activity extends ContextThemeWrapper implements LayoutInflater.Fact
     final void create(Bundle b) { onCreate(b); fragments.move(1, b); onPostCreate(b); }
 
     public Window getWindow() { return window; }
-    public WindowManager getWindowManager() { return new WindowManager(); }
+    public WindowManager getWindowManager() { return new android.view.WindowManagerImpl(); }
     public LayoutInflater getLayoutInflater() { return LayoutInflater.from(this); }
     /** Creates the action bar if the theme wants one. */
     final void initBar() {

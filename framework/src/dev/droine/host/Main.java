@@ -21,6 +21,7 @@ public final class Main {
         System.setProperty("java.vendor", "The Android Project");
         System.setProperty("http.agent", "Droine");
         System.setProperty("java.io.tmpdir", System.getProperty("droine.data") + "/cache");
+        java.security.Security.addProvider(new dev.droine.rt.AndroidCrypto());
         Looper.prepareMainLooper();
         ActivityStack.get().boot();
         Thread input = new Thread(() -> ActivityStack.get().inputLoop(), "droine-input");

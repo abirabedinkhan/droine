@@ -5,7 +5,7 @@
 
 use crate::cpu::{Cpu, Trap, HOOK_BASE};
 use crate::fmt::{parse_float, parse_int, printf, scanf, Va};
-use crate::{elf, events, extra, files, jni, rt};
+use crate::{elf, events, extra, files, jni, net, rt};
 use rt::{bytes, cbytes, cstr, errno, read, strlen, write};
 use std::collections::HashMap;
 use std::sync::atomic::Ordering::SeqCst;
@@ -38,6 +38,7 @@ fn table() -> &'static Table {
         list.extend_from_slice(files::TABLE);
         list.extend_from_slice(extra::TABLE);
         list.extend_from_slice(events::TABLE);
+        list.extend_from_slice(net::TABLE);
         list.extend_from_slice(jni::EXTRA);
         let by_name = list.iter().enumerate().map(|(i, e)| (e.0, i)).collect();
         Table { list, by_name }

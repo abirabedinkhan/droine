@@ -24,17 +24,30 @@ public final class Bitmap {
     public static Bitmap createBitmap(int[] p, int w, int h, Config c) { return new Bitmap(w, h, p.clone()); }
     public static Bitmap createBitmap(Bitmap s) { return s; }
     public static Bitmap createBitmap(Bitmap s, int x, int y, int w, int h) {
+        s.sync();
         int[] p = new int[w * h];
         for (int j = 0; j < h; j++) System.arraycopy(s.px, (y + j) * s.w + x, p, j * w, w);
         return new Bitmap(w, h, p);
     }
     public static Bitmap createScaledBitmap(Bitmap s, int w, int h, boolean filter) {
+        s.sync();
         int[] p = new int[w * h];
         for (int j = 0; j < h; j++) for (int i = 0; i < w; i++) p[j * w + i] = s.px[j * s.h / h * s.w + i * s.w / w];
         return new Bitmap(w, h, p);
     }
+    private Canvas canvas;
+    void drawnBy(Canvas c) { if (canvas != null && canvas != c) sync(); canvas = c; }
+    /** Applies recorded drawing. Unbalanced saves are kept open by not flushing between them. */
+    void sync() {
+        Canvas c = canvas;
+        if (c == null) return;
+        canvas = null;
+        byte[] l = c.take();
+        canvas = null;
+        if (l.length > 0) { Native.rasterize(l, w, h, px); dirty = true; }
+    }
     /** Renderer handle, uploading changed pixels first. */
-    int handle() { if (dirty) { Native.putImage(id, w, h, px); dirty = false; } return id; }
+    int handle() { sync(); if (dirty) { Native.putImage(id, w, h, px); dirty = false; } return id; }
     public int getWidth() { return w; }
     public int getHeight() { return h; }
     public int getByteCount() { return w * h * 4; }
@@ -42,12 +55,12 @@ public final class Bitmap {
     public boolean isMutable() { return true; }
     public boolean hasAlpha() { return true; }
     public int getDensity() { return 160; }
-    public int getPixel(int x, int y) { return px[y * w + x]; }
-    public void setPixel(int x, int y, int c) { px[y * w + x] = c; dirty = true; }
-    public void getPixels(int[] o, int off, int stride, int x, int y, int n, int m) { for (int j = 0; j < m; j++) System.arraycopy(px, (y + j) * w + x, o, off + j * stride, n); }
-    public void setPixels(int[] s, int off, int stride, int x, int y, int n, int m) { for (int j = 0; j < m; j++) System.arraycopy(s, off + j * stride, px, (y + j) * w + x, n); dirty = true; }
-    public void eraseColor(int c) { java.util.Arrays.fill(px, c); dirty = true; }
-    public Bitmap copy(Config c, boolean m) { return new Bitmap(w, h, px.clone()); }
+    public int getPixel(int x, int y) { sync(); return px[y * w + x]; }
+    public void setPixel(int x, int y, int c) { sync(); px[y * w + x] = c; dirty = true; }
+    public void getPixels(int[] o, int off, int stride, int x, int y, int n, int m) { sync(); for (int j = 0; j < m; j++) System.arraycopy(px, (y + j) * w + x, o, off + j * stride, n); }
+    public void setPixels(int[] s, int off, int stride, int x, int y, int n, int m) { sync(); for (int j = 0; j < m; j++) System.arraycopy(s, off + j * stride, px, (y + j) * w + x, n); dirty = true; }
+    public void eraseColor(int c) { sync(); java.util.Arrays.fill(px, c); dirty = true; }
+    public Bitmap copy(Config c, boolean m) { sync(); return new Bitmap(w, h, px.clone()); }
     public void recycle() { recycled = true; }
     public boolean isRecycled() { return recycled; }
     public boolean compress(CompressFormat f, int q, OutputStream o) { throw new dev.droine.rt.UnsupportedError("Bitmap.compress", "no encoder"); }

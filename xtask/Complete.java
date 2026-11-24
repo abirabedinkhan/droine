@@ -17,10 +17,10 @@ public class Complete {
     static final int API = Opcodes.ASM8, PUB = Opcodes.ACC_PUBLIC, PROT = Opcodes.ACC_PROTECTED;
     /** Copied as they are, unless Droine has the class. */
     static final List<String> COPY = List.of(
-        "org/json/", "org/xmlpull/", "com/android/org/kxml2/", "android/util/SparseArray", "android/util/SparseIntArray", "android/util/SparseBooleanArray", "android/util/SparseLongArray",
+        "org/json/", "android/widget/OverScroller", "android/widget/Scroller", "com/android/internal/R$styleable", "android/util/XmlPullAttributes", "org/xmlpull/", "com/android/org/kxml2/", "android/util/SparseArray", "android/util/SparseIntArray", "android/util/SparseBooleanArray", "android/util/SparseLongArray",
         "android/util/LongSparse", "android/util/ArrayMap", "android/util/ArraySet", "android/util/MapCollections", "android/util/ContainerHelpers", "android/util/Base64",
         "android/util/Json", "android/util/MalformedJson", "android/util/Pair", "android/util/Size", "android/util/Rational", "android/util/Range", "android/util/Patterns",
-        "android/util/Property", "android/util/ReflectiveProperty", "android/util/IntProperty", "android/util/FloatProperty", "android/util/MathUtils", "android/util/StateSet", "android/util/AndroidRuntimeException", "android/util/AndroidException",
+        "android/util/Property", "android/util/ReflectiveProperty", "android/util/IntProperty", "android/util/FloatProperty", "android/util/MathUtils", "android/util/AndroidRuntimeException", "android/util/AndroidException",
         "android/util/NoSuchPropertyException", "android/util/Printer", "android/util/StringBuilderPrinter", "android/util/LogPrinter", "android/util/PrintWriterPrinter", "android/util/TimeUtils", "android/util/Pools",
         "android/util/TimingLogger", "android/util/CloseGuard", "com/android/internal/util/ArrayUtils", "com/android/internal/util/GrowingArrayUtils", "com/android/internal/util/Preconditions", "com/android/internal/util/FastMath",
         "libcore/util/", "android/database/SQLException", "android/database/sqlite/SQLite", "android/database/ContentObserver", "android/database/DataSetObservable", "android/database/Observable", "android/database/ContentObservable",
@@ -29,7 +29,7 @@ public class Complete {
         "android/os/LocaleList", "android/os/PatternMatcher", "android/os/RemoteException", "android/os/DeadObjectException", "android/os/TransactionTooLargeException", "android/annotation/");
     /** Real classes in COPY prefixes that need native code and stay stubs. */
     static final List<String> NOT = List.of("android/database/CursorWindow", "android/database/sqlite/SQLiteConnection", "android/database/sqlite/SQLiteSession", "android/database/sqlite/SQLiteGlobal", "android/database/sqlite/SQLiteDebug", "android/database/sqlite/SQLiteDirect", "android/database/sqlite/SQLiteRaw");
-    static final List<String> SCOPE = List.of("android/", "org/json/", "org/xmlpull/", "dalvik/system/", "javax/microedition/");
+    static final List<String> SCOPE = List.of("android/", "org/json/", "android/widget/OverScroller", "android/widget/Scroller", "org/xmlpull/", "dalvik/system/", "javax/microedition/");
 
     static ClassNode read(byte[] b, int flags) { ClassNode n = new ClassNode(API); new ClassReader(b).accept(n, flags); return n; }
     static boolean starts(List<String> l, String s) { for (String p : l) if (s.startsWith(p)) return true; return false; }
@@ -48,10 +48,18 @@ public class Complete {
 
     /** Superclasses with a usable no-argument constructor. */
     static final Set<String> OPEN = new HashSet<>(Set.of("java/lang/Object"));
-    static final Set<String> LENIENT = Set.of("android/os/Trace", "android/net/TrafficStats", "android/os/Debug", "android/os/Vibrator", "android/os/VibratorManager", "android/view/Display", "android/util/EventLog", "android/app/job/JobScheduler");
+    static final Set<String> LENIENT = Set.of("android/app/job/JobInfo", "android/app/job/JobInfo$Builder", "android/os/Debug$MemoryInfo", "android/telephony/cdma/CdmaCellLocation", "android/webkit/WebSettings", "android/webkit/WebStorage", "android/webkit/WebViewDatabase", "android/webkit/GeolocationPermissions", "android/os/Trace", "android/net/TrafficStats", "android/os/Debug", "android/os/Vibrator", "android/os/VibratorManager", "android/view/Display", "android/util/EventLog", "android/app/job/JobScheduler");
     /** Logs once and answers with nothing: 0, false, null, or an empty list or array. */
-    static void lenient(ClassNode c, MethodNode m) {
+    static void lenient(ClassNode c, MethodNode m, boolean manager) {
         InsnList l = m.instructions;
+        if ((m.access & Opcodes.ACC_STATIC) == 0 && c.name.endsWith("Builder") && m.desc.endsWith(")L" + c.name + ";")) {
+            // A setting without effect.
+            l.add(new VarInsnNode(Opcodes.ALOAD, 0));
+            l.add(new InsnNode(Opcodes.ARETURN));
+            m.maxStack = 1;
+            m.maxLocals = Math.max(m.maxLocals, Type.getArgumentsAndReturnSizes(m.desc) >> 2);
+            return;
+        }
         l.add(new LdcInsnNode(c.name.replace('/', '.') + "." + m.name));
         l.add(new MethodInsnNode(Opcodes.INVOKESTATIC, "dev/droine/rt/UnsupportedError", "note", "(Ljava/lang/String;)V", false));
         Type r = Type.getReturnType(m.desc);
@@ -63,7 +71,13 @@ public class Complete {
             case Type.DOUBLE -> { l.add(new InsnNode(Opcodes.DCONST_0)); l.add(new InsnNode(Opcodes.DRETURN)); }
             case Type.OBJECT, Type.ARRAY -> {
                 String n = r.getInternalName();
-                if (n.equals("java/util/List")) { l.add(new TypeInsnNode(Opcodes.NEW, "java/util/ArrayList")); l.add(new InsnNode(Opcodes.DUP)); l.add(new MethodInsnNode(Opcodes.INVOKESPECIAL, "java/util/ArrayList", "<init>", "()V", false)); }
+                if (manager && (n.equals(c.name) || c.name.endsWith("Builder") && m.name.equals("build"))) {
+                    // Lookups of the manager itself.
+                    l.add(new LdcInsnNode(r));
+                    l.add(new MethodInsnNode(Opcodes.INVOKESTATIC, "dev/droine/rt/UnsupportedError", "instance", "(Ljava/lang/Class;)Ljava/lang/Object;", false));
+                    l.add(new TypeInsnNode(Opcodes.CHECKCAST, n));
+                }
+                else if (n.equals("java/util/List")) { l.add(new TypeInsnNode(Opcodes.NEW, "java/util/ArrayList")); l.add(new InsnNode(Opcodes.DUP)); l.add(new MethodInsnNode(Opcodes.INVOKESPECIAL, "java/util/ArrayList", "<init>", "()V", false)); }
                 else if (n.startsWith("[L") && n.lastIndexOf('[') == 0) { l.add(new InsnNode(Opcodes.ICONST_0)); l.add(new TypeInsnNode(Opcodes.ANEWARRAY, n.substring(2, n.length() - 1))); }
                 else if (n.equals("[I")) { l.add(new InsnNode(Opcodes.ICONST_0)); l.add(new IntInsnNode(Opcodes.NEWARRAY, Opcodes.T_INT)); }
                 else l.add(new InsnNode(Opcodes.ACONST_NULL));
@@ -99,7 +113,7 @@ public class Complete {
             m.maxStack = 1;
             return;
         }
-        if (LENIENT.contains(c.name) || c.name.matches("android/.*[A-Za-z]Manager")) { lenient(c, m); return; }
+        if (LENIENT.contains(c.name) || c.name.matches("android/.*[A-Za-z]Manager")) { lenient(c, m, true); return; }
         if (callback && m.desc.endsWith(")V")) {
             m.instructions.add(new InsnNode(Opcodes.RETURN));
             m.maxStack = 0;
@@ -178,7 +192,7 @@ public class Complete {
                         // Gaps in implemented classes answer with nothing, so that optional calls do not end the app.
                         stub(r, m, true);
                         m.instructions = new InsnList();
-                        lenient(r, m);
+                        lenient(r, m, false);
                     }
                     c.methods.add(m);
                     members++;

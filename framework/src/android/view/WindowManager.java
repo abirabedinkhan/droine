@@ -2,7 +2,7 @@ package android.view;
 
 import android.os.IBinder;
 
-public class WindowManager implements ViewManager {
+public interface WindowManager extends ViewManager {
     public static class BadTokenException extends RuntimeException { public BadTokenException() {} public BadTokenException(String m) { super(m); } }
     public static class InvalidDisplayException extends RuntimeException { public InvalidDisplayException() {} public InvalidDisplayException(String m) { super(m); } }
     public static class LayoutParams extends ViewGroup.LayoutParams {
@@ -22,10 +22,11 @@ public class WindowManager implements ViewManager {
         public final CharSequence getTitle() { return title; }
         public final int copyFrom(LayoutParams o) { width = o.width; height = o.height; flags = o.flags; gravity = o.gravity; softInputMode = o.softInputMode; x = o.x; y = o.y; type = o.type; dimAmount = o.dimAmount; alpha = o.alpha; return -1; }
     }
-    public Display getDefaultDisplay() { return new Display(); }
-    /** Extra windows are shown centred above the activity. */
-    public void addView(View v, ViewGroup.LayoutParams p) { v.setLayoutParams(p); dev.droine.host.Screen.get().addOverlay(v); }
-    public void updateViewLayout(View v, ViewGroup.LayoutParams p) { v.setLayoutParams(p); }
-    public void removeView(View v) { dev.droine.host.Screen.get().remove(v); }
-    public void removeViewImmediate(View v) { removeView(v); }
+    Display getDefaultDisplay();
+    void removeViewImmediate(View v);
+    default WindowMetrics getCurrentWindowMetrics() {
+        Display d = getDefaultDisplay();
+        return new WindowMetrics(new android.graphics.Rect(0, 0, d.getWidth(), d.getHeight()));
+    }
+    default WindowMetrics getMaximumWindowMetrics() { return getCurrentWindowMetrics(); }
 }

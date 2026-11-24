@@ -13,6 +13,21 @@ public class UnsupportedError extends UnsupportedOperationException {
         if (NOTED.add(api)) android.util.Log.w("droine", "Unsupported: " + api + ": answered with an empty result");
     }
 
+    private static final java.util.Map<Class<?>, Object> INSTANCES = new java.util.concurrent.ConcurrentHashMap<>();
+
+    /** The single instance of a generated manager, made without running a constructor. */
+    public static Object instance(Class<?> c) {
+        return INSTANCES.computeIfAbsent(c, k -> {
+            try {
+                var f = sun.misc.Unsafe.class.getDeclaredField("theUnsafe");
+                f.setAccessible(true);
+                return ((sun.misc.Unsafe) f.get(null)).allocateInstance(k);
+            } catch (ReflectiveOperationException e) {
+                throw new AssertionError(e);
+            }
+        });
+    }
+
     /** Called by generated stubs. */
     public static UnsupportedError stub(String api) {
         UnsupportedError e = new UnsupportedError(api, "not implemented");

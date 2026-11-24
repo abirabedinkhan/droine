@@ -64,7 +64,7 @@ public class Window {
     private WindowManager.LayoutParams live() { return lp; }
     public View peekDecorView() { return getDecorView(); }
     public View getCurrentFocus() { return getDecorView().findFocus(); }
-    public WindowManager getWindowManager() { return new WindowManager(); }
+    public WindowManager getWindowManager() { return new WindowManagerImpl(); }
     public int getStatusBarColor() { return status; }
     public int getNavigationBarColor() { return navigation; }
     public boolean hasFeature(int f) { return false; }

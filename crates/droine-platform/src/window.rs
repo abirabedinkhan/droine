@@ -44,7 +44,8 @@ fn key_code(k: &Key) -> Option<i32> {
             NamedKey::End => 123,
             NamedKey::PageUp => 92,
             NamedKey::PageDown => 93,
-            NamedKey::F1 => 82, // menu
+            NamedKey::F1 => 82,   // menu
+            NamedKey::F12 => 142, // logs the view tree
             _ => return None,
         },
         Key::Character(s) => {

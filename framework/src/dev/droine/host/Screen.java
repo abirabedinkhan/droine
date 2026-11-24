@@ -130,7 +130,17 @@ public final class Screen {
         if (a == MotionEvent.ACTION_UP) touched = null;
     }
 
+    /** Logs the view tree; bound to F12. */
+    private static void dump(View v, String in) {
+        ViewGroup.LayoutParams p = v.getLayoutParams();
+        String id = v.getId() > 0 ? Native.resName(v.getId()) : null;
+        android.util.Log.i("tree", in + v.getClass().getName() + (id == null ? "" : " " + id.substring(id.indexOf('/') + 1)) + " [" + v.getLeft() + "," + v.getTop() + " " + v.getWidth() + "x" + v.getHeight() + "] lp=" + (p == null ? "-" : p.width + "x" + p.height + " " + p.getClass().getSimpleName())
+            + (v.getVisibility() == 0 ? "" : " vis=" + v.getVisibility()) + (v instanceof android.widget.TextView t ? " \"" + t.getText() + "\"" : ""));
+        if (v instanceof ViewGroup g) for (int i = 0; i < g.getChildCount(); i++) dump(g.getChildAt(i), in + "  ");
+    }
+
     public void key(KeyEvent e) {
+        if (e.getKeyCode() == 142 && e.getAction() == 0) { for (Layer x : layers) dump(x.view, ""); return; }
         Layer l = target();
         if (l == null) return;
         if (l.dialog != null) {

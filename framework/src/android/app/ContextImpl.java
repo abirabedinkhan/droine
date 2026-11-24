@@ -46,7 +46,7 @@ final class ContextImpl extends Context {
     @Override public Object getSystemService(String n) {
         switch (n) {
             case LAYOUT_INFLATER_SERVICE: return new LayoutInflater(this);
-            case WINDOW_SERVICE: return new android.view.WindowManager();
+            case WINDOW_SERVICE: return new android.view.WindowManagerImpl();
             case CLIPBOARD_SERVICE: return new ClipboardManager();
             case INPUT_METHOD_SERVICE: return new android.view.inputmethod.InputMethodManager();
             case ACTIVITY_SERVICE: return new ActivityManager();
@@ -54,6 +54,7 @@ final class ContextImpl extends Context {
             case CONNECTIVITY_SERVICE: return new android.net.ConnectivityManager();
             case ALARM_SERVICE: return new AlarmManager();
             case "phone": return new android.telephony.TelephonyManager();
+            case "telephony_subscription_service": return android.telephony.SubscriptionManager.from(this);
             case "account": return android.accounts.AccountManager.get(this);
             case NOTIFICATION_SERVICE: return new NotificationManager();
             default: return generated(n);
@@ -71,20 +72,15 @@ final class ContextImpl extends Context {
             "storagestats", "android.app.usage.StorageStatsManager", "vibrator_manager", "android.os.VibratorManager", "usb", "android.hardware.usb.UsbManager", "locale", "android.app.LocaleManager", "device_policy", "android.app.admin.DevicePolicyManager", "print", "android.print.PrintManager"};
         for (int i = 0; i < l.length; i += 2) NAMES.put(l[i], l[i + 1]);
     }
-    private static final Map<String, Object> GENERATED = new java.util.concurrent.ConcurrentHashMap<>();
     /** A generated manager. Its methods log and answer with nothing. */
     private static Object generated(String n) {
         String cls = NAMES.get(n);
         if (cls == null || n.equals("autofill") || n.equals("fingerprint")) { Log.w("droine", "getSystemService(\"" + n + "\"): not available"); return null; }
-        return GENERATED.computeIfAbsent(cls, k -> {
-            try {
-                var f = sun.misc.Unsafe.class.getDeclaredField("theUnsafe");
-                f.setAccessible(true);
-                return ((sun.misc.Unsafe) f.get(null)).allocateInstance(Class.forName(k));
-            } catch (ReflectiveOperationException e) {
-                throw new AssertionError(e);
-            }
-        });
+        try {
+            return dev.droine.rt.UnsupportedError.instance(Class.forName(cls));
+        } catch (ClassNotFoundException e) {
+            throw new AssertionError(e);
+        }
     }
     @Override public String getSystemServiceName(Class<?> c) {
         for (var e : NAMES.entrySet()) if (e.getValue().equals(c.getName())) return e.getKey();

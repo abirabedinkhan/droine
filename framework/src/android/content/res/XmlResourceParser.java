@@ -1,77 +1,61 @@
 package android.content.res;
 
 import android.util.AttributeSet;
-import android.util.TypedValue;
-import java.nio.ByteBuffer;
-import java.nio.ByteOrder;
-import java.util.ArrayList;
-import java.util.List;
+import org.xmlpull.v1.XmlPullParser;
+import org.xmlpull.v1.XmlPullParserException;
 
-/** Pull parser over the event stream produced by the host. */
-public class XmlResourceParser implements AttributeSet, AutoCloseable {
-    public static final int START_DOCUMENT = 0, END_DOCUMENT = 1, START_TAG = 2, END_TAG = 3, TEXT = 4;
-    private record At(String ns, String name, int id, TypedValue v) {}
-    private final ByteBuffer b;
-    private final Resources res;
-    private List<At> attrs = List.of();
-    private String name, text;
-    private int type = START_DOCUMENT, depth;
-    XmlResourceParser(byte[] data, Resources r) { b = ByteBuffer.wrap(data).order(ByteOrder.LITTLE_ENDIAN); res = r; }
-    public int next() {
-        if (type == END_TAG) depth--;
-        attrs = List.of();
-        if (!b.hasRemaining()) return type = END_DOCUMENT;
-        switch (b.get()) {
-            case 1 -> {
-                name = Resources.str(b);
-                int n = b.getInt();
-                List<At> l = new ArrayList<>(n);
-                for (int i = 0; i < n; i++) {
-                    String ns = Resources.str(b), nm = Resources.str(b);
-                    int id = b.getInt();
-                    TypedValue v = Resources.value(b);
-                    if (v.type == TypedValue.TYPE_REFERENCE) v.resourceId = v.data;
-                    l.add(new At(ns, nm, id, v));
-                }
-                attrs = l;
-                depth++;
-                type = START_TAG;
-            }
-            case 2 -> { name = Resources.str(b); type = END_TAG; }
-            default -> { text = Resources.str(b); type = TEXT; }
-        }
-        return type;
-    }
-    public int nextTag() { int t; do t = next(); while (t == TEXT); return t; }
-    public int getEventType() { return type; }
-    public int getDepth() { return depth; }
-    public String getName() { return name; }
-    public String getText() { return text; }
-    public String getPositionDescription() { return "compiled XML <" + name + ">"; }
-    public int getLineNumber() { return -1; }
-    public void close() {}
+/** Parser of compiled XML, without the checked exceptions of text parsers. */
+public interface XmlResourceParser extends XmlPullParser, AttributeSet, AutoCloseable {
+    int next();
+    int nextTag();
+    int getEventType();
+    void close();
+    String getAttributeNamespace(int i);
+    int getAttributeCount();
+    String getAttributeName(int i);
+    String getAttributeValue(int i);
+    String getAttributeValue(String ns, String n);
+    String getPositionDescription();
     /** Host hook: the typed value of an attribute. */
-    public boolean valueOf(String n, TypedValue out) { At a = find(null, n); if (a != null) out.setTo(a.v); return a != null; }
-    TypedValue typed(int id) { for (At a : attrs) if (a.id == id) return a.v; return null; }
-    private At find(String ns, String n) { for (At a : attrs) if (a.name.equals(n) && (ns == null || ns.equals(a.ns))) return a; return null; }
-    private String text(TypedValue v) {
-        if (v.type == TypedValue.TYPE_REFERENCE) return "@" + v.data;
-        CharSequence c = v.coerceToString();
-        return c == null ? null : c.toString();
+    boolean valueOf(String n, android.util.TypedValue out);
+    default int nextToken() { return next(); }
+    default String nextText() throws XmlPullParserException {
+        if (getEventType() != START_TAG) throw new XmlPullParserException(getPositionDescription() + ": not at a start tag");
+        int t = next();
+        if (t == END_TAG) return "";
+        if (t != TEXT) throw new XmlPullParserException(getPositionDescription() + ": no text");
+        String s = getText();
+        if (next() != END_TAG) throw new XmlPullParserException(getPositionDescription() + ": text not followed by end tag");
+        return s;
     }
-    public int getAttributeCount() { return attrs.size(); }
-    public String getAttributeName(int i) { return attrs.get(i).name; }
-    public String getAttributeNamespace(int i) { return attrs.get(i).ns; }
-    public String getAttributeValue(int i) { return text(attrs.get(i).v); }
-    public String getAttributeValue(String ns, String n) { At a = find(ns, n); return a == null ? null : text(a.v); }
-    public int getAttributeNameResource(int i) { return attrs.get(i).id; }
-    public int getAttributeResourceValue(int i, int d) { TypedValue v = attrs.get(i).v; return v.type == TypedValue.TYPE_REFERENCE ? v.data : d; }
-    public int getAttributeResourceValue(String ns, String n, int d) { At a = find(ns, n); return a != null && a.v.type == TypedValue.TYPE_REFERENCE ? a.v.data : d; }
-    public int getAttributeIntValue(String ns, String n, int d) { At a = find(ns, n); return a != null && a.v.type >= 16 ? a.v.data : d; }
-    public boolean getAttributeBooleanValue(String ns, String n, boolean d) { At a = find(ns, n); return a != null && a.v.type >= 16 ? a.v.data != 0 : d; }
-    public float getAttributeFloatValue(String ns, String n, float d) { At a = find(ns, n); return a == null ? d : a.v.type == TypedValue.TYPE_FLOAT ? a.v.getFloat() : d; }
-    public int getStyleAttribute() { At a = find("", "style"); return a == null ? 0 : a.v.data; }
-    public String getIdAttribute() { return getAttributeValue(null, "id"); }
-    public String getClassAttribute() { return getAttributeValue("", "class"); }
-    Resources resources() { return res; }
+    default void require(int t, String ns, String n) throws XmlPullParserException {
+        if (t != getEventType() || ns != null && !ns.equals(getNamespace()) || n != null && !n.equals(getName())) throw new XmlPullParserException("expected " + TYPES[t] + getPositionDescription());
+    }
+    default void setFeature(String n, boolean b) throws XmlPullParserException { if (!b || !getFeature(n)) throw new XmlPullParserException("Unsupported feature: " + n); }
+    default boolean getFeature(String n) { return FEATURE_PROCESS_NAMESPACES.equals(n) || FEATURE_REPORT_NAMESPACE_ATTRIBUTES.equals(n); }
+    default void setProperty(String n, Object v) throws XmlPullParserException { throw new XmlPullParserException("setProperty() not supported"); }
+    default Object getProperty(String n) { return null; }
+    default void setInput(java.io.Reader r) throws XmlPullParserException { throw new XmlPullParserException("setInput() not supported"); }
+    default void setInput(java.io.InputStream i, String e) throws XmlPullParserException { throw new XmlPullParserException("setInput() not supported"); }
+    default void defineEntityReplacementText(String n, String t) throws XmlPullParserException { throw new XmlPullParserException("defineEntityReplacementText() not supported"); }
+    default String getInputEncoding() { return null; }
+    default int getNamespaceCount(int d) throws XmlPullParserException { throw new XmlPullParserException("getNamespaceCount() not supported"); }
+    default String getNamespacePrefix(int p) throws XmlPullParserException { throw new XmlPullParserException("getNamespacePrefix() not supported"); }
+    default String getNamespaceUri(int p) throws XmlPullParserException { throw new XmlPullParserException("getNamespaceUri() not supported"); }
+    default String getNamespace(String p) { throw new RuntimeException("getNamespace() not supported"); }
+    default String getNamespace() { return ""; }
+    default String getPrefix() { throw new RuntimeException("getPrefix not supported"); }
+    default int getColumnNumber() { return -1; }
+    default boolean isWhitespace() { return false; }
+    default boolean isEmptyElementTag() { return false; }
+    default boolean isAttributeDefault(int i) { return false; }
+    default String getAttributePrefix(int i) { throw new RuntimeException("getAttributePrefix not supported"); }
+    default String getAttributeType(int i) { return "CDATA"; }
+    default char[] getTextCharacters(int[] p) {
+        String t = getText();
+        if (t == null) return null;
+        p[0] = 0;
+        p[1] = t.length();
+        return t.toCharArray();
+    }
 }

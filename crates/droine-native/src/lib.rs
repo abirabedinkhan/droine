@@ -13,6 +13,7 @@ mod files;
 pub mod fmt;
 pub mod jni;
 pub mod libc;
+mod net;
 pub mod rt;
 mod simd;
 

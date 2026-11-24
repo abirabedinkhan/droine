@@ -41,6 +41,14 @@ public class ProgressBar extends View {
         setMeasuredDimension(resolveSize(Math.max(getSuggestedMinimumWidth(), (bar ? 4 * s : s) + getPaddingLeft() + getPaddingRight()), w), resolveSize(Math.max(getSuggestedMinimumHeight(), s + getPaddingTop() + getPaddingBottom()), h));
     }
     @Override protected void onDraw(Canvas c) {
+        android.graphics.drawable.Drawable own = spin ? spinner : progressDrawable;
+        if (own != null) {
+            own.setLevel(spin ? (int) (SystemClock.uptimeMillis() % 1400 * 10000 / 1400) : (int) (fraction() * 10000));
+            own.setBounds(getPaddingLeft(), getPaddingTop(), getWidth() - getPaddingRight(), getHeight() - getPaddingBottom());
+            own.draw(c);
+            if (spin && isShown()) postInvalidateDelayed(33);
+            return;
+        }
         Paint p = new Paint();
         float l = getPaddingLeft(), r = getWidth() - getPaddingRight(), cy = getHeight() / 2f, t = dp(2);
         float phase = SystemClock.uptimeMillis() % 1400 / 1400f;
@@ -59,4 +67,17 @@ public class ProgressBar extends View {
         }
         if (spin && isShown()) postInvalidateDelayed(33);
     }
+    private android.graphics.drawable.Drawable progressDrawable, spinner;
+    private int secondary, min;
+    public android.graphics.drawable.Drawable getProgressDrawable() { return progressDrawable; }
+    public void setProgressDrawable(android.graphics.drawable.Drawable d) { progressDrawable = d; if (d != null) d.setCallback(this); invalidate(); }
+    public android.graphics.drawable.Drawable getIndeterminateDrawable() { return spinner; }
+    public void setIndeterminateDrawable(android.graphics.drawable.Drawable d) { spinner = d; if (d != null) d.setCallback(this); invalidate(); }
+    public int getSecondaryProgress() { return secondary; }
+    public void setSecondaryProgress(int p) { secondary = p; invalidate(); }
+    public int getMin() { return min; }
+    public void setMin(int m) { min = m; }
+    public final void incrementSecondaryProgressBy(int d) { setSecondaryProgress(secondary + d); }
+    public void setProgressTintList(android.content.res.ColorStateList c) {}
+    public void setIndeterminateTintList(android.content.res.ColorStateList c) {}
 }

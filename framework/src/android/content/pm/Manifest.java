@@ -15,6 +15,8 @@ public final class Manifest {
     public final Map<String, ServiceInfo> services = new LinkedHashMap<>();
     public final Map<String, ProviderInfo> providers = new LinkedHashMap<>();
     public final Map<String, List<IntentFilter>> filters = new LinkedHashMap<>();
+    /** Whether plain HTTP is permitted; a network security configuration is taken as permission. */
+    public boolean cleartext;
     private static Manifest instance;
     public static synchronized Manifest get() { if (instance == null) instance = new Manifest(); return instance; }
     private static String p(String k) { return System.getProperty("droine." + k); }
@@ -42,7 +44,7 @@ public final class Manifest {
             String name = x.getAttributeValue(null, "name");
             switch (tag) {
                 case "uses-sdk" -> app.minSdkVersion = x.getAttributeIntValue(null, "minSdkVersion", 1);
-                case "application" -> { inApp = true; cur = app; app.icon = x.getAttributeResourceValue(null, "icon", 0); app.labelRes = x.getAttributeResourceValue(null, "label", 0); }
+                case "application" -> { inApp = true; cur = app; cleartext = x.getAttributeResourceValue(null, "networkSecurityConfig", 0) != 0 || x.getAttributeBooleanValue(null, "usesCleartextTraffic", app.targetSdkVersion < 28); app.icon = x.getAttributeResourceValue(null, "icon", 0); app.labelRes = x.getAttributeResourceValue(null, "label", 0); }
                 case "activity", "activity-alias", "receiver" -> {
                     ActivityInfo i = new ActivityInfo();
                     cur = fill(i, x, name);

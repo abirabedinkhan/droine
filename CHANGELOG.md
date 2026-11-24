@@ -1,6 +1,8 @@
 # Changelog
 
 ## Unreleased
+- Native TCP/UDP sockets and name lookup; Android cipher names; bitmap canvas; more drawables; view animations; notification objects; window insets; velocity tracking. imo stays open on its sign-up screen, and its help and language screens open.
+- Fixed: `WindowManager` and `XmlResourceParser` are interfaces, as apps expect.
 - Workspace, shared error types, CI and pinned tool downloads.
 - L0: APK container, AXML, resources.arsc, signature detection, icon lookup.
 - L1: DEX 035-041 parser with checksum verification and a disassembler.
