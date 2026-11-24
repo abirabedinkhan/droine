@@ -1,3 +1,69 @@
 # Droine
 
-Android-to-Windows translation layer (under construction).
+**Run Android apps on Windows without an emulator, a VM or a system image.**
+
+![status](https://img.shields.io/badge/status-early%20prototype-orange) ![licence](https://img.shields.io/badge/licence-MIT%20OR%20Apache--2.0-blue)
+
+`droine build my_app.apk` translates an app's DEX code to JVM classes and produces a normal Windows
+installer. The installed app opens in its own window, on a small bundled OpenJDK and an original
+implementation of the `android.*` API.
+
+```
+ my_app.apk
+     |  L0 droine-apk         zip, binary XML, resources.arsc
+     |  L1 droine-translate   DEX -> verified JVM classes
+     |  L6 droine-installer   payload + stub = my_app_installer.exe
+     v
+ +--------------------------------------------------------------+
+ | app classes (translated)        | base.apk resources         |
+ +---------------------------------+----------------------------+
+ | L3 framework (Java, android.*)                               |
+ +--------------------------------------------------------------+
+ | L2 droine-runtime (OpenJDK 21)  | L4 droine-native (partial) |
+ +---------------------------------+----------------------------+
+ | L5 droine-platform (winit, tiny-skia, cosmic-text)           |
+ +--------------------------------------------------------------+
+```
+
+> **Security:** Droine is not a sandbox. A translated app runs with your full user rights. Only
+> build and run apps you trust. See [docs/SECURITY.md](docs/SECURITY.md).
+
+## Quick start (Windows x64, Rust stable, MSVC build tools)
+
+```
+cargo xtask dist                       # downloads a pinned JDK, builds everything into .tools/home
+.tools\home\droine doctor
+.tools\home\droine run   tests\fixtures\demo.apk
+.tools\home\droine build tests\fixtures\demo.apk -o out
+out\demo_installer.exe                 # or /S for silent
+```
+
+`cargo install --path crates/droine-cli` also works; set `DROINE_HOME` to the `.tools/home` folder.
+
+## Status
+
+| Area | State |
+|---|---|
+| APK, AXML, resources.arsc | Working; signatures detected, not verified |
+| DEX 035-041, all opcodes | Working; R8 itself translates and self-compiles to identical output |
+| Lifecycle, intents, handlers, preferences, assets, resources, themes | Working subset |
+| Classic views, layouts, menus, dialogs, lists, drawables, animation | Working subset |
+| Installer, upgrade, uninstall, shared runtime | Working |
+| androidx / Material / Compose apps | Not yet: about 1100 missing APIs in a typical androidx app |
+| SQLite, WebView, media, notifications, content providers, fragments | Missing |
+| Native libraries (any ABI), games, OpenGL ES, Vulkan | Not supported; clear error at build time |
+| Google Play Services, Play Integrity, FCM, DRM | Not supported, and no bypass is attempted |
+
+`droine build --report r.json` lists every API an app uses that Droine lacks, before you run it.
+Details: [docs/COMPATIBILITY.md](docs/COMPATIBILITY.md), [docs/ROADMAP.md](docs/ROADMAP.md).
+
+## Documentation
+
+[Overview](docs/OVERVIEW.md), [design](docs/DESIGN.md), [AOSP map](docs/AOSP-MAP.md),
+[testing](docs/TESTING.md), [contributing](CONTRIBUTING.md).
+
+## Licence and legal
+
+MIT or Apache-2.0, at your option. Third-party notices are in [NOTICE](NOTICE). Droine contains no
+code from Android Translation Layer or WSA. Only translate apps you own or have the right to use.
+Android is a trademark of Google LLC; Droine is not affiliated with Google.

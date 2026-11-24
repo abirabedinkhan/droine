@@ -1,0 +1,47 @@
+# Compatibility
+
+`droine build --report` is authoritative for a given app. Statuses: Implemented, Partial, Stub
+(accepts calls, has no effect), Missing.
+
+| API | Status | Notes |
+|---|---|---|
+| `java.*`, `javax.*` | Implemented | OpenJDK 21, modules in L2; calls into these are not checked by the report |
+| `android.app.Activity`, `Application` | Partial | Full lifecycle, results, recreate, one task. `setRequestedOrientation`, transitions: Stub |
+| `android.app.Dialog`, `AlertDialog` | Partial | Buttons, lists, views; `setIcon`: Stub |
+| `android.app.ActionBar`, menus | Partial | Titles, actions, overflow; no tabs, `Toolbar` missing |
+| `android.app.Service` | Partial | Started and bound, in process |
+| Fragments, `PendingIntent`, notifications, alarms, jobs | Missing | |
+| `android.content.Intent`, `Bundle`, `Parcel`, `Uri` | Implemented | Parcel follows AOSP's layout for primitives, strings and arrays; not verified byte for byte |
+| `BroadcastReceiver` | Partial | Dynamic only |
+| `ContentProvider`, `ContentResolver` | Missing | |
+| `SharedPreferences` | Implemented | Android XML format; `apply` writes synchronously |
+| `Resources`, themes, styles, plurals | Partial | English plural rule; locale fixed to `en`; few framework resources |
+| `PackageManager` | Partial | Knows only the app itself |
+| Permissions | Implemented | Prompt per permission; headless runs deny |
+| System services | Partial | inflater, window, clipboard, input method (Stub); others log an error and return null |
+| `android.os.Handler`, `Looper`, `AsyncTask`, `HandlerThread` | Implemented | |
+| `android.graphics.Canvas`, `Paint`, `Path`, `Matrix` | Partial | Linear gradients; no blend modes, colour filters, layers, caps/joins, bitmap canvas |
+| `Bitmap`, `BitmapFactory` | Partial | Decode PNG, JPEG, WebP, GIF, BMP; no encode |
+| Drawables | Partial | shape, vector, selector, layer-list, ripple (static), bitmap; no animation, nine-patch, inset values |
+| `View`, `ViewGroup` | Partial | Single pointer; `alpha` is not applied except when fully transparent; elevation, accessibility, RTL, hardware layers: Stub |
+| Widgets | Partial | TextView, EditText, Button, ImageView, CheckBox, RadioButton, Switch, ToggleButton, ProgressBar, SeekBar, Spinner, ListView, ScrollView, Linear/Relative/FrameLayout |
+| Spans, `Html` | Partial | Text only, styling dropped |
+| IME | Partial | Committed text; no composition preview |
+| Animators, `ViewPropertyAnimator`, `Choreographer` | Partial | 60 Hz timer; no AnimatorSet |
+| SQLite, WebView, media, camera, sensors, location | Missing | |
+| `com.google.android.gms` | Missing | The stub package from the brief is not written |
+| JNI, NDK, OpenGL ES, Vulkan | Missing | Build stops with an error |
+
+## Apps
+
+Built, not run (third-party code was not executed on the development machine):
+
+| App (F-Droid) | Methods | Untranslated | Missing APIs |
+|---|---|---|---|
+| org.billthefarmer.crossword | 130 | 0 | 4 |
+| org.billthefarmer.scope | 164 | 0 | 20 |
+| org.billthefarmer.currency | 2088 | 0 | 46 |
+| org.billthefarmer.notes | 1996 | 0 | 55 |
+| org.secuso.privacyfriendlydicer (androidx) | 12157 | 0 | 1116 |
+
+Built and run: `tests/fixtures/demo.apk` (this repository).
