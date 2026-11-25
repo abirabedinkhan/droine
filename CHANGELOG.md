@@ -1,6 +1,7 @@
 # Changelog
 
 ## Unreleased
+- Fixed: touch delegates (AOSP's) no longer end the app.
 - Fixed: native event loops miss connections closed by the server and spin; epoll honours edge-triggered and one-shot modes and forgets closed descriptors.
 - Scenes and transitions change content; dialogs honour gravity, dimming, outside presses, callbacks and animations; PopupWindow; outline clipping; accessibility node descriptions; `DROINE_OFFLINE` for native code.
 - Fixed: missing `Gravity`, `Rect` and `RectF` members (now AOSP's), `computeScroll`, doubled edit lines.
