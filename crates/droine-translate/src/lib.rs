@@ -272,6 +272,11 @@ fn class(
     let mut cw = ClassWriter::default();
     let iface = c.access & 0x200 != 0;
     cw.access = (c.access & 0x7611) as u16 | if iface { 0x400 } else { 0x20 };
+    // Shrinkers leave nested classes that are public by name only. The JVM's proxies believe the
+    // name and then fail to access the class.
+    if inner_class(d, c).is_some_and(|(f, _)| f & 5 != 0) {
+        cw.access |= 1;
+    }
     cw.this = cw.pool.class(name)?;
     let sup = c.superclass.as_deref().map_or("java/lang/Object", internal);
     cw.sup = cw.pool.class(sup)?;

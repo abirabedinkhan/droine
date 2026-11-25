@@ -40,6 +40,14 @@ fn run() -> Res<i32> {
         std::fs::create_dir_all(data.join(d))?;
     }
     let apk = Apk::open(std::fs::read(app.join("base.apk"))?)?;
+    // The logs of earlier runs stay for a while.
+    for i in (1..4).rev() {
+        let name = |n: i32| match n {
+            0 => data.join("logcat.log"),
+            n => data.join(format!("logcat.{n}.log")),
+        };
+        let _ = std::fs::rename(name(i - 1), name(i));
+    }
     let log = std::fs::File::create(data.join("logcat.log")).ok();
     droine_platform::install(apk, log);
 

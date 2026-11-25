@@ -48,10 +48,17 @@ fn fail(env: &mut JNIEnv, t: Trap) {
     if let Trap::Exit(n) = t {
         std::process::exit(n);
     }
+    if let Trap::Missing(n) = &t {
+        j::rt_log(&format!("native function {n}: not implemented"));
+    }
     let pending = env.exception_check().unwrap_or(false);
     if !pending {
         let _ = env.throw_new(
-            "java/lang/InternalError",
+            // What is missing can be caught by apps that expect failures.
+            match t {
+                Trap::Missing(_) => "dev/droine/rt/MissingNativeException",
+                _ => "java/lang/InternalError",
+            },
             format!("native code: {}", describe(&t)),
         );
     }

@@ -13,7 +13,7 @@ public final class Main {
     private Main() {}
 
     public static void main(String[] args) {
-        Thread.setDefaultUncaughtExceptionHandler((t, e) -> crash(t, e));
+        watchCrashes();
         // Values every ART device reports; libraries use them to detect native multidex.
         System.setProperty("java.vm.version", "2.1.0");
         System.setProperty("java.vm.name", "Dalvik");
@@ -34,7 +34,41 @@ public final class Main {
         }
     }
 
+    private static volatile boolean crashed;
+    private static Throwable last;
+    /** Host hook: the exit code of an app that ends itself. */
+    public static int exitCode() { return crashed ? 1 : 0; }
+    /** Reports an error and lets the app's own handler deal with it. */
+    private static final class Reporter implements Thread.UncaughtExceptionHandler {
+        final Thread.UncaughtExceptionHandler app;
+        Reporter(Thread.UncaughtExceptionHandler a) { app = a; }
+        public void uncaughtException(Thread t, Throwable e) {
+            report(t, e);
+            if (app != null) app.uncaughtException(t, e);
+            else Runtime.getRuntime().halt(1);
+        }
+    }
+    /** Apps replace the handler and then end without a word, so theirs is wrapped. */
+    private static void watchCrashes() {
+        Thread.setDefaultUncaughtExceptionHandler(new Reporter(null));
+        Thread w = new Thread(() -> {
+            while (true) {
+                Thread.UncaughtExceptionHandler h = Thread.getDefaultUncaughtExceptionHandler();
+                if (!(h instanceof Reporter)) Thread.setDefaultUncaughtExceptionHandler(new Reporter(h));
+                try { Thread.sleep(250); } catch (InterruptedException e) { return; }
+            }
+        }, "droine-watch");
+        w.setDaemon(true);
+        w.start();
+    }
     private static void crash(Thread t, Throwable e) {
+        report(t, e);
+        Runtime.getRuntime().halt(1);
+    }
+    private static synchronized void report(Thread t, Throwable e) {
+        if (e == last) return;
+        last = e;
+        crashed = true;
         StringWriter w = new StringWriter();
         e.printStackTrace(new PrintWriter(w));
         String report = "droine crash report\npackage: " + System.getProperty("droine.package") + "\nversion: "
@@ -48,6 +82,5 @@ public final class Main {
         } catch (java.io.IOException io) {
             Log.e("droine", "cannot write crash report: " + io);
         }
-        Runtime.getRuntime().halt(1);
     }
 }
