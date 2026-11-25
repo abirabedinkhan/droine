@@ -45,7 +45,7 @@ public class View implements Drawable.Callback, KeyEvent.Callback {
     private int id = NO_ID, visibility, left, top, right, bottom, mw, mh, minW, minH, oldW = -1, oldH = -1, sx, sy;
     int pl, pt, pr, pb;
     private Drawable bg;
-    private boolean enabled = true, clickable, longClickable, focusable, focusTouch, pressed, selected, activated, forced = true, longFired, attached, willNotDraw;
+    private boolean enabled = true, clickable, longClickable, focusable, focusTouch, pressed, selected, activated, forced = true, layoutDue, laidOut, longFired, attached, willNotDraw;
     private float alpha = 1, tx, ty, scx = 1, scy = 1, rot, pivotX = Float.NaN, pivotY = Float.NaN, elevation;
     private Object tag;
     private java.util.Map<Integer, Object> tags;
@@ -58,7 +58,8 @@ public class View implements Drawable.Callback, KeyEvent.Callback {
     private java.util.List<OnLayoutChangeListener> layoutListeners;
     private java.util.List<OnAttachStateChangeListener> attachListeners;
     private ViewTreeObserver observer;
-    private ViewGroup.LayoutParams lp;
+    ViewGroup.LayoutParams lp;
+    private int lastW = Integer.MIN_VALUE, lastH = Integer.MIN_VALUE;
     private final Runnable longPress = () -> { if (pressed && performLongClick()) longFired = true; };
     private float downX, downY;
 
@@ -165,13 +166,23 @@ public class View implements Drawable.Callback, KeyEvent.Callback {
     protected boolean verifyDrawable(Drawable d) { return d == bg || d == foreground; }
     public void requestLayout() {
         forced = true;
+        Screen.get().duringLayout(this);
         // A parent that already waits for layout is not told again: containers react by asking others.
         if (parent != null && !parent.isLayoutRequested()) parent.requestLayout();
         else Screen.get().requestLayout();
     }
     public void forceLayout() { forced = true; }
+    /** True if neither the view nor one around it is gone. */
+    public boolean hostPlaced() {
+        for (View v = this; v != null; v = v.parent) if (v.visibility == GONE) return false;
+        return true;
+    }
+    /** Marks the view and all around it, whatever they were told before. */
+    public void hostForceUp() {
+        for (View v = this; v != null; v = v.parent) v.forced = true;
+    }
     public boolean isLayoutRequested() { return forced; }
-    public boolean isInLayout() { return false; }
+    public boolean isInLayout() { return Screen.get().inLayout(); }
     public void setWillNotDraw(boolean b) { willNotDraw = b; }
     public void setLayerType(int t, Paint p) {}
     public boolean isInEditMode() { return false; }
@@ -264,7 +275,16 @@ public class View implements Drawable.Callback, KeyEvent.Callback {
     public void getHitRect(Rect r) { r.set(left, top, right, bottom); }
 
     // Layout.
-    public final void measure(int w, int h) { if (lp != null && forced) lp.resolveLayoutDirection(getLayoutDirection()); onMeasure(w, h); }
+    public final void measure(int w, int h) {
+        boolean fits = MeasureSpec.getMode(w) == MeasureSpec.EXACTLY && MeasureSpec.getMode(h) == MeasureSpec.EXACTLY && getMeasuredWidth() == MeasureSpec.getSize(w) && getMeasuredHeight() == MeasureSpec.getSize(h);
+        boolean first = lastW == Integer.MIN_VALUE;
+        if (!forced && !first && (w == lastW && h == lastH || fits)) { lastW = w; lastH = h; return; }
+        if (lp != null && forced) lp.resolveLayoutDirection(getLayoutDirection());
+        onMeasure(w, h);
+        layoutDue = true;
+        lastW = w;
+        lastH = h;
+    }
     protected void onMeasure(int w, int h) { setMeasuredDimension(getDefaultSize(getSuggestedMinimumWidth(), w), getDefaultSize(getSuggestedMinimumHeight(), h)); }
     protected final void setMeasuredDimension(int w, int h) { mw = w; mh = h; }
     protected int getSuggestedMinimumWidth() { return bg == null ? minW : Math.max(minW, bg.getMinimumWidth()); }
@@ -284,16 +304,21 @@ public class View implements Drawable.Callback, KeyEvent.Callback {
         left = l; top = t; right = r; bottom = b;
         int w = r - l, h = b - t;
         if (w != oldW || h != oldH) { int pw = Math.max(0, oldW), ph = Math.max(0, oldH); oldW = w; oldH = h; onSizeChanged(w, h, pw, ph); }
-        onLayout(changed, l, t, r, b);
+        boolean due = changed || layoutDue;
+        if (due) {
+            onLayout(changed, l, t, r, b);
+            layoutDue = false;
+        }
         forced = false;
-        if (layoutListeners != null) for (OnLayoutChangeListener x : new java.util.ArrayList<>(layoutListeners)) x.onLayoutChange(this, l, t, r, b, ol, ot, or, ob);
+        laidOut = true;
+        if (due && layoutListeners != null) for (OnLayoutChangeListener x : new java.util.ArrayList<>(layoutListeners)) x.onLayoutChange(this, l, t, r, b, ol, ot, or, ob);
     }
     protected void onLayout(boolean c, int l, int t, int r, int b) {}
     protected void onSizeChanged(int w, int h, int ow, int oh) {}
     protected void onFinishInflate() {}
     public void addOnLayoutChangeListener(OnLayoutChangeListener l) { if (layoutListeners == null) layoutListeners = new java.util.ArrayList<>(); layoutListeners.add(l); }
     public void removeOnLayoutChangeListener(OnLayoutChangeListener l) { if (layoutListeners != null) layoutListeners.remove(l); }
-    public boolean isLaidOut() { return !forced; }
+    public boolean isLaidOut() { return laidOut; }
 
     // Attachment.
     public boolean isAttachedToWindow() { return attached; }

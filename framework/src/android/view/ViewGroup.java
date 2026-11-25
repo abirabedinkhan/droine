@@ -67,15 +67,18 @@ public abstract class ViewGroup extends View implements ViewParent, ViewManager 
     public void addView(View v, int w, int h) { LayoutParams p = generateDefaultLayoutParams(); p.width = w; p.height = h; addView(v, -1, p); }
     public void addView(View v, LayoutParams p) { addView(v, -1, p); }
     public void addView(View v, int i, LayoutParams p) {
-        insert(v, i, p);
+        if (v != null) v.requestLayout();
+        insert(v, i, p, true);
         requestLayout();
     }
     /** Apps override the public methods to call the InLayout ones, so those must not call back. */
-    private void insert(View v, int i, LayoutParams p) {
+    private void insert(View v, int i, LayoutParams p, boolean tell) {
         if (v == null) throw new IllegalArgumentException("Cannot add a null child view to a ViewGroup");
         if (v.parent != null) throw new IllegalStateException("The specified child already has a parent. You must call removeView() on the child's parent first.");
         v.parent = this;
-        v.setLayoutParams(checkLayoutParams(p) ? p : generateLayoutParams(p));
+        LayoutParams own = checkLayoutParams(p) ? p : generateLayoutParams(p);
+        if (tell) v.setLayoutParams(own);
+        else { v.lp = own; own.resolveLayoutDirection(v.getLayoutDirection()); }
         kids.add(i < 0 ? kids.size() : i, v);
         if (isAttachedToWindow()) v.dispatchAttachedToWindow();
         onViewAdded(v);
@@ -182,8 +185,8 @@ public abstract class ViewGroup extends View implements ViewParent, ViewManager 
         return f != null && f.dispatchKeyEvent(e) || super.dispatchKeyEvent(e);
     }
     protected boolean addViewInLayout(View v, int i, LayoutParams p) { return addViewInLayout(v, i, p, false); }
-    protected boolean addViewInLayout(View v, int i, LayoutParams p, boolean noLayout) { insert(v, i, p); if (!noLayout) v.forceLayout(); return true; }
-    protected void attachViewToParent(View v, int i, LayoutParams p) { v.parent = this; v.setLayoutParams(p); kids.add(i < 0 ? kids.size() : i, v); invalidate(); }
+    protected boolean addViewInLayout(View v, int i, LayoutParams p, boolean noLayout) { insert(v, i, p, false); if (!noLayout) v.forceLayout(); return true; }
+    protected void attachViewToParent(View v, int i, LayoutParams p) { v.parent = this; v.lp = p; kids.add(i < 0 ? kids.size() : i, v); invalidate(); }
     protected void detachViewFromParent(View v) { int i = kids.indexOf(v); if (i >= 0) detachViewFromParent(i); }
     /** A press continues if the view comes back, as it does when a list is laid out again. */
     protected void detachViewFromParent(int i) { View v = kids.remove(i); v.parent = null; }

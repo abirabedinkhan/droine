@@ -59,7 +59,7 @@ public class TableLayout extends LinearLayout {
             if (total > room) share(widths, room - total, shrink, shrinkAll);
             else if (MeasureSpec.getMode(w) == MeasureSpec.EXACTLY || stretchAll || stretch.size() > 0) share(widths, room - total, stretch, stretchAll);
         }
-        for (int i = 0; i < getChildCount(); i++) if (getChildAt(i) instanceof TableRow r) r.setWidths(widths);
+        for (int i = 0; i < getChildCount(); i++) if (getChildAt(i) instanceof TableRow r) { r.setWidths(widths); r.forceLayout(); }
         super.onMeasure(w, h);
     }
     /** Spreads a surplus or a shortage over some of the columns. */

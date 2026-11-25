@@ -37,6 +37,24 @@ public final class Screen {
         long wait = Math.max(0, lastFrame + 16 - SystemClock.uptimeMillis());
         handler.postDelayed(this::frame, wait);
     }
+    /** Views that asked for layout while it was going on. */
+    private final java.util.Set<View> late = new java.util.LinkedHashSet<>();
+    private boolean inLayout;
+    public boolean inLayout() { return inLayout; }
+    public void duringLayout(View v) { if (inLayout && v.isAttachedToWindow()) late.add(v); }
+    private void layoutAll(int w, int h) {
+        layoutDirty = false;
+        inLayout = true;
+        try { for (Layer l : new ArrayList<>(layers)) layout(l, w, h); } finally { inLayout = false; }
+        layoutDirty = false;
+        for (View v : late) {
+            // Those that got laid out after they asked have what they wanted.
+            if (!v.isAttachedToWindow() || !v.isLayoutRequested() || !v.hostPlaced()) continue;
+            v.hostForceUp();
+            layoutDirty = true;
+        }
+        late.clear();
+    }
     public void requestLayout() { layoutDirty = true; invalidate(); }
     public void resize() { for (Layer l : layers) l.view.forceLayout(); requestLayout(); }
 
@@ -155,8 +173,7 @@ public final class Screen {
         int w = Resources.getSystem().getDisplayMetrics().widthPixels, h = Resources.getSystem().getDisplayMetrics().heightPixels;
         if (w == 0) return;
         if (layoutDirty) {
-            layoutDirty = false;
-            for (Layer l : new ArrayList<>(layers)) layout(l, w, h);
+            layoutAll(w, h);
             for (Layer l : new ArrayList<>(layers)) if (!l.ghost && shown(l)) l.view.getViewTreeObserver().dispatchOnGlobalLayout();
             relayout(w, h);
         }
@@ -189,8 +206,7 @@ public final class Screen {
     /** Takes in what listeners changed, so that it is not seen half done. */
     private void relayout(int w, int h) {
         if (!layoutDirty) return;
-        layoutDirty = false;
-        for (Layer l : new ArrayList<>(layers)) layout(l, w, h);
+        layoutAll(w, h);
     }
     private static void layout(Layer l, int w, int h) {
         View v = l.view;
