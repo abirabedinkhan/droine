@@ -74,9 +74,13 @@ public class RelativeLayout extends ViewGroup {
         p.r = p.l + mw;
         p.b = p.t + mh;
     }
+    /** Stands for a side without limit. */
+    private static final int FREE = 1 << 20;
     private static int spec(int a, int b, int dim, int size, int before, int after) {
-        if (a >= 0 && b >= 0 && dim < 0) return MeasureSpec.makeMeasureSpec(Math.max(0, b - a), MeasureSpec.EXACTLY);
+        if (a >= 0 && b >= 0 && dim < 0 && size != FREE) return MeasureSpec.makeMeasureSpec(Math.max(0, b - a), MeasureSpec.EXACTLY);
         if (dim >= 0) return MeasureSpec.makeMeasureSpec(dim, MeasureSpec.EXACTLY);
+        // Without a limit a child takes its natural size; the second pass stretches it.
+        if (size == FREE) return MeasureSpec.makeMeasureSpec(0, MeasureSpec.UNSPECIFIED);
         int room = Math.max(0, (b >= 0 ? b : size - after) - (a >= 0 ? a : before));
         return MeasureSpec.makeMeasureSpec(room, dim == -1 ? MeasureSpec.EXACTLY : MeasureSpec.AT_MOST);
     }
@@ -85,7 +89,7 @@ public class RelativeLayout extends ViewGroup {
         for (int i = 0; i < getChildCount(); i++) if (getChildAt(i).getVisibility() != GONE) place(getChildAt(i), done, w, h, ws, hs);
     }
     @Override protected void onMeasure(int ws, int hs) {
-        int w = MeasureSpec.getMode(ws) == 0 ? 1 << 20 : MeasureSpec.getSize(ws), h = MeasureSpec.getMode(hs) == 0 ? 1 << 20 : MeasureSpec.getSize(hs);
+        int w = MeasureSpec.getMode(ws) == 0 ? FREE : MeasureSpec.getSize(ws), h = MeasureSpec.getMode(hs) == 0 ? FREE : MeasureSpec.getSize(hs);
         pass(w, h, ws, hs);
         int mw = 0, mh = 0;
         for (int i = 0; i < getChildCount(); i++) {
@@ -93,8 +97,8 @@ public class RelativeLayout extends ViewGroup {
             if (v.getVisibility() == GONE) continue;
             LayoutParams p = (LayoutParams) v.getLayoutParams();
             // Edges tied to the far side of the parent do not add to a wrapped size.
-            boolean far = p.rule(ALIGN_PARENT_RIGHT, ALIGN_PARENT_END) != 0 || p.rules[CENTER_HORIZONTAL] != 0 || p.rules[CENTER_IN_PARENT] != 0;
-            boolean low = p.rules[ALIGN_PARENT_BOTTOM] != 0 || p.rules[CENTER_VERTICAL] != 0 || p.rules[CENTER_IN_PARENT] != 0;
+            boolean far = p.rule(ALIGN_PARENT_RIGHT, ALIGN_PARENT_END) != 0 || p.rules[CENTER_HORIZONTAL] != 0 || p.rules[CENTER_IN_PARENT] != 0 || w == FREE && p.r > FREE / 4;
+            boolean low = p.rules[ALIGN_PARENT_BOTTOM] != 0 || p.rules[CENTER_VERTICAL] != 0 || p.rules[CENTER_IN_PARENT] != 0 || h == FREE && p.b > FREE / 4;
             mw = Math.max(mw, (far ? v.getMeasuredWidth() + p.leftMargin + getPaddingLeft() : p.r) + p.rightMargin + getPaddingRight());
             mh = Math.max(mh, (low ? v.getMeasuredHeight() + p.topMargin + getPaddingTop() : p.b) + p.bottomMargin + getPaddingBottom());
         }
