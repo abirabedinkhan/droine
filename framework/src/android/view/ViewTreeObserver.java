@@ -10,6 +10,7 @@ public final class ViewTreeObserver {
     final List<OnGlobalLayoutListener> layout = new ArrayList<>();
     final List<OnPreDrawListener> pre = new ArrayList<>();
     public void addOnGlobalLayoutListener(OnGlobalLayoutListener l) { layout.add(l); }
+    public void removeGlobalOnLayoutListener(OnGlobalLayoutListener l) { removeOnGlobalLayoutListener(l); }
     public void removeOnGlobalLayoutListener(OnGlobalLayoutListener l) { layout.remove(l); }
     public void addOnPreDrawListener(OnPreDrawListener l) { pre.add(l); }
     public void removeOnPreDrawListener(OnPreDrawListener l) { pre.remove(l); }
