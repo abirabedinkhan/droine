@@ -138,7 +138,11 @@ public class View implements Drawable.Callback, KeyEvent.Callback {
         p.resolveLayoutDirection(getLayoutDirection());
         requestLayout();
     }
-    public ViewTreeObserver getViewTreeObserver() { if (observer == null) observer = new ViewTreeObserver(); return observer; }
+    public ViewTreeObserver getViewTreeObserver() {
+        View r = attached ? getRootView() : this;
+        if (r.observer == null) r.observer = new ViewTreeObserver();
+        return r.observer;
+    }
     private static final IBinder TOKEN = new android.os.Binder();
     /** Pages and popups load only in views that have one. */
     public IBinder getWindowToken() { return attached ? TOKEN : null; }
@@ -245,7 +249,7 @@ public class View implements Drawable.Callback, KeyEvent.Callback {
     public final int getScrollY() { return sy; }
     public void scrollTo(int x, int y) { if (x != sx || y != sy) { int ox = sx, oy = sy; sx = x; sy = y; onScrollChanged(x, y, ox, oy); invalidate(); } }
     public void scrollBy(int x, int y) { scrollTo(sx + x, sy + y); }
-    protected void onScrollChanged(int x, int y, int ox, int oy) {}
+    protected void onScrollChanged(int x, int y, int ox, int oy) { if (attached) getViewTreeObserver().scrolled = true; }
     public void offsetTopAndBottom(int d) { top += d; bottom += d; invalidate(); }
     public void offsetLeftAndRight(int d) { left += d; right += d; invalidate(); }
     public void getLocationInWindow(int[] o) {
@@ -283,7 +287,6 @@ public class View implements Drawable.Callback, KeyEvent.Callback {
         onLayout(changed, l, t, r, b);
         forced = false;
         if (layoutListeners != null) for (OnLayoutChangeListener x : new java.util.ArrayList<>(layoutListeners)) x.onLayoutChange(this, l, t, r, b, ol, ot, or, ob);
-        if (observer != null) observer.fire();
     }
     protected void onLayout(boolean c, int l, int t, int r, int b) {}
     protected void onSizeChanged(int w, int h, int ow, int oh) {}
@@ -299,7 +302,7 @@ public class View implements Drawable.Callback, KeyEvent.Callback {
     public void addOnAttachStateChangeListener(OnAttachStateChangeListener l) { if (attachListeners == null) attachListeners = new java.util.ArrayList<>(); attachListeners.add(l); }
     public void removeOnAttachStateChangeListener(OnAttachStateChangeListener l) { if (attachListeners != null) attachListeners.remove(l); }
     /** Host hook. */
-    public void dispatchAttachedToWindow() { if (attached) return; attached = true; onAttachedToWindow(); if (attachListeners != null) for (var l : new java.util.ArrayList<>(attachListeners)) l.onViewAttachedToWindow(this); }
+    public void dispatchAttachedToWindow() { if (attached) return; attached = true; if (observer != null) { ViewTreeObserver o = observer, w = getViewTreeObserver(); if (w != o) { w.merge(o); observer = null; } else w.hostAttach(true); } onAttachedToWindow(); if (attachListeners != null) for (var l : new java.util.ArrayList<>(attachListeners)) l.onViewAttachedToWindow(this); }
     /** Host hook. */
     public void dispatchDetachedFromWindow() {
         if (!attached || detaching) return;

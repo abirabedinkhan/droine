@@ -73,11 +73,12 @@ public class LayoutInflater {
                     int layout = p.getAttributeResourceValue("", "layout", 0), id = p.getAttributeResourceValue(null, "id", 0);
                     boolean own = p.getAttributeValue(null, "layout_width") != null;
                     ViewGroup.LayoutParams lp = own ? g.generateLayoutParams(p) : null;
+                    int vis = g.getContext().obtainStyledAttributes(p, new int[] {android.R.attr.visibility}).getInt(0, -1);
                     skip(p);
                     int n = g.getChildCount();
                     inflate(layout, g, true);
                     View v = g.getChildAt(n);
-                    if (v != null && g.getChildCount() == n + 1) { if (id != 0) v.setId(id); if (lp != null) v.setLayoutParams(lp); }
+                    if (v != null && g.getChildCount() == n + 1) { if (id != 0) v.setId(id); if (lp != null) v.setLayoutParams(lp); if (vis >= 0) v.setVisibility(vis == 0 ? View.VISIBLE : vis == 1 ? View.INVISIBLE : View.GONE); }
                 }
                 case "requestFocus" -> { skip(p); g.requestFocus(); }
                 case "tag" -> skip(p);

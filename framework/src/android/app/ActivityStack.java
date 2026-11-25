@@ -268,6 +268,7 @@ public final class ActivityStack {
         a.onPostResume();
         Log.i("droine", "resumed " + a.component.getClassName());
         a.onWindowFocusChanged(true);
+        a.getWindow().getDecorView().getViewTreeObserver().hostWindowFocus(true);
         retitle();
     }
 
@@ -338,7 +339,7 @@ public final class ActivityStack {
                 case 5 -> handler.post(this::finishAll);
                 case 6 -> {
                     boolean on = b.get() != 0;
-                    handler.post(() -> { if (front != null) front.onWindowFocusChanged(on); });
+                    handler.post(() -> { if (front != null) { front.onWindowFocusChanged(on); front.getWindow().getDecorView().getViewTreeObserver().hostWindowFocus(on); } });
                 }
                 default -> Log.w("droine", "unknown event");
             }

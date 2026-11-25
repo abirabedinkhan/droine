@@ -157,7 +157,17 @@ public final class Screen {
         if (layoutDirty) {
             layoutDirty = false;
             for (Layer l : new ArrayList<>(layers)) layout(l, w, h);
+            for (Layer l : new ArrayList<>(layers)) if (!l.ghost && shown(l)) l.view.getViewTreeObserver().dispatchOnGlobalLayout();
+            relayout(w, h);
         }
+        for (Layer l : new ArrayList<>(layers)) {
+            if (l.ghost || !shown(l)) continue;
+            var o = l.view.getViewTreeObserver();
+            o.hostScroll();
+            o.dispatchOnPreDraw();
+        }
+        relayout(w, h);
+        for (Layer l : new ArrayList<>(layers)) if (!l.ghost && shown(l)) l.view.getViewTreeObserver().dispatchOnDraw();
         Canvas c = new Canvas();
         c.begin(w, h);
         for (Layer l : new ArrayList<>(layers)) {
@@ -176,6 +186,12 @@ public final class Screen {
         if (layoutDirty) invalidate();
     }
 
+    /** Takes in what listeners changed, so that it is not seen half done. */
+    private void relayout(int w, int h) {
+        if (!layoutDirty) return;
+        layoutDirty = false;
+        for (Layer l : new ArrayList<>(layers)) layout(l, w, h);
+    }
     private static void layout(Layer l, int w, int h) {
         View v = l.view;
         if (l.ghost) return;
@@ -317,6 +333,8 @@ public final class Screen {
         focused = v;
         if (old != null) old.focusChanged(false);
         if (v != null) v.focusChanged(true);
+        View at = v != null ? v : old;
+        if (at != null) at.getRootView().getViewTreeObserver().hostFocus(old, v);
         invalidate();
     }
 }
