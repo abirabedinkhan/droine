@@ -39,3 +39,10 @@ insets or IME composition; Linux builds exist for CI only.
 Media Foundation). `AudioTrack`, `AudioRecord`, `MediaPlayer`, `SoundPool` and `Ringtone` use it through `dev.droine.host.Native`;
 native code uses it through OpenSL ES (`droine-native/src/opensl.rs`). The microphone needs the app's RECORD_AUDIO permission and is
 open only while recording. With `DROINE_HEADLESS` set there is no sound and the microphone delivers silence.
+
+## Video and OpenGL
+
+`MediaCodec` decodes H.264, HEVC and VP9 with the decoders of Windows (`droine-audio/src/video.rs`). OpenGL ES runs on off-screen
+contexts of the PC's driver (`gl.rs`, `dev.droine.host.Gl`): an EGL surface is a framebuffer object whose pixels go to a
+`Surface` when swapped, and `TextureView` and `SurfaceView` draw them with the other views. External textures are ordinary textures;
+shader sources are adapted. Native code has no OpenGL yet.
