@@ -274,13 +274,16 @@ pub(crate) struct Skip {
     pub class: String,
     pub target: String,
     pub desc: String,
+    /// Depth of `target` below the root class, which tells targets of one class apart.
+    pub depth: usize,
 }
 /// Marker parameter that keeps synthesised constructors distinct.
 const MARK: &str = "Ldev/droine/rt/Skip;";
 impl Skip {
     /// Descriptor of the synthesised constructor.
     pub fn marked(&self) -> String {
-        self.desc.replacen(')', &format!("{MARK})"), 1)
+        let dims = "[".repeat(self.depth.min(250));
+        self.desc.replacen(')', &format!("{dims}{MARK})"), 1)
     }
 }
 
@@ -306,6 +309,8 @@ struct Gen<'a, 'b> {
     long: bool,
     pc: u32,
     init_end: usize,
+    /// Instruction already emitted with the one before it.
+    done: Option<usize>,
 }
 
 impl Method<'_> {
@@ -340,6 +345,7 @@ impl Method<'_> {
             long,
             pc: 0,
             init_end: 0,
+            done: None,
         };
         g.discover()?;
         let entry = g.entry()?;
@@ -922,6 +928,12 @@ impl Gen<'_, '_> {
             0x1a | 0x1b => {
                 let s = dex.string(i.idx)?;
                 self.push_string(s)?;
+                if self.returned(k) {
+                    // Tables of strings would otherwise exceed the method size limit.
+                    self.op(0xb0, -1);
+                    self.done = Some(k + 1);
+                    return Ok(());
+                }
                 self.store(a, Reg::obj("java/lang/String"))?;
             }
             0x1c => {
@@ -1320,6 +1332,20 @@ impl Gen<'_, '_> {
             _ => return self.err("move-result without invoke"),
         })
     }
+    /// True if the next instruction of the block returns the string that this one loads.
+    fn returned(&self, k: usize) -> bool {
+        let i = &self.insns[k];
+        let ret = self.m.proto.ret.as_str();
+        !self.dry
+            && matches!(ret, "Ljava/lang/String;" | "Ljava/lang/Object;")
+            && self.insns.get(k + 1).is_some_and(|n| {
+                n.op == 0x11
+                    && n.a == i.a
+                    && n.pc == i.pc + i.len
+                    && !self.leaders.contains(&n.pc)
+                    && !self.exc.contains_key(&n.pc)
+            })
+    }
     fn next_is_result(&self, k: usize) -> bool {
         let i = &self.insns[k];
         self.insns
@@ -1397,17 +1423,27 @@ impl Gen<'_, '_> {
             n += self.args(regs, &proto.params)?;
             // invoke-virtual on an interface class can occur in optimised code.
             // Library loading goes to L4 instead of the JVM.
-            if cls == "java/io/File" && m.name == "renameTo" {
-                // POSIX rename replaces the target; Windows refuses.
-                let d = "(Ljava/io/File;Ljava/io/File;)Z";
-                self.member(0xb8, 10, "dev/droine/rt/FileCompat", "renameTo", d, 1 - n)?;
+            if cls == "java/io/File"
+                && matches!(
+                    m.name.as_str(),
+                    "renameTo"
+                        | "setWritable"
+                        | "setReadable"
+                        | "setExecutable"
+                        | "canWrite"
+                        | "setReadOnly"
+                )
+            {
+                // POSIX rename replaces the target, and permissions of one's own files can change.
+                let d = proto.descriptor().replacen('(', "(Ljava/io/File;", 1);
+                self.member(0xb8, 10, "dev/droine/rt/FileCompat", &m.name, &d, 1 - n)?;
                 if !self.next_is_result(k) {
                     self.op(87, -1);
                 }
                 return Ok(());
             }
             let redirect = matches!(cls, "java/lang/System" | "java/lang/Runtime")
-                && matches!(m.name.as_str(), "loadLibrary" | "load")
+                && matches!(m.name.as_str(), "loadLibrary" | "load" | "mapLibraryName")
                 && proto.params.len() == 1;
             if redirect {
                 let bridge = "dev/droine/rt/NativeBridge";
@@ -1416,6 +1452,13 @@ impl Gen<'_, '_> {
                 } else {
                     "(Ljava/lang/Runtime;Ljava/lang/String;)V".into()
                 };
+                if m.name == "mapLibraryName" {
+                    self.member(0xb8, 10, bridge, &m.name, &d, 1 - n)?;
+                    if !self.next_is_result(k) {
+                        self.op(87, -1);
+                    }
+                    return Ok(());
+                }
                 return self.member(0xb8, 10, bridge, &m.name, &d, -n);
             }
             let op = match kind {
@@ -1491,6 +1534,7 @@ impl Gen<'_, '_> {
                 class: required.to_owned(),
                 target: cls.to_owned(),
                 desc,
+                depth: self.m.h.depth(cls),
             };
             self.op(1, 1);
             self.member(0xb7, 10, required, "<init>", &s.marked(), -2 - n)?;
@@ -1696,6 +1740,10 @@ impl Gen<'_, '_> {
             let mut last = None;
             for k in range {
                 let i = self.insns[k].clone();
+                if self.done == Some(k) {
+                    last = Some(i);
+                    continue;
+                }
                 if let Some(line) = line_at.get(&i.pc) {
                     lines.push((self.out.len(), *line));
                 }
@@ -1895,5 +1943,22 @@ pub(crate) fn to_descriptor(n: &str) -> String {
         n.into()
     } else {
         format!("L{n};")
+    }
+}
+
+#[cfg(test)]
+mod skip_tests {
+    use super::Skip;
+
+    #[test]
+    fn targets_have_distinct_constructors() {
+        let s = |depth| Skip {
+            class: "A".into(),
+            target: "B".into(),
+            desc: "(I)V".into(),
+            depth,
+        };
+        assert_eq!(s(0).marked(), "(ILdev/droine/rt/Skip;)V");
+        assert_eq!(s(2).marked(), "(I[[Ldev/droine/rt/Skip;)V");
     }
 }

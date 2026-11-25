@@ -22,8 +22,18 @@ public final class NativeBridge {
         String e = load0(f.getPath());
         if (e != null) throw new UnsatisfiedLinkError(e);
     }
+    public static String mapLibraryName(String name) { if (name == null) throw new NullPointerException(); return "lib" + name + ".so"; }
     public static void loadLibrary(Runtime r, String name) { loadLibrary(name); }
     public static void load(Runtime r, String path) { load(path); }
+
+    /** JNI FindClass, without running the static initialiser. */
+    public static Class<?> findClass(String name) {
+        try {
+            return Class.forName(name.replace('/', '.'), false, NativeBridge.class.getClassLoader());
+        } catch (ClassNotFoundException e) {
+            throw (NoClassDefFoundError) new NoClassDefFoundError(name).initCause(e);
+        }
+    }
 
     private static long find(String cls, String name, String sig) {
         String k = cls + "." + name + sig;

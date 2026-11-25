@@ -9,6 +9,8 @@ Droine third-party notices
 - AOSP (via Robolectric android-all), Apache-2.0: `xtask/Complete.java` copies pure-Java utility
   classes (org.json, android.util collections and others) into droine-framework.jar, together with
   the signatures and constants of the rest of the public API as throwing stubs.
+- Apache HttpCore and HttpClient 4.0.1 and Commons Logging 1.1.1, Apache-2.0: Android's optional HTTP library,
+  merged into droine-framework.jar.
 - Build-time only, never redistributed: R8/D8 (BSD-3-Clause), aapt2 (Apache-2.0).
 - SQLite (public domain) through rusqlite (MIT).
 - libm (Rust crate, MIT) implements C math functions for native code.

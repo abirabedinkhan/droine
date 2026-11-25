@@ -17,6 +17,8 @@ struct Stream {
     unget: Option<u8>,
     eof: bool,
     err: bool,
+    /// Cookie and read, write, seek and close functions of `funopen`.
+    cb: Option<[u64; 5]>,
 }
 #[derive(Default)]
 struct State {
@@ -46,6 +48,7 @@ pub fn std_stream(i: i32) -> u64 {
                 unget: None,
                 eof: false,
                 err: false,
+                cb: None,
             },
         );
     }
@@ -154,6 +157,84 @@ impl State {
         }
     }
 }
+/// Functions of a stream made by `funopen`.
+fn callbacks(p: u64) -> Option<[u64; 5]> {
+    st().streams.get(&p)?.cb
+}
+fn funopen(c: &mut Cpu) -> R {
+    let x = c.x;
+    let p = malloc(152, 16, true);
+    let s = Stream {
+        fd: -1,
+        unget: None,
+        eof: false,
+        err: false,
+        cb: Some([x[0], x[1], x[2], x[3], x[4]]),
+    };
+    st().streams.insert(p, s);
+    ret(c, p)
+}
+/// Reads from a stream, through its callbacks if it has any.
+fn pull(c: &mut Cpu, p: u64, n: usize) -> Result<Vec<u8>, Trap> {
+    let Some(f) = callbacks(p) else {
+        return Ok(st().sread(p, n));
+    };
+    let mut v: Vec<u8> = match st().streams.get_mut(&p) {
+        Some(s) if n > 0 => s.unget.take().into_iter().collect(),
+        _ => vec![],
+    };
+    let step = n.clamp(1, 1 << 16);
+    let buf = malloc(step, 16, false);
+    while v.len() < n && f[1] != 0 {
+        let want = step.min(n - v.len());
+        let k = c.call(f[1], &[f[0], buf, want as u64])? as i32;
+        if k <= 0 {
+            if let Some(s) = st().streams.get_mut(&p) {
+                s.eof |= k == 0;
+                s.err |= k < 0;
+            }
+            break;
+        }
+        v.extend(bytes(buf, (k as usize).min(want)));
+    }
+    crate::rt::free(buf);
+    Ok(v)
+}
+/// Writes to a stream, through its callbacks if it has any.
+fn push(c: &mut Cpu, p: u64, b: &[u8]) -> Result<usize, Trap> {
+    let Some(f) = callbacks(p) else {
+        return Ok(st().swrite(p, b));
+    };
+    let (buf, mut n) = (malloc(b.len().max(1), 16, false), 0);
+    put(buf, b);
+    while n < b.len() && f[2] != 0 {
+        let k = c.call(f[2], &[f[0], buf + n as u64, (b.len() - n) as u64])? as i32;
+        if k <= 0 {
+            if let Some(s) = st().streams.get_mut(&p) {
+                s.err = true;
+            }
+            break;
+        }
+        n += k as usize;
+    }
+    crate::rt::free(buf);
+    Ok(n)
+}
+/// Moves in a `funopen` stream; None if the stream is an ordinary one.
+fn seek_with(c: &mut Cpu, p: u64, off: i64, w: u64) -> Result<Option<i64>, Trap> {
+    let Some(f) = callbacks(p) else {
+        return Ok(None);
+    };
+    if f[3] == 0 {
+        errno(29);
+        return Ok(Some(-1));
+    }
+    if let Some(s) = st().streams.get_mut(&p) {
+        s.eof = false;
+        s.unget = None;
+    }
+    Ok(Some(c.call(f[3], &[f[0], off as u64, w])? as i64))
+}
 fn read_any(fd: i32, n: usize) -> Result<Vec<u8>, i32> {
     if fd >= crate::events::FIRST {
         return crate::events::read_fd(fd, n);
@@ -240,6 +321,7 @@ fn new_stream(s: &mut State, fd: i32) -> u64 {
             unget: None,
             eof: false,
             err: false,
+            cb: None,
         },
     );
     p
@@ -277,6 +359,9 @@ fn lseek(c: &mut Cpu) -> R {
 }
 fn fseek(c: &mut Cpu) -> R {
     let (p, mut off, w) = (a(c, 0), a(c, 1) as i64, a(c, 2));
+    if let Some(r) = seek_with(c, p, off, w)? {
+        return reti(c, if r < 0 { -1 } else { 0 });
+    }
     let fd = {
         let mut s = st();
         let Some(x) = s.streams.get_mut(&p) else {
@@ -292,6 +377,10 @@ fn fseek(c: &mut Cpu) -> R {
     reti(c, if r.is_ok() { 0 } else { -1 })
 }
 fn ftell(c: &mut Cpu) -> R {
+    let p = a(c, 0);
+    if let Some(r) = seek_with(c, p, 0, 1)? {
+        return reti(c, r);
+    }
     let (fd, un) = match st().streams.get(&a(c, 0)) {
         Some(s) => (s.fd, s.unget.is_some() as u64),
         None => return reti(c, -1),
@@ -344,18 +433,15 @@ fn fstat(c: &mut Cpu) -> R {
 fn fgets(c: &mut Cpu) -> R {
     let (d, n, p) = (a(c, 0), a(c, 1) as usize, a(c, 2));
     let mut v = vec![];
-    {
-        let mut s = st();
-        while v.len() + 1 < n {
-            match s.sread(p, 1).first() {
-                Some(b) => {
-                    v.push(*b);
-                    if *b == b'\n' {
-                        break;
-                    }
+    while v.len() + 1 < n {
+        match pull(c, p, 1)?.first() {
+            Some(b) => {
+                v.push(*b);
+                if *b == b'\n' {
+                    break;
                 }
-                None => break,
             }
+            None => break,
         }
     }
     if v.is_empty() {
@@ -366,22 +452,23 @@ fn fgets(c: &mut Cpu) -> R {
     ret(c, d)
 }
 fn fgetc(c: &mut Cpu) -> R {
-    let r = st().sread(a(c, 0), 1).first().map_or(-1, |b| *b as i64);
+    let p = a(c, 0);
+    let r = pull(c, p, 1)?.first().map_or(-1, |b| *b as i64);
     reti(c, r)
 }
 fn fputc(c: &mut Cpu) -> R {
     let (b, p) = (a(c, 0) as u8, a(c, 1));
-    st().swrite(p, &[b]);
+    push(c, p, &[b])?;
     ret(c, b as u64)
 }
 fn fwrite(c: &mut Cpu) -> R {
     let (sz, n, p) = (a(c, 1), a(c, 2), a(c, 3));
     let b = bytes(a(c, 0), (sz * n) as usize);
-    let k = st().swrite(p, &b) as u64;
+    let k = push(c, p, &b)? as u64;
     ret(c, k.checked_div(sz).unwrap_or(0))
 }
 fn out(c: &mut Cpu, p: u64, s: &[u8]) -> R {
-    st().swrite(p, s);
+    push(c, p, s)?;
     reti(c, s.len() as i64)
 }
 fn rw(c: &mut Cpu, r: Result<usize, i32>) -> R {
@@ -434,6 +521,11 @@ fn opendir(c: &mut Cpu) -> R {
 }
 fn fclose(c: &mut Cpu) -> R {
     let p = a(c, 0);
+    if let Some(f) = callbacks(p) {
+        st().streams.remove(&p);
+        let r = if f[4] == 0 { 0 } else { c.call(f[4], &[f[0]])? };
+        return reti(c, r as i32 as i64);
+    }
     let mut s = st();
     if let Some(x) = s.streams.remove(&p) {
         s.fds.remove(&x.fd);
@@ -470,8 +562,8 @@ pub const TABLE: &[Entry] = &[
     ("readlink", |c| { errno(22); reti(c, -1) }),
     ("opendir", opendir), ("readdir", readdir), ("readdir64", readdir), ("closedir", |c| { st().dirs.remove(&a(c, 0)); crate::rt::free(a(c, 0)); reti(c, 0) }),
     ("fopen", fopen), ("fopen64", fopen), ("fdopen", |c| { let fd = a(c, 0) as i32; let p = new_stream(&mut st(), fd); ret(c, p) }),
-    ("fclose", fclose), ("fflush", |c| reti(c, 0)), ("setvbuf", |c| reti(c, 0)), ("setbuf", |_| Ok(())), ("flockfile", |_| Ok(())), ("funlockfile", |_| Ok(())),
-    ("fread", |c| { let (d, sz, n, p) = (a(c, 0), a(c, 1), a(c, 2), a(c, 3)); let b = st().sread(p, (sz * n) as usize); put(d, &b); ret(c, (b.len() as u64).checked_div(sz).unwrap_or(0)) }),
+    ("funopen", funopen), ("funopen64", funopen), ("fclose", fclose), ("fflush", |c| reti(c, 0)), ("setvbuf", |c| reti(c, 0)), ("setbuf", |_| Ok(())), ("flockfile", |_| Ok(())), ("funlockfile", |_| Ok(())),
+    ("fread", |c| { let (d, sz, n, p) = (a(c, 0), a(c, 1), a(c, 2), a(c, 3)); let b = pull(c, p, (sz * n) as usize)?; put(d, &b); ret(c, (b.len() as u64).checked_div(sz).unwrap_or(0)) }),
     ("fwrite", fwrite), ("fgets", fgets), ("fgetc", fgetc), ("getc", fgetc), ("fputc", fputc), ("putc", fputc),
     ("ungetc", |c| { let (b, p) = (a(c, 0), a(c, 1)); if let Some(s) = st().streams.get_mut(&p) { s.unget = Some(b as u8); s.eof = false; } Ok(()) }),
     ("fputs", |c| { let s = cbytes(a(c, 0)); let p = a(c, 1); out(c, p, &s) }),

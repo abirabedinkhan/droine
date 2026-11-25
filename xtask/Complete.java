@@ -17,7 +17,7 @@ public class Complete {
     static final int API = Opcodes.ASM8, PUB = Opcodes.ACC_PUBLIC, PROT = Opcodes.ACC_PROTECTED;
     /** Copied as they are, unless Droine has the class. */
     static final List<String> COPY = List.of(
-        "org/json/", "android/view/TouchDelegate", "android/view/Gravity", "android/graphics/Rect", "android/graphics/RectF", "android/widget/OverScroller", "android/widget/Scroller", "com/android/internal/R$styleable", "android/util/XmlPullAttributes", "org/xmlpull/", "com/android/org/kxml2/", "android/util/SparseArray", "android/util/SparseIntArray", "android/util/SparseBooleanArray", "android/util/SparseLongArray",
+        "org/json/", "android/os/VibrationEffect", "android/os/vibrator/", "android/view/InputEventConsistencyVerifier", "org/apache/http/", "android/system/StructStat", "android/system/StructUtsname", "android/system/ErrnoException", "android/system/StructTimespec", "android/os/ConditionVariable", "android/os/CountDownTimer", "android/util/Half", "android/util/Spline", "android/util/ExceptionUtils", "android/os/ParcelUuid", "android/os/TokenWatcher", "android/net/UrlQuerySanitizer", "android/net/MailTo", "android/net/ParseException", "android/view/GestureDetector", "android/view/ScaleGestureDetector", "android/widget/Filter", "android/widget/SimpleAdapter", "android/widget/HeaderViewListAdapter", "android/widget/CursorAdapter", "android/widget/ResourceCursorAdapter", "android/widget/SimpleCursorAdapter", "android/widget/CursorFilter", "android/media/MediaFormat", "android/media/AudioFormat", "android/media/AudioAttributes", "android/content/SyncResult", "android/content/SyncStats", "android/accounts/Account", "android/view/TouchDelegate", "android/view/Gravity", "android/graphics/Rect", "android/graphics/RectF", "android/widget/OverScroller", "android/widget/Scroller", "com/android/internal/R$styleable", "android/util/XmlPullAttributes", "org/xmlpull/", "com/android/org/kxml2/", "android/util/SparseArray", "android/util/SparseIntArray", "android/util/SparseBooleanArray", "android/util/SparseLongArray",
         "android/util/LongSparse", "android/util/ArrayMap", "android/util/ArraySet", "android/util/MapCollections", "android/util/ContainerHelpers", "android/util/Base64",
         "android/util/Json", "android/util/MalformedJson", "android/util/Pair", "android/util/Size", "android/util/Rational", "android/util/Range", "android/util/Patterns",
         "android/util/Property", "android/util/ReflectiveProperty", "android/util/IntProperty", "android/util/FloatProperty", "android/util/MathUtils", "android/util/AndroidRuntimeException", "android/util/AndroidException",
@@ -28,8 +28,8 @@ public class Complete {
         "android/content/ContentValues", "android/content/UriMatcher", "android/content/ContentUris", "android/text/Spannable", "android/text/Spanned", "android/text/SpanSet", "android/text/SpanWatcher", "android/text/Editable", "android/text/Selection", "android/text/InputFilter", "android/text/TextWatcher", "android/text/style/", "android/text/LoginFilter", "android/text/AlteredCharSequence", "android/text/util/Rfc822", "android/text/format/DateUtils", "android/text/format/Formatter", "android/text/method/BaseKeyListener", "android/text/method/DigitsKeyListener", "android/text/method/NumberKeyListener", "android/text/method/PasswordTransformationMethod", "android/text/method/ReplacementTransformationMethod", "android/text/method/SingleLineTransformationMethod", "android/text/method/AllCapsTransformationMethod", "android/view/animation/", "android/animation/", "android/graphics/PathEffect", "android/graphics/Insets", "android/util/ArrayMap", "android/text/NoCopySpan", "android/text/GetChars", "android/text/ParcelableSpan", "android/os/CancellationSignal", "android/os/OperationCanceledException",
         "android/os/LocaleList", "android/os/PatternMatcher", "android/os/RemoteException", "android/os/DeadObjectException", "android/os/TransactionTooLargeException", "android/annotation/");
     /** Real classes in COPY prefixes that need native code and stay stubs. */
-    static final List<String> NOT = List.of("android/animation/LayoutTransition", "android/animation/RevealAnimator", "android/animation/AnimatorInflater", "android/database/CursorWindow", "android/database/sqlite/SQLiteConnection", "android/database/sqlite/SQLiteSession", "android/database/sqlite/SQLiteGlobal", "android/database/sqlite/SQLiteDebug", "android/database/sqlite/SQLiteDirect", "android/database/sqlite/SQLiteRaw");
-    static final List<String> SCOPE = List.of("android/", "org/json/", "android/view/TouchDelegate", "android/widget/OverScroller", "android/widget/Scroller", "org/xmlpull/", "dalvik/system/", "javax/microedition/");
+    static final List<String> NOT = List.of("android/accounts/AccountManager", "android/accounts/AccountAuthenticator", "android/accounts/AccountsException", "android/animation/LayoutTransition", "android/animation/RevealAnimator", "android/animation/AnimatorInflater", "android/database/CursorWindow", "android/database/sqlite/SQLiteConnection", "android/database/sqlite/SQLiteSession", "android/database/sqlite/SQLiteGlobal", "android/database/sqlite/SQLiteDebug", "android/database/sqlite/SQLiteDirect", "android/database/sqlite/SQLiteRaw");
+    static final List<String> SCOPE = List.of("android/", "org/json/", "android/os/VibrationEffect", "android/os/vibrator/", "android/view/TouchDelegate", "android/widget/OverScroller", "android/widget/Scroller", "org/xmlpull/", "dalvik/system/", "javax/microedition/");
 
     static ClassNode read(byte[] b, int flags) { ClassNode n = new ClassNode(API); new ClassReader(b).accept(n, flags); return n; }
     static boolean starts(List<String> l, String s) { for (String p : l) if (s.startsWith(p)) return true; return false; }
@@ -48,7 +48,7 @@ public class Complete {
 
     /** Superclasses with a usable no-argument constructor. */
     static final Set<String> OPEN = new HashSet<>(Set.of("java/lang/Object"));
-    static final Set<String> LENIENT = Set.of("android/app/job/JobInfo", "android/app/job/JobInfo$Builder", "android/os/Debug$MemoryInfo", "android/telephony/cdma/CdmaCellLocation", "android/webkit/WebSettings", "android/webkit/WebStorage", "android/webkit/WebViewDatabase", "android/webkit/GeolocationPermissions", "android/os/Trace", "android/net/TrafficStats", "android/os/Debug", "android/os/Vibrator", "android/os/VibratorManager", "android/view/Display", "android/util/EventLog", "android/app/job/JobScheduler");
+    static final Set<String> LENIENT = Set.of("android/graphics/SurfaceTexture", "android/view/Surface", "android/app/job/JobInfo", "android/app/job/JobInfo$Builder", "android/os/Debug$MemoryInfo", "android/telephony/cdma/CdmaCellLocation", "android/webkit/WebSettings", "android/webkit/WebStorage", "android/webkit/WebViewDatabase", "android/webkit/GeolocationPermissions", "android/os/Trace", "android/net/TrafficStats", "android/os/Debug", "android/os/Vibrator", "android/os/VibratorManager", "android/view/Display", "android/util/EventLog", "android/app/job/JobScheduler");
     /** Logs once and answers with nothing: 0, false, null, or an empty list or array. */
     static void lenient(ClassNode c, MethodNode m, boolean manager) {
         InsnList l = m.instructions;
@@ -154,6 +154,15 @@ public class Complete {
             for (ZipEntry e : Collections.list(z.entries())) if (e.getName().endsWith(".class")) aosp.put(e.getName().substring(0, e.getName().length() - 6), z.getInputStream(e).readAllBytes());
         }
         for (ClassNode c : mine.values()) for (MethodNode m : c.methods) if (m.name.equals("<init>") && m.desc.equals("()V") && vis(m.access)) OPEN.add(c.name);
+        // Optional libraries that Android ships; AOSP's version of a class wins.
+        for (int i = 3; i < a.length; i++) {
+            try (ZipFile z = new ZipFile(a[i])) {
+                for (ZipEntry e : Collections.list(z.entries())) {
+                    String n = e.getName();
+                    if (n.endsWith(".class") && !aosp.containsKey(n.substring(0, n.length() - 6))) out.put(n.substring(0, n.length() - 6), z.getInputStream(e).readAllBytes());
+                }
+            }
+        }
         // Stub superclasses with a visible no-argument constructor qualify too, level by level.
         Map<String, String> supers = new HashMap<>();
         for (var e : aosp.entrySet()) {

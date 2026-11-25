@@ -18,8 +18,8 @@ pub enum Trap {
     /// Instruction the interpreter does not know.
     #[error("unsupported ARM64 instruction {0:#010x} at {1:#x}")]
     Undefined(u32, u64),
-    /// Access to the null page.
-    #[error("null pointer access to {0:#x} at {1:#x}")]
+    /// Access to the null page or outside user space.
+    #[error("bad pointer {0:#x} at {1:#x}")]
     Null(u64, u64),
     /// A symbol nobody provides was called.
     #[error("native function {0} is not implemented")]
@@ -176,7 +176,8 @@ impl Cpu {
     }
     #[inline(always)]
     fn chk(&self, a: u64) -> R {
-        if a < 0x1_0000 {
+        // User space of Windows and of arm64 Android ends below 2^47 on the hosts Droine runs on.
+        if a.wrapping_sub(0x1_0000) >= (1 << 47) - 0x1_0000 {
             return Err(Trap::Null(a, self.pc));
         }
         Ok(())

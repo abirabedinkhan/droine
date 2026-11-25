@@ -150,7 +150,7 @@ public class Resources {
     public XmlResourceParser getLayout(int id) { return getXml(id); }
     public XmlResourceParser getXml(int id) { return xml(resolve(id, null).string.toString()); }
     public XmlResourceParser xml(String path) {
-        byte[] b = Native.resXml(path);
+        byte[] b = path.startsWith("droine:") ? FrameworkRes.xml(path.substring(7)) : Native.resXml(path);
         if (b == null) throw new NotFoundException("File " + path);
         return new XmlBlockParser(b, this);
     }

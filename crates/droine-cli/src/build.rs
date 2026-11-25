@@ -240,6 +240,7 @@ pub fn run(apk: &Path) -> Res {
         .map_err(|e| format!("droine-host.exe: {e} (is the app already running?)"))?;
     let jar = dir.join("droine-framework.jar");
     fs::copy(home.join("droine-framework.jar"), &jar)?;
+    let started = std::time::SystemTime::now();
     let s = Command::new(host)
         .arg(&dir)
         .env("DROINE_HOME", &home)
@@ -247,7 +248,7 @@ pub fn run(apk: &Path) -> Res {
         .status()
         .map_err(|e| format!("droine-host.exe: {e}; run `cargo xtask dist`"))?;
     if !s.success() {
-        return Err(format!("the app ended with {s}{}", last_crash(&package)).into());
+        return Err(format!("the app ended with {s}{}", last_crash(&package, started)).into());
     }
     Ok(())
 }
@@ -271,8 +272,8 @@ fn write_synced(p: &Path, d: &[u8]) -> std::io::Result<()> {
     f.sync_all()
 }
 
-/// Where the newest crash report is and what it says.
-fn last_crash(package: &str) -> String {
+/// Where the crash report of this run is and what it says.
+fn last_crash(package: &str, since: std::time::SystemTime) -> String {
     let root = match std::env::var_os("DROINE_DATA") {
         Some(d) => PathBuf::from(d),
         None => match std::env::var_os("LOCALAPPDATA") {
@@ -284,10 +285,18 @@ fn last_crash(package: &str) -> String {
         .into_iter()
         .flatten()
         .flatten()
+        // Reports of earlier runs say nothing about this one.
+        .filter(|e| {
+            e.metadata()
+                .and_then(|m| m.modified())
+                .is_ok_and(|t| t >= since)
+        })
         .map(|e| e.path())
         .max();
     let Some(p) = newest else {
-        return String::new();
+        return "
+  no crash report; a native crash leaves hs_err_pid*.log in the current directory"
+            .into();
     };
     let text = fs::read_to_string(&p).unwrap_or_default();
     let causes: Vec<&str> = text

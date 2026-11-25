@@ -41,6 +41,8 @@ public final class Manifest {
                 continue;
             }
             if (e != XmlResourceParser.START_TAG) continue;
+            // <queries> names components of other apps.
+            if (!inApp && tag.matches("activity|activity-alias|service|receiver|provider|intent-filter|intent")) continue;
             String name = x.getAttributeValue(null, "name");
             switch (tag) {
                 case "uses-sdk" -> app.minSdkVersion = x.getAttributeIntValue(null, "minSdkVersion", 1);

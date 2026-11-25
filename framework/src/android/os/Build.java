@@ -4,7 +4,8 @@ public class Build {
     public static final String MANUFACTURER = "Droine", BRAND = "droine", MODEL = "Droine on Windows", DEVICE = "droine",
         PRODUCT = "droine", HARDWARE = "droine", ID = "DROINE", DISPLAY = "DROINE", TYPE = "user", TAGS = "release-keys",
         BOARD = "droine", FINGERPRINT = "droine/droine/droine:14/DROINE/1:user/release-keys", CPU_ABI = "x86_64", USER = "droine", HOST = "droine";
-    public static final String[] SUPPORTED_ABIS = {"x86_64"};
+    /** Droine runs arm64 libraries by translation. */
+    public static final String[] SUPPORTED_ABIS = {"x86_64", "arm64-v8a"}, SUPPORTED_64_BIT_ABIS = {"x86_64", "arm64-v8a"}, SUPPORTED_32_BIT_ABIS = {};
     public static class VERSION {
         public static final int SDK_INT = 34;
         public static final String RELEASE = "14", CODENAME = "REL", INCREMENTAL = "1", SDK = "34";

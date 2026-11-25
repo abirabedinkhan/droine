@@ -23,7 +23,69 @@ final class FrameworkRes {
         COLORS.put(android.R.color.holo_orange_dark, 0xffff8800);
         COLORS.put(android.R.color.holo_purple, 0xffaa66cc);
     }
+    private static final Map<Integer, String> ANIMS = new HashMap<>();
+    static {
+        String[] i = {"accelerateDecelerateInterpolator", "accelerateInterpolator", "decelerateInterpolator", "anticipateInterpolator", "overshootInterpolator", "anticipateOvershootInterpolator", "bounceInterpolator", "linearInterpolator", "cycleInterpolator"};
+        for (int k = 0; k < i.length; k++) ANIMS.put(0x10a0004 + k, i[k]);
+        // Material curves; the plain ones are close enough.
+        int[] fast = {android.R.interpolator.fast_out_slow_in, android.R.interpolator.fast_out_linear_in, android.R.interpolator.linear_out_slow_in, android.R.interpolator.accelerate_quad, android.R.interpolator.decelerate_quad, android.R.interpolator.accelerate_cubic, android.R.interpolator.decelerate_cubic, android.R.interpolator.accelerate_decelerate, android.R.interpolator.linear, android.R.interpolator.decelerate_quint, android.R.interpolator.accelerate_quint};
+        String[] as = {i[0], i[1], i[2], i[1], i[2], i[1], i[2], i[0], i[7], i[2], i[1]};
+        for (int k = 0; k < fast.length; k++) ANIMS.put(fast[k], as[k]);
+        ANIMS.put(android.R.anim.fade_in, "fade 0 1");
+        ANIMS.put(android.R.anim.fade_out, "fade 1 0");
+        ANIMS.put(android.R.anim.slide_in_left, "slide -0.5 0 0 1");
+        ANIMS.put(android.R.anim.slide_out_right, "slide 0 0.5 1 0");
+    }
+    private static void str(java.nio.ByteBuffer b, String s) { byte[] u = s.getBytes(java.nio.charset.StandardCharsets.UTF_8); b.putInt(u.length).put(u); }
+    private static void attr(java.nio.ByteBuffer b, int id, int type, int data) {
+        str(b, "http://schemas.android.com/apk/res/android");
+        str(b, "");
+        b.putInt(id).put((byte) type).putInt(data);
+        str(b, "");
+    }
+    private static void alpha(java.nio.ByteBuffer b, String from, String to) {
+        b.put((byte) 1);
+        str(b, "alpha");
+        b.putInt(3);
+        attr(b, android.R.attr.fromAlpha, TypedValue.TYPE_FLOAT, Float.floatToIntBits(Float.parseFloat(from)));
+        attr(b, android.R.attr.toAlpha, TypedValue.TYPE_FLOAT, Float.floatToIntBits(Float.parseFloat(to)));
+        attr(b, android.R.attr.duration, TypedValue.TYPE_INT_DEC, 220);
+        b.put((byte) 2);
+        str(b, "alpha");
+    }
+    /** Events of a built-in animation or interpolator, as the host writes compiled XML. */
+    static byte[] xml(String what) {
+        java.nio.ByteBuffer b = java.nio.ByteBuffer.allocate(2048).order(java.nio.ByteOrder.LITTLE_ENDIAN);
+        String[] p = what.split(" ");
+        if (p[0].equals("fade")) alpha(b, p[1], p[2]);
+        else if (p[0].equals("slide")) {
+            b.put((byte) 1);
+            str(b, "set");
+            b.putInt(0).put((byte) 1);
+            str(b, "translate");
+            b.putInt(3);
+            // Fractions of the parent's width.
+            for (int k = 0; k < 2; k++) attr(b, k == 0 ? android.R.attr.fromXDelta : android.R.attr.toXDelta, TypedValue.TYPE_FRACTION, (int) (Float.parseFloat(p[1 + k]) * (1 << 23)) << 8 | 3 << 4 | 1);
+            attr(b, android.R.attr.duration, TypedValue.TYPE_INT_DEC, 220);
+            b.put((byte) 2);
+            str(b, "translate");
+            alpha(b, p[3], p[4]);
+            b.put((byte) 2);
+            str(b, "set");
+        } else {
+            b.put((byte) 1);
+            str(b, what);
+            b.putInt(0).put((byte) 2);
+            str(b, what);
+        }
+        return java.util.Arrays.copyOf(b.array(), b.position());
+    }
     static Object value(int id) {
+        if (id == android.R.integer.config_shortAnimTime) return new TypedValue(TypedValue.TYPE_INT_DEC, 200, null);
+        if (id == android.R.integer.config_mediumAnimTime) return new TypedValue(TypedValue.TYPE_INT_DEC, 400, null);
+        if (id == android.R.integer.config_longAnimTime) return new TypedValue(TypedValue.TYPE_INT_DEC, 500, null);
+        String anim = ANIMS.get(id);
+        if (anim != null) return new TypedValue(TypedValue.TYPE_STRING, 0, "droine:" + anim);
         Integer c = COLORS.get(id);
         if (c != null) return color(c);
         if (id == android.R.string.ok) return new TypedValue(3, 0, "OK");

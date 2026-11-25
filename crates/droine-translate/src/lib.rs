@@ -85,6 +85,16 @@ impl Hierarchy {
     pub(crate) fn superclass(&self, c: &str) -> Option<&str> {
         self.0.get(c)?.sup.as_deref()
     }
+    /// Number of known superclasses.
+    pub(crate) fn depth(&self, c: &str) -> usize {
+        let mut n = 0;
+        let mut c = c;
+        while let (Some(s), true) = (self.superclass(c), n < 250) {
+            c = s;
+            n += 1;
+        }
+        n
+    }
     pub(crate) fn is_interface(&self, c: &str) -> bool {
         match self.0.get(c) {
             Some(i) => i.is_interface,

@@ -140,6 +140,28 @@ fn narrow(kind: usize, v: u64) -> u64 {
     }
 }
 
+/// FindClass. ART leaves the class uninitialised, unlike the JVM's own function.
+fn find_class(name: u64) -> Result<u64, Trap> {
+    // SAFETY: `env` returns the environment of this attached thread.
+    let mut e = unsafe { jni::JNIEnv::from_raw(env()?) }
+        .map_err(|e| Trap::Abort(format!("no JNI environment: {e}")))?;
+    if e.exception_check().unwrap_or(true) {
+        return forward(6, [name, 0, 0, 0, 0]);
+    }
+    let found = e.new_string(cstr(name)).and_then(|n| {
+        let r = e.call_static_method(
+            "dev/droine/rt/NativeBridge",
+            "findClass",
+            "(Ljava/lang/String;)Ljava/lang/Class;",
+            &[(&n).into()],
+        );
+        let _ = e.delete_local_ref(n);
+        r?.l()
+    });
+    // On failure the Java exception stays pending for the guest.
+    Ok(found.map_or(0, |o| o.into_raw() as u64))
+}
+
 /// Executes JNI function `i` for the guest.
 pub fn call(c: &mut Cpu, i: usize) -> R {
     if i >= VM_AT {
@@ -147,6 +169,7 @@ pub fn call(c: &mut Cpu, i: usize) -> R {
     }
     let x = c.x;
     let r = match i {
+        6 => find_class(x[1])?,
         28..=30 => {
             let args = arg_array(c, i - 28, x[2], 3)?;
             forward(30, [x[1], x[2], args.ptr(), 0, 0])?

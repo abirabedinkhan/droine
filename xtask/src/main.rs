@@ -19,6 +19,24 @@ const R8: Dl = Dl(
 );
 const AAPT2: Dl = Dl("aapt2.jar", "https://dl.google.com/dl/android/maven2/com/android/tools/build/aapt2/8.13.2-14304508/aapt2-8.13.2-14304508-windows.jar", "5dc730c3dc454b76d779a46036c06fd9c874039a31e22214434ecdbe64c3300a");
 const ANDROID: Dl = Dl("android-all.jar", "https://repo1.maven.org/maven2/org/robolectric/android-all/14-robolectric-10818077/android-all-14-robolectric-10818077.jar", "6be2218c6a53fe3c57bc22ebdc723edcb7270a8a6f187545708aa5c0ed813977");
+/// Android's optional `org.apache.http.legacy` library is HttpClient 4.0.
+const HTTP: [Dl; 3] = [
+    Dl(
+        "httpcore.jar",
+        "https://repo1.maven.org/maven2/org/apache/httpcomponents/httpcore/4.0.1/httpcore-4.0.1.jar",
+        "3b6bf92affa85d4169a91547ce3c7093ed993b41ad2df80469fc768ad01e6b6b",
+    ),
+    Dl(
+        "httpclient.jar",
+        "https://repo1.maven.org/maven2/org/apache/httpcomponents/httpclient/4.0.1/httpclient-4.0.1.jar",
+        "752596ebdc7c9ae5d9a655de3bb06d078734679a9de23321dbf284ee44563c03",
+    ),
+    Dl(
+        "commons-logging.jar",
+        "https://repo1.maven.org/maven2/commons-logging/commons-logging/1.1.1/commons-logging-1.1.1.jar",
+        "ce6f913cad1f0db3aad70186d65c5bc7ffcc9a99e3fe8e0b137312819f7c362f",
+    ),
+];
 const JDK_DIR: &str = "jdk-21.0.13.1+2";
 /// Modules kept by jlink; documented in docs/L2-RUNTIME.md.
 const MODULES: &str = "java.base,java.logging,java.xml,java.net.http,java.sql,java.naming,java.management,jdk.crypto.ec,jdk.unsupported,jdk.zipfs";
@@ -147,7 +165,8 @@ fn framework() -> Res<PathBuf> {
         .arg(root().join("xtask/Complete.java"))
         .arg(&out)
         .arg(fetch(&ANDROID)?)
-        .arg(home().join("droine-framework.jar")))?;
+        .arg(home().join("droine-framework.jar"))
+        .args(HTTP.iter().map(fetch).collect::<Res<Vec<_>>>()?))?;
     Ok(jar)
 }
 fn runtime() -> Res {

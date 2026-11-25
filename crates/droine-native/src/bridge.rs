@@ -49,7 +49,25 @@ fn fail(env: &mut JNIEnv, t: Trap) {
     }
     let pending = env.exception_check().unwrap_or(false);
     if !pending {
-        let _ = env.throw_new("java/lang/InternalError", format!("native code: {t}"));
+        let _ = env.throw_new(
+            "java/lang/InternalError",
+            format!("native code: {}", describe(&t)),
+        );
+    }
+}
+
+/// Message of a trap, with the library and offset of its address.
+fn describe(t: &Trap) -> String {
+    let pc = match t {
+        Trap::Undefined(_, p) | Trap::Null(_, p) => *p,
+        _ => return t.to_string(),
+    };
+    match elf::modules()
+        .iter()
+        .find(|m| pc >= m.base && pc < m.base + m.size)
+    {
+        Some(m) => format!("{t} ({}+{:#x})", m.name, pc - m.base),
+        None => t.to_string(),
     }
 }
 
@@ -66,7 +84,9 @@ extern "system" fn load<'a>(mut env: JNIEnv<'a>, _: JClass<'a>, path: JString<'a
             .map_err(|e| e.to_string())
             .and_then(|m| match known.contains(&m.name) {
                 true => Ok(()),
-                false => j::on_load(&m).map_err(|e| format!("{}: JNI_OnLoad: {e}", m.name)),
+                false => {
+                    j::on_load(&m).map_err(|e| format!("{}: JNI_OnLoad: {}", m.name, describe(&e)))
+                }
             });
     j::leave(prev);
     match r {

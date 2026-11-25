@@ -61,6 +61,11 @@ and the code screen that follows was then run without a
 network: the code field takes input and its method panel opens. Whether a code is sent is imo's decision; its
 server can ask for a Play Integrity token, which Droine does not provide; Firebase registration is rejected.
 
+YouTube 21.47 and Instagram 458 were run offline after the owner asked: YouTube loads its native code and fails
+while building its main screen (media routing, then video surfaces are missing). Instagram unpacks its libraries
+with its own native code and fails on methods that exceed the JVM's 64 KiB limit. Code that apps load at run time
+is not translated: such class loaders find nothing.
+
 Built, not run (third-party code was not executed on the development machine):
 
 | App (F-Droid) | Methods | Untranslated | Missing APIs |

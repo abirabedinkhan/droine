@@ -1,6 +1,9 @@
 # Changelog
 
 ## Unreleased
+- YouTube reaches its main activity's construction and Instagram unpacks its native libraries; neither starts yet.
+- Fixed: wild native pointers end the JVM; JNI FindClass runs initialisers; duplicate synthesised constructors; components in `<queries>`; `droine run` shows crash reports of earlier runs.
+- android.system.Os, Apache HTTP (4.0.1), run-time class loaders that find nothing, funopen, built-in interpolators and fades, Path.approximate, more AOSP utilities.
 - Fixed: a shape the renderer cannot draw no longer ends the app.
 - Fixed: `RelativeLayout` rows in lists were given unlimited height.
 - Fixed: touch delegates (AOSP's) no longer end the app.

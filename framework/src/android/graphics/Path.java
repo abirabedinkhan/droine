@@ -119,4 +119,41 @@ public class Path {
     public void addOval(float l, float t, float r, float b, Direction d) { addOval(new RectF(l, t, r, b), d); }
     public void addRoundRect(float l, float t, float r, float b, float[] q, Direction d) { addRoundRect(new RectF(l, t, r, b), q, d); }
     public boolean isInverseFillType() { return fillType.ordinal() >= 2; }
+    /** Points along the path as (fraction of the length, x, y), close enough to the curve. */
+    public float[] approximate(float error) {
+        java.util.List<float[]> pts = new java.util.ArrayList<>();
+        ByteBuffer s = ByteBuffer.wrap(b.array(), 0, b.position()).order(ByteOrder.LITTLE_ENDIAN);
+        float px = 0, py = 0, sx = 0, sy = 0;
+        while (s.hasRemaining()) {
+            int v = s.get();
+            float[] f = new float[new int[] {2, 2, 4, 6, 0}[v]];
+            for (int i = 0; i < f.length; i++) f[i] = s.getFloat();
+            int n = v == 2 || v == 3 ? 32 : 1;
+            if (v == 4) f = new float[] {sx, sy};
+            if (v == 0) { sx = f[0]; sy = f[1]; }
+            for (int i = 1; i <= n; i++) {
+                float t = i / (float) n, u = 1 - t, x, y;
+                if (v == 2) { x = u * u * px + 2 * u * t * f[0] + t * t * f[2]; y = u * u * py + 2 * u * t * f[1] + t * t * f[3]; }
+                else if (v == 3) { x = u * u * u * px + 3 * u * u * t * f[0] + 3 * u * t * t * f[2] + t * t * t * f[4]; y = u * u * u * py + 3 * u * u * t * f[1] + 3 * u * t * t * f[3] + t * t * t * f[5]; }
+                else { x = f[0]; y = f[1]; }
+                pts.add(new float[] {v == 0 ? 0 : 1, x, y});
+            }
+            px = f[f.length - 2];
+            py = f[f.length - 1];
+        }
+        if (pts.isEmpty()) return new float[] {0, 0, 0, 1, 0, 0};
+        float total = 0;
+        float[] at = new float[pts.size()];
+        for (int i = 1; i < at.length; i++) {
+            // Moving the pen adds no length.
+            if (pts.get(i)[0] != 0) total += (float) Math.hypot(pts.get(i)[1] - pts.get(i - 1)[1], pts.get(i)[2] - pts.get(i - 1)[2]);
+            at[i] = total;
+        }
+        boolean one = at.length == 1;
+        float[] r = new float[(one ? 2 : at.length) * 3];
+        for (int i = 0; i < at.length; i++) { r[i * 3] = total == 0 ? i == at.length - 1 && !one ? 1 : 0 : at[i] / total; r[i * 3 + 1] = pts.get(i)[1]; r[i * 3 + 2] = pts.get(i)[2]; }
+        if (one) { r[3] = 1; r[4] = r[1]; r[5] = r[2]; }
+        else r[r.length - 3] = 1;
+        return r;
+    }
 }

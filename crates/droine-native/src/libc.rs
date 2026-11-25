@@ -628,6 +628,19 @@ pub fn syscall(c: &mut Cpu) -> R {
 }
 fn raw_syscall(c: &mut Cpu, n: u64, x: [u64; 6]) -> R {
     match n {
+        // rt_sigprocmask copies the mask in before it rejects an unknown operation.
+        135 => {
+            if x[1] != 0 && !rt::readable(x[1]) {
+                return fail(c, 14);
+            }
+            if x[1] != 0 && x[0] > 2 {
+                return fail(c, EINVAL);
+            }
+            if x[2] != 0 {
+                write(x[2], &[0; 8]);
+            }
+            ret(c, 0)
+        }
         98 => futex(c, x[0], x[1], x[2] as u32, x[3]),
         178 | 172 => {
             let t = if n == 172 {

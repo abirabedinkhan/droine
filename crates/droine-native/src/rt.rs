@@ -8,6 +8,25 @@ use std::sync::atomic::{AtomicU32, Ordering::SeqCst};
 use std::sync::{Condvar, Mutex, OnceLock};
 use std::time::{Duration, Instant};
 
+/// True if the byte at an address can be read. Unwinders ask before they look at a frame.
+#[cfg(windows)]
+pub fn readable(a: u64) -> bool {
+    use windows_sys::Win32::System::Memory as m;
+    if !(0x1_0000..1 << 47).contains(&a) {
+        return false;
+    }
+    // SAFETY: the structure is plain data that the call fills in.
+    let mut i: m::MEMORY_BASIC_INFORMATION = unsafe { std::mem::zeroed() };
+    let n = std::mem::size_of_val(&i);
+    // SAFETY: querying any address is allowed; the buffer has the given size.
+    let k = unsafe { m::VirtualQuery(a as *const _, &mut i, n) };
+    k != 0 && i.State == m::MEM_COMMIT && i.Protect & (m::PAGE_NOACCESS | m::PAGE_GUARD) == 0
+}
+/// Only Windows hosts run apps.
+#[cfg(not(windows))]
+pub fn readable(a: u64) -> bool {
+    (0x1_0000..1 << 47).contains(&a)
+}
 /// Reads a value from guest memory.
 pub fn read<T: Copy>(a: u64) -> T {
     // SAFETY: guest pointers are host pointers; a wild pointer faults as it would on Android.
@@ -293,4 +312,15 @@ pub fn thread_exit(dtors: &dyn Fn(u32) -> u64) {
     }
     let blocks: Vec<u64> = T.with(|t| t.modules.borrow_mut().drain().map(|x| x.1).collect());
     blocks.into_iter().for_each(free);
+}
+
+#[cfg(test)]
+mod readable_tests {
+    #[test]
+    fn only_mapped_memory() {
+        let x = 5u8;
+        assert!(super::readable(&x as *const u8 as u64));
+        assert!(!super::readable(0));
+        assert!(!super::readable(0xe_ffff_ffff_fff0));
+    }
 }
