@@ -98,4 +98,21 @@ public class Intent implements Parcelable, Cloneable {
     public int describeContents() { return 0; }
     public void writeToParcel(Parcel p, int f) { p.writeString(action); p.writeParcelable(data, f); p.writeString(type); p.writeInt(flags); x().writeToParcel(p, f); }
     @Override public String toString() { return "Intent { act=" + action + " dat=" + data + " cmp=" + (comp == null ? null : comp.flattenToString()) + " }"; }
+    public <T extends Parcelable> ArrayList<T> getParcelableArrayListExtra(String k) { return r().getParcelableArrayList(k); }
+    public <T> ArrayList<T> getParcelableArrayListExtra(String k, Class<? extends T> c) { return r().getParcelableArrayList(k, c); }
+    public <T> T getParcelableExtra(String k, Class<T> c) { return r().getParcelable(k, c); }
+    public ArrayList<Integer> getIntegerArrayListExtra(String k) { return r().getIntegerArrayList(k); }
+    public ArrayList<CharSequence> getCharSequenceArrayListExtra(String k) { return r().getCharSequenceArrayList(k); }
+    public Parcelable[] getParcelableArrayExtra(String k) { return r().getParcelableArray(k); }
+    public float[] getFloatArrayExtra(String k) { return r().getFloatArray(k); }
+    public long[] getLongArrayExtra(String k) { return r().getLongArray(k); }
+    public boolean[] getBooleanArrayExtra(String k) { return r().getBooleanArray(k); }
+    public Intent putParcelableArrayListExtra(String k, ArrayList<? extends Parcelable> v) { x().putParcelableArrayList(k, v); return this; }
+    public Intent putIntegerArrayListExtra(String k, ArrayList<Integer> v) { x().putIntegerArrayList(k, v); return this; }
+    public Intent putCharSequenceArrayListExtra(String k, ArrayList<CharSequence> v) { x().putStringArrayList(k, (ArrayList) v); return this; }
+    public static String normalizeMimeType(String t) {
+        if (t == null) return null;
+        int i = t.indexOf(';');
+        return (i < 0 ? t : t.substring(0, i)).trim().toLowerCase(java.util.Locale.ROOT);
+    }
 }

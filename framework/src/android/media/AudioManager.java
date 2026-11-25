@@ -83,4 +83,9 @@ public class AudioManager {
     public void playSoundEffect(int e) {}
     public void loadSoundEffects() {}
     public void unloadSoundEffects() {}
+    private static final Spatializer SPATIALIZER = new Spatializer();
+    public Spatializer getSpatializer() { return SPATIALIZER; }
+    public java.util.List<AudioRecordingConfiguration> getActiveRecordingConfigurations() { return new ArrayList<>(); }
+    public java.util.List<AudioPlaybackConfiguration> getActivePlaybackConfigurations() { return new ArrayList<>(); }
+    public int getPlaybackOffloadSupport(AudioFormat f, AudioAttributes a) { return PLAYBACK_OFFLOAD_NOT_SUPPORTED; }
 }

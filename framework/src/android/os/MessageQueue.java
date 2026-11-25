@@ -41,7 +41,12 @@ public final class MessageQueue {
                 }
             }
             idled = true;
-            for (IdleHandler h : run) if (!h.queueIdle()) removeIdleHandler(h);
+            for (IdleHandler h : run) {
+                boolean keep = false;
+                // As on Android, an error ends the handler and not the app.
+                try { keep = h.queueIdle(); } catch (Throwable t) { android.util.Log.wtf("MessageQueue", "IdleHandler threw exception", t); }
+                if (!keep) removeIdleHandler(h);
+            }
         }
     }
 

@@ -8,6 +8,8 @@
 
 mod decode;
 #[cfg(windows)]
+pub mod video;
+#[cfg(windows)]
 mod wave;
 
 pub use decode::{decode, Pcm};

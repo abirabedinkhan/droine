@@ -18,4 +18,12 @@ public final class ComponentName implements Parcelable, Comparable<ComponentName
     public int compareTo(ComponentName o) { return flattenToString().compareTo(o.flattenToString()); }
     public int describeContents() { return 0; }
     public void writeToParcel(Parcel p, int f) { p.writeString(pkg); p.writeString(cls); }
+    public String flattenToShortString() { return pkg + "/" + getShortClassName(); }
+    public static ComponentName unflattenFromString(String s) {
+        int i = s.indexOf('/');
+        if (i < 0 || i + 1 >= s.length()) return null;
+        String p = s.substring(0, i), c = s.substring(i + 1);
+        return new ComponentName(p, c.startsWith(".") ? p + c : c);
+    }
+    public String toShortString() { return "{" + pkg + "/" + cls + "}"; }
 }

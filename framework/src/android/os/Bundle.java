@@ -79,4 +79,11 @@ public final class Bundle extends BaseBundle implements Parcelable, Cloneable {
         });
     }
     @Override public String toString() { return "Bundle[" + m + "]"; }
+    public float[] getFloatArray(String k) { return g(k, float[].class, null); }
+    public char[] getCharArray(String k) { return g(k, char[].class, null); }
+    public Parcelable[] getParcelableArray(String k) { return g(k, Parcelable[].class, null); }
+    public CharSequence[] getCharSequenceArray(String k) { return g(k, CharSequence[].class, null); }
+    @SuppressWarnings("unchecked") public ArrayList<CharSequence> getCharSequenceArrayList(String k) { return g(k, ArrayList.class, null); }
+    @SuppressWarnings("unchecked") public <T> ArrayList<T> getParcelableArrayList(String k, Class<? extends T> c) { return g(k, ArrayList.class, null); }
+    public IBinder getBinder(String k) { return g(k, IBinder.class, null); }
 }

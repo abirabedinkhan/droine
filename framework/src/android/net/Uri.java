@@ -44,6 +44,34 @@ public class Uri implements Parcelable, Comparable<Uri> {
         if (q != null) for (String p : q.split("&")) { String[] kv = p.split("=", 2); if (decode(kv[0]).equals(k)) return kv.length > 1 ? URLDecoder.decode(kv[1], StandardCharsets.UTF_8) : ""; }
         return null;
     }
+    public java.util.Set<String> getQueryParameterNames() {
+        if (isOpaque()) throw new UnsupportedOperationException("This isn't a hierarchical URI.");
+        java.util.Set<String> l = new java.util.LinkedHashSet<>();
+        String q = getEncodedQuery();
+        if (q != null) for (String p : q.split("&")) if (!p.isEmpty()) l.add(decode(p.split("=", 2)[0]));
+        return java.util.Collections.unmodifiableSet(l);
+    }
+    public List<String> getQueryParameters(String k) {
+        if (isOpaque()) throw new UnsupportedOperationException("This isn't a hierarchical URI.");
+        List<String> l = new ArrayList<>();
+        String q = getEncodedQuery();
+        if (q != null) for (String p : q.split("&")) { String[] kv = p.split("=", 2); if (decode(kv[0]).equals(k)) l.add(kv.length > 1 ? URLDecoder.decode(kv[1], StandardCharsets.UTF_8) : ""); }
+        return l;
+    }
+    public boolean getBooleanQueryParameter(String k, boolean d) {
+        String v = getQueryParameter(k);
+        return v == null ? d : !"false".equalsIgnoreCase(v) && !"0".equals(v);
+    }
+    public String getEncodedAuthority() { return getAuthority(); }
+    public Uri normalizeScheme() { String x = getScheme(); return x == null ? this : new Uri(x.toLowerCase(java.util.Locale.ROOT) + s.substring(x.length())); }
+    public static Uri fromParts(String scheme, String ssp, String fragment) { return new Uri(scheme + ":" + encode(ssp, null) + (fragment == null ? "" : "#" + encode(fragment))); }
+    /** Characters in allow stay as they are. */
+    public static String encode(String s, String allow) {
+        if (s == null) return null;
+        StringBuilder b = new StringBuilder();
+        s.codePoints().forEach(c -> { if (allow != null && allow.indexOf(c) >= 0) b.appendCodePoint(c); else b.append(encode(new String(Character.toChars(c)))); });
+        return b.toString();
+    }
     public Builder buildUpon() { return new Builder(this); }
     @Override public String toString() { return s; }
     @Override public boolean equals(Object o) { return o instanceof Uri u && u.s.equals(s); }
