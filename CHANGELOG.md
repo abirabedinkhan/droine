@@ -1,6 +1,8 @@
 # Changelog
 
 ## Unreleased
+- Added: `Layout`, `StaticLayout`, `BoringLayout`, `DynamicLayout`, `TextView.getLayout`, `AbsListView` with headers, footers and scroll events, `HorizontalScrollView`, date and time formatting, single-task activities, the whole menu and compiled-XML interfaces.
+- Fixed: `ViewPager` pages (adding in layout recursed), window tokens, rounded corners larger than the shape, `JsonReader`, the XML parser, `GestureDetector`, sticky broadcasts, apps overriding hidden final methods.
 - Fixed: activities send the Pre and Post lifecycle events, which androidx needs to deliver LiveData; per-activity callbacks; no second onStop. Dialogs hide with their activity; system calls that are missing fail with ENOSYS; content provider constants.
 - `trace.txt` beside the runtime lists classes whose log calls `droine run` copies to the app's log, masked; for debugging.
 - Methods above the JVM's 64 KiB limit run in an interpreter; Instagram translates without untranslated methods.

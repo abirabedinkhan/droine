@@ -142,11 +142,20 @@ public final class ActivityStack {
             if ((go.getFlags() & Intent.FLAG_ACTIVITY_CLEAR_TASK) != 0) for (Activity x : new ArrayList<>(stack)) { x.finished = true; destroy(x); }
             if ((go.getFlags() & Intent.FLAG_ACTIVITY_CLEAR_TOP) != 0 && stack.stream().anyMatch(x -> x.component.equals(c))) {
                 while (!top().component.equals(c)) { Activity x = top(); x.finished = true; destroy(x); }
-                top().onNewIntent(go);
+                newIntent(top(), go);
                 settle();
                 return;
             }
-            if ((go.getFlags() & Intent.FLAG_ACTIVITY_SINGLE_TOP) != 0 && top != null && top.component.equals(c)) { top.onNewIntent(go); return; }
+            var info = android.content.pm.Manifest.get().activities.get(c.getClassName());
+            int mode = info == null ? 0 : info.launchMode;
+            // singleTask and singleInstance: the existing one, with everything above it closed.
+            if (mode >= 2 && stack.stream().anyMatch(x -> x.component.equals(c) && !x.finished)) {
+                while (!top().component.equals(c)) { Activity x = top(); x.finished = true; destroy(x); }
+                newIntent(top(), go);
+                settle();
+                return;
+            }
+            if (((go.getFlags() & Intent.FLAG_ACTIVITY_SINGLE_TOP) != 0 || mode == 1) && top != null && top.component.equals(c)) { newIntent(top, go); return; }
             if (front != null) pause();
             Activity a = (Activity) make(c.getClassName());
             a.caller = caller;
@@ -161,6 +170,14 @@ public final class ActivityStack {
             in = out = -1;
             if (top != null && stack.contains(top) && !top.finished) stop(top);
         });
+    }
+
+    /** A resumed activity is paused while it receives the intent. */
+    private void newIntent(Activity a, Intent i) {
+        boolean was = a == front;
+        if (was) pause();
+        a.onNewIntent(i);
+        if (was) settle();
     }
 
     private void external(Intent i) {

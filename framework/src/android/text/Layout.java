@@ -1,0 +1,207 @@
+package android.text;
+
+import android.graphics.Canvas;
+import android.graphics.Paint;
+import android.graphics.Path;
+import android.graphics.Rect;
+import android.graphics.RectF;
+
+/** Lines of text with one line height, written from left to right. */
+public abstract class Layout {
+    public enum Alignment { ALIGN_NORMAL, ALIGN_OPPOSITE, ALIGN_CENTER, ALIGN_LEFT, ALIGN_RIGHT }
+    public static class Directions {}
+    public static final int DIR_LEFT_TO_RIGHT = 1, DIR_RIGHT_TO_LEFT = -1;
+    public static final int BREAK_STRATEGY_SIMPLE = 0, BREAK_STRATEGY_HIGH_QUALITY = 1, BREAK_STRATEGY_BALANCED = 2;
+    public static final int HYPHENATION_FREQUENCY_NONE = 0, HYPHENATION_FREQUENCY_NORMAL = 1, HYPHENATION_FREQUENCY_FULL = 2;
+    public static final int JUSTIFICATION_MODE_NONE = 0, JUSTIFICATION_MODE_INTER_WORD = 1;
+    private static final Directions LTR = new Directions();
+    private CharSequence text;
+    private TextPaint paint;
+    private Alignment align;
+    private int width;
+    private float mul, add;
+    /** Start of every line and the end of the last, and their widths. */
+    private int[] starts = {0, 0};
+    private float[] widths = {0};
+    private int ellipsisStart, ellipsisCount, ellipsizedWidth;
+    protected Layout(CharSequence t, TextPaint p, int w, Alignment a, float mul, float add) {
+        if (w < 0) throw new IllegalArgumentException("Layout: " + w + " < 0");
+        text = t;
+        paint = p;
+        width = ellipsizedWidth = w;
+        align = a;
+        this.mul = mul;
+        this.add = add;
+    }
+    /** Host hook: lines that the view already broke. */
+    public static Layout of(CharSequence t, TextPaint p, int w, Alignment a, float mul, float add, int[] starts, float[] widths, int ellipsisStart, int ellipsisCount) {
+        Layout l = new StaticLayout(t, p, w, a, mul, add, null);
+        l.lines(starts, widths, ellipsisStart, ellipsisCount, w);
+        return l;
+    }
+    final void lines(int[] s, float[] w, int start, int count, int ellipsized) { starts = s; widths = w; ellipsisStart = start; ellipsisCount = count; ellipsizedWidth = ellipsized; }
+    /** Breaks the text at the layout's width. */
+    final void flow(int max, TextUtils.TruncateAt cut, int ellipsized) {
+        String s = text.toString();
+        java.util.ArrayList<Integer> at = new java.util.ArrayList<>();
+        java.util.ArrayList<Float> ws = new java.util.ArrayList<>();
+        int base = 0, elStart = 0, elCount = 0;
+        outer:
+        for (String para : s.split("\n", -1)) {
+            float[] adv = paint.advances(para);
+            int b = 0, n = para.length();
+            do {
+                if (at.size() == max) {
+                    // The rest does not fit.
+                    if (cut == TextUtils.TruncateAt.END) {
+                        int from = at.get(max - 1), to = Math.min(s.length(), base + b);
+                        String last = s.substring(from, to);
+                        float dots = paint.measureText("…");
+                        int k = paint.breakText(last, true, Math.max(0, ellipsized - dots), null);
+                        elStart = k;
+                        elCount = s.length() - from - k;
+                        ws.set(max - 1, paint.measureText(last.substring(0, k)) + dots);
+                    }
+                    at.add(cut == null ? base + b : s.length());
+                    break outer;
+                }
+                int e = n;
+                if (adv[n] - adv[b] > width) {
+                    e = b;
+                    while (e < n && adv[e + 1] - adv[b] <= width) e++;
+                    int sp = e;
+                    while (sp > b && !(sp < n && para.charAt(sp) == ' ') && para.charAt(sp - 1) != ' ' && para.charAt(sp - 1) != '-') sp--;
+                    if (sp > b) { e = sp; while (e < n && para.charAt(e) == ' ') e++; }
+                    if (e == b) e++;
+                    if (e < n && Character.isLowSurrogate(para.charAt(e))) e++;
+                }
+                int trim = e;
+                while (e < n && trim > b && para.charAt(trim - 1) == ' ') trim--;
+                at.add(base + b);
+                ws.add(adv[trim] - adv[b]);
+                b = e;
+            } while (b < n);
+            base += n + 1;
+        }
+        if (at.size() == ws.size()) at.add(s.length());
+        float[] w = new float[ws.size()];
+        for (int i = 0; i < w.length; i++) w[i] = ws.get(i);
+        // One line that is too long.
+        if (max == 1 && cut != null && elCount == 0 && w.length == 1 && w[0] > ellipsized) {
+            float dots = paint.measureText("…");
+            elStart = paint.breakText(s, true, Math.max(0, ellipsized - dots), null);
+            elCount = s.length() - elStart;
+            w[0] = ellipsized;
+        }
+        lines(at.stream().mapToInt(Integer::intValue).toArray(), w, elStart, elCount, ellipsized);
+    }
+    private float height1() { return paint.getFontSpacing() * mul + add; }
+
+    public final CharSequence getText() { return text; }
+    public final TextPaint getPaint() { return paint; }
+    public final int getWidth() { return width; }
+    public int getEllipsizedWidth() { return ellipsizedWidth; }
+    public final void increaseWidthTo(int w) { if (w < width) throw new RuntimeException("attempted to reduce Layout width"); width = w; }
+    public int getHeight() { return getLineTop(getLineCount()); }
+    public final Alignment getAlignment() { return align; }
+    public final float getSpacingMultiplier() { return mul; }
+    public final float getSpacingAdd() { return add; }
+    public int getLineCount() { return widths.length; }
+    public int getLineTop(int i) { return Math.round(i * height1()); }
+    public int getLineDescent(int i) { return Math.round(paint.descent() + height1() - paint.getFontSpacing()); }
+    public int getLineStart(int i) { return starts[i]; }
+    public int getParagraphDirection(int i) { return DIR_LEFT_TO_RIGHT; }
+    public boolean getLineContainsTab(int i) { return false; }
+    public Directions getLineDirections(int i) { return LTR; }
+    public int getTopPadding() { return 0; }
+    public int getBottomPadding() { return 0; }
+    public int getEllipsisStart(int i) { return i == getLineCount() - 1 ? ellipsisStart : 0; }
+    public int getEllipsisCount(int i) { return i == getLineCount() - 1 ? ellipsisCount : 0; }
+    public int getStartHyphenEdit(int i) { return 0; }
+    public int getEndHyphenEdit(int i) { return 0; }
+    public int getIndentAdjust(int i, Alignment a) { return 0; }
+    public boolean isFallbackLineSpacingEnabled() { return false; }
+    public int getLineBounds(int i, Rect r) {
+        if (r != null) r.set(0, getLineTop(i), width, getLineBottom(i));
+        return getLineBaseline(i);
+    }
+    public final int getLineEnd(int i) { return getLineStart(i + 1); }
+    public int getLineVisibleEnd(int i) {
+        int e = getLineEnd(i), s = getLineStart(i);
+        if (i == getLineCount() - 1) return e;
+        while (e > s && (text.charAt(e - 1) == '\n' || text.charAt(e - 1) == ' ')) e--;
+        return e;
+    }
+    public final int getLineBottom(int i) { return getLineTop(i + 1); }
+    public int getLineBottom(int i, boolean spacing) { return getLineTop(i + 1) - (spacing ? 0 : Math.round(height1() - paint.getFontSpacing())); }
+    public final int getLineBaseline(int i) { return getLineTop(i + 1) - getLineDescent(i); }
+    public final int getLineAscent(int i) { return getLineTop(i) - getLineBaseline(i); }
+    public float getLineMax(int i) { return widths[i]; }
+    public float getLineWidth(int i) { return widths[i]; }
+    public float getLineLeft(int i) {
+        float room = width - widths[i];
+        return align == Alignment.ALIGN_CENTER ? room / 2 : align == Alignment.ALIGN_OPPOSITE || align == Alignment.ALIGN_RIGHT ? room : 0;
+    }
+    public float getLineRight(int i) { return getLineLeft(i) + widths[i]; }
+    public int getLineForVertical(int y) { return Math.max(0, Math.min(getLineCount() - 1, (int) Math.floor(y / Math.max(1, height1())))); }
+    public int getLineForOffset(int at) {
+        int i = 0;
+        while (i < getLineCount() - 1 && getLineStart(i + 1) <= at) i++;
+        return i;
+    }
+    public boolean isRtlCharAt(int at) { return false; }
+    public boolean isLevelBoundary(int at) { return false; }
+    private String line(int i) { return text.subSequence(getLineStart(i), Math.min(text.length(), getLineEnd(i))).toString().replace("\n", ""); }
+    public float getPrimaryHorizontal(int at) {
+        int i = getLineForOffset(at);
+        float[] a = paint.advances(line(i));
+        return getLineLeft(i) + a[Math.max(0, Math.min(a.length - 1, at - getLineStart(i)))];
+    }
+    public float getSecondaryHorizontal(int at) { return getPrimaryHorizontal(at); }
+    public int getOffsetForHorizontal(int i, float x) {
+        float[] a = paint.advances(line(i));
+        float left = getLineLeft(i);
+        int best = 0;
+        for (int k = 1; k < a.length; k++) if (Math.abs(a[k] + left - x) < Math.abs(a[best] + left - x)) best = k;
+        // A wrapped line's end belongs to the next line.
+        if (i < getLineCount() - 1 && best > 0 && best == getLineEnd(i) - getLineStart(i)) best--;
+        return getLineStart(i) + best;
+    }
+    public int getOffsetToLeftOf(int at) { return Math.max(0, at - 1); }
+    public int getOffsetToRightOf(int at) { return Math.min(text.length(), at + 1); }
+    public final Alignment getParagraphAlignment(int i) { return align; }
+    public final int getParagraphLeft(int i) { return 0; }
+    public final int getParagraphRight(int i) { return width; }
+    public void getCursorPath(int at, Path p, CharSequence t) {
+        int i = getLineForOffset(at);
+        float x = getPrimaryHorizontal(at);
+        p.reset();
+        p.moveTo(x, getLineTop(i));
+        p.lineTo(x, getLineBottom(i));
+    }
+    public void getSelectionPath(int from, int to, Path p) {
+        p.reset();
+        if (from == to) return;
+        if (from > to) { int t = from; from = to; to = t; }
+        for (int i = getLineForOffset(from), last = getLineForOffset(to); i <= last; i++) {
+            float a = i == getLineForOffset(from) ? getPrimaryHorizontal(from) : getLineLeft(i), b = i == last ? getPrimaryHorizontal(to) : getLineRight(i);
+            p.addRect(new RectF(a, getLineTop(i), b, getLineBottom(i)), Path.Direction.CW);
+        }
+    }
+    protected final boolean isSpanned() { return text instanceof Spanned; }
+    public void draw(Canvas c) { draw(c, null, null, 0); }
+    public void draw(Canvas c, Path highlight, Paint hp, int offset) {
+        if (highlight != null && hp != null) c.drawPath(highlight, hp);
+        for (int i = 0; i < getLineCount(); i++) {
+            String t = line(i);
+            if (getEllipsisCount(i) > 0) t = t.substring(0, Math.min(t.length(), getEllipsisStart(i))) + "…";
+            c.drawText(t, getLineLeft(i), getLineTop(i) - paint.ascent(), paint);
+        }
+    }
+    public static float getDesiredWidth(CharSequence t, TextPaint p) { return getDesiredWidth(t, 0, t.length(), p); }
+    public static float getDesiredWidth(CharSequence t, int a, int b, TextPaint p) {
+        float w = 0;
+        for (String s : t.subSequence(a, b).toString().split("\n", -1)) w = Math.max(w, p.measureText(s));
+        return w;
+    }
+}

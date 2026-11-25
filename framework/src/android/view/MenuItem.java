@@ -5,6 +5,7 @@ import android.graphics.drawable.Drawable;
 public interface MenuItem {
     int SHOW_AS_ACTION_NEVER = 0, SHOW_AS_ACTION_IF_ROOM = 1, SHOW_AS_ACTION_ALWAYS = 2, SHOW_AS_ACTION_WITH_TEXT = 4;
     interface OnMenuItemClickListener { boolean onMenuItemClick(MenuItem i); }
+    interface OnActionExpandListener { boolean onMenuItemActionExpand(MenuItem i); boolean onMenuItemActionCollapse(MenuItem i); }
     int getItemId();
     int getGroupId();
     int getOrder();

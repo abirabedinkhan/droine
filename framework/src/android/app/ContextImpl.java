@@ -20,7 +20,7 @@ import java.util.Map;
 final class ContextImpl extends Context {
     private static final Map<String, Service> SERVICES = new HashMap<>();
     private static final Map<ServiceConnection, Service> BOUND = new LinkedHashMap<>();
-    private static final List<Map.Entry<BroadcastReceiver, IntentFilter>> RECEIVERS = new ArrayList<>();
+    private static final List<Map.Entry<BroadcastReceiver, IntentFilter>> RECEIVERS = new java.util.concurrent.CopyOnWriteArrayList<>();
     private static final PackageManager PM = new PackageManager();
     static Application app;
     private Resources.Theme theme;
@@ -158,7 +158,13 @@ final class ContextImpl extends Context {
         for (var e : new ArrayList<>(RECEIVERS))
             if (e.getValue().hasAction(i.getAction())) new Handler(Looper.getMainLooper()).post(() -> e.getKey().onReceive(app, i));
     }
-    @Override public Intent registerReceiver(BroadcastReceiver r, IntentFilter f) { RECEIVERS.add(Map.entry(r, f)); return null; }
+    @Override public Intent registerReceiver(BroadcastReceiver r, IntentFilter f) {
+        // Without a receiver, apps only ask for the last sticky broadcast.
+        if (r != null) RECEIVERS.add(Map.entry(r, f));
+        if (!f.hasAction("android.intent.action.BATTERY_CHANGED")) return null;
+        // A PC on mains power.
+        return new Intent("android.intent.action.BATTERY_CHANGED").putExtra("present", true).putExtra("level", 100).putExtra("scale", 100).putExtra("plugged", 1).putExtra("status", 5).putExtra("health", 2).putExtra("temperature", 250).putExtra("voltage", 5000).putExtra("technology", "");
+    }
     @Override public void unregisterReceiver(BroadcastReceiver r) {
         if (!RECEIVERS.removeIf(e -> e.getKey() == r)) throw new IllegalArgumentException("Receiver not registered: " + r);
     }

@@ -332,7 +332,29 @@ public class TextView extends View {
     public int getMarqueeRepeatLimit() { return 0; }
     public float getLetterSpacing() { return 0; }
     public boolean onPreDraw() { return true; }
-    public Layout getLayout() { return null; }
+    /** The lines of the last measurement. */
+    public Layout getLayout() {
+        if (lineWidth < 0) return null;
+        String s = shown();
+        if (s.isEmpty() && hint != null) s = hint.toString();
+        int n = Math.min(lines.size(), single ? 1 : Math.max(1, maxLines));
+        int[] starts = new int[n + 1];
+        float[] widths = new float[n];
+        for (int i = 0; i < n; i++) { starts[i] = lines.get(i).b(); widths[i] = lines.get(i).width(); }
+        starts[n] = n < lines.size() ? lines.get(n).b() : s.length();
+        int from = 0, count = 0;
+        if (n > 0 && ellipsize == TextUtils.TruncateAt.END && (n < lines.size() || widths[n - 1] > lineWidth)) {
+            String t = s.substring(starts[n - 1]);
+            from = paint.breakText(t, true, Math.max(0, lineWidth - paint.measureText("…")), null);
+            count = t.length() - from;
+            widths[n - 1] = Math.min(widths[n - 1], lineWidth);
+            starts[n] = s.length();
+        }
+        int h = gravity & Gravity.HORIZONTAL_GRAVITY_MASK;
+        Layout.Alignment a = h == Gravity.CENTER_HORIZONTAL ? Layout.Alignment.ALIGN_CENTER : h == Gravity.RIGHT ? Layout.Alignment.ALIGN_OPPOSITE : Layout.Alignment.ALIGN_NORMAL;
+        int room = (getWidth() > 0 ? getWidth() : getMeasuredWidth()) - getPaddingLeft() - getPaddingRight() - extraLeft();
+        return Layout.of(s.contentEquals(text) ? text : s, paint, Math.max(0, room), a, spMul, spAdd, starts, widths, from, count);
+    }
     @Override public int getBaseline() { return Math.round(getPaddingTop() + extraTop() - paint.ascent()); }
     public final ColorStateList getLinkTextColors() { return getTextColors(); }
     public int getMinHeight() { return getMinimumHeight(); }

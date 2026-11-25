@@ -67,6 +67,11 @@ public abstract class ViewGroup extends View implements ViewParent, ViewManager 
     public void addView(View v, int w, int h) { LayoutParams p = generateDefaultLayoutParams(); p.width = w; p.height = h; addView(v, -1, p); }
     public void addView(View v, LayoutParams p) { addView(v, -1, p); }
     public void addView(View v, int i, LayoutParams p) {
+        insert(v, i, p);
+        requestLayout();
+    }
+    /** Apps override the public methods to call the InLayout ones, so those must not call back. */
+    private void insert(View v, int i, LayoutParams p) {
         if (v == null) throw new IllegalArgumentException("Cannot add a null child view to a ViewGroup");
         if (v.parent != null) throw new IllegalStateException("The specified child already has a parent. You must call removeView() on the child's parent first.");
         v.parent = this;
@@ -75,14 +80,14 @@ public abstract class ViewGroup extends View implements ViewParent, ViewManager 
         if (isAttachedToWindow()) v.dispatchAttachedToWindow();
         onViewAdded(v);
         if (hierarchy != null) hierarchy.onChildViewAdded(this, v);
-        requestLayout();
     }
     public void onViewAdded(View v) {}
     public void onViewRemoved(View v) {}
     public void setOnHierarchyChangeListener(OnHierarchyChangeListener l) { hierarchy = l; }
     public void updateViewLayout(View v, LayoutParams p) { v.setLayoutParams(p); }
-    public void removeView(View v) { int i = kids.indexOf(v); if (i >= 0) removeViewAt(i); }
-    public void removeViewAt(int i) {
+    public void removeView(View v) { int i = kids.indexOf(v); if (i >= 0) { take(i); requestLayout(); } }
+    public void removeViewAt(int i) { take(i); requestLayout(); }
+    private void take(int i) {
         View v = kids.remove(i);
         if (target == v) target = null;
         if (v.hasFocus()) dev.droine.host.Screen.get().focus(null);
@@ -90,11 +95,10 @@ public abstract class ViewGroup extends View implements ViewParent, ViewManager 
         v.dispatchDetachedFromWindow();
         onViewRemoved(v);
         if (hierarchy != null) hierarchy.onChildViewRemoved(this, v);
-        requestLayout();
     }
-    public void removeAllViews() { while (!kids.isEmpty()) removeViewAt(kids.size() - 1); }
-    public void removeViews(int s, int n) { for (int i = 0; i < n; i++) removeViewAt(s); }
-    public void removeAllViewsInLayout() { removeAllViews(); }
+    public void removeAllViews() { removeAllViewsInLayout(); requestLayout(); }
+    public void removeViews(int s, int n) { removeViewsInLayout(s, n); requestLayout(); }
+    public void removeAllViewsInLayout() { while (!kids.isEmpty()) take(kids.size() - 1); }
     public void bringChildToFront(View v) { if (kids.remove(v)) { kids.add(v); requestLayout(); } }
     @Override public void forceLayout() { super.forceLayout(); kids.forEach(View::forceLayout); }
     @Override protected View find(int i) { View r = super.find(i); for (int k = 0; r == null && k < kids.size(); k++) r = kids.get(k).find(i); return r; }
@@ -178,14 +182,14 @@ public abstract class ViewGroup extends View implements ViewParent, ViewManager 
         return f != null && f.dispatchKeyEvent(e) || super.dispatchKeyEvent(e);
     }
     protected boolean addViewInLayout(View v, int i, LayoutParams p) { return addViewInLayout(v, i, p, false); }
-    protected boolean addViewInLayout(View v, int i, LayoutParams p, boolean noLayout) { if (v == null) throw new IllegalArgumentException("Cannot add a null child view to a ViewGroup"); addView(v, i, p); return true; }
+    protected boolean addViewInLayout(View v, int i, LayoutParams p, boolean noLayout) { insert(v, i, p); if (!noLayout) v.forceLayout(); return true; }
     protected void attachViewToParent(View v, int i, LayoutParams p) { v.parent = this; v.setLayoutParams(p); kids.add(i < 0 ? kids.size() : i, v); invalidate(); }
     protected void detachViewFromParent(View v) { int i = kids.indexOf(v); if (i >= 0) detachViewFromParent(i); }
     protected void detachViewFromParent(int i) { View v = kids.remove(i); if (target == v) target = null; v.parent = null; }
     protected void removeDetachedView(View v, boolean anim) { if (v.hasFocus()) dev.droine.host.Screen.get().focus(null); v.parent = null; v.dispatchDetachedFromWindow(); onViewRemoved(v); }
     protected void cleanupLayoutState(View v) {}
-    public void removeViewInLayout(View v) { removeView(v); }
-    public void removeViewsInLayout(int s, int n) { removeViews(s, n); }
+    public void removeViewInLayout(View v) { int i = kids.indexOf(v); if (i >= 0) take(i); }
+    public void removeViewsInLayout(int s, int n) { for (int i = 0; i < n; i++) take(s); }
     public final void offsetDescendantRectToMyCoords(View v, android.graphics.Rect r) { offset(v, r, 1); }
     public final void offsetRectIntoDescendantCoords(View v, android.graphics.Rect r) { offset(v, r, -1); }
     private void offset(View v, android.graphics.Rect r, int k) {

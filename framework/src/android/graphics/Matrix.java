@@ -5,7 +5,7 @@ public class Matrix {
     float a = 1, b, c, d = 1, e, f;
     public Matrix() {}
     public Matrix(Matrix m) { set(m); }
-    public void set(Matrix m) { a = m.a; b = m.b; c = m.c; d = m.d; e = m.e; f = m.f; }
+    public void set(Matrix m) { if (m == null) { reset(); return; } a = m.a; b = m.b; c = m.c; d = m.d; e = m.e; f = m.f; }
     private void set(float a, float b, float c, float d, float e, float f) { this.a = a; this.b = b; this.c = c; this.d = d; this.e = e; this.f = f; }
     public void reset() { set(1, 0, 0, 1, 0, 0); }
     public boolean isIdentity() { return a == 1 && b == 0 && c == 0 && d == 1 && e == 0 && f == 0; }

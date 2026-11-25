@@ -99,7 +99,12 @@ public class Path {
     public void addPath(Path p, Matrix m) { transformInto(p, m); }
     public void addRoundRect(float l, float t, float r, float b, float rx, float ry, Direction d) { addRoundRect(new RectF(l, t, r, b), rx, ry, d); }
     /** Four corner radii, clockwise from the top left. */
-    public void addRoundRect(RectF r, float[] q, Direction d) {
+    public void addRoundRect(RectF r, float[] radii, Direction d) {
+        // Corners that do not fit shrink together.
+        float k = 1, w = r.width(), h = r.height();
+        for (float[] e : new float[][] {{w, radii[0] + radii[2]}, {w, radii[4] + radii[6]}, {h, radii[1] + radii[7]}, {h, radii[3] + radii[5]}}) if (e[1] > e[0] && e[1] > 0) k = Math.min(k, Math.max(0, e[0]) / e[1]);
+        float[] q = radii.clone();
+        for (int i = 0; i < q.length; i++) q[i] *= k;
         verb(0, r.left + q[0], r.top);
         verb(1, r.right - q[2], r.top);
         verb(3, r.right - q[2] * (1 - K), r.top, r.right, r.top + q[3] * (1 - K), r.right, r.top + q[3]);

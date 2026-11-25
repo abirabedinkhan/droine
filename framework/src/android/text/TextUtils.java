@@ -1,6 +1,7 @@
 package android.text;
 
 public class TextUtils {
+    public interface EllipsizeCallback { void ellipsized(int start, int end); }
     public enum TruncateAt { START, MIDDLE, END, MARQUEE }
     public static boolean isEmpty(CharSequence s) { return s == null || s.length() == 0; }
     public static boolean equals(CharSequence a, CharSequence b) { return a == b || a != null && b != null && a.toString().equals(b.toString()); }

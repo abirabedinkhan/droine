@@ -139,7 +139,9 @@ public class View implements Drawable.Callback, KeyEvent.Callback {
         requestLayout();
     }
     public ViewTreeObserver getViewTreeObserver() { if (observer == null) observer = new ViewTreeObserver(); return observer; }
-    public IBinder getWindowToken() { return null; }
+    private static final IBinder TOKEN = new android.os.Binder();
+    /** Pages and popups load only in views that have one. */
+    public IBinder getWindowToken() { return attached ? TOKEN : null; }
     public Handler getHandler() { return HANDLER; }
     public boolean post(Runnable r) { return HANDLER.post(r); }
     public boolean postDelayed(Runnable r, long ms) { return HANDLER.postDelayed(r, ms); }
