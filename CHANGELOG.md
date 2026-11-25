@@ -1,6 +1,7 @@
 # Changelog
 
 ## Unreleased
+- Fixed: a shape the renderer cannot draw no longer ends the app.
 - Fixed: `RelativeLayout` rows in lists were given unlimited height.
 - Fixed: touch delegates (AOSP's) no longer end the app.
 - Fixed: native event loops miss connections closed by the server and spin; epoll honours edge-triggered and one-shot modes and forgets closed descriptors.

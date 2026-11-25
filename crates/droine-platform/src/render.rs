@@ -326,7 +326,11 @@ impl Renderer {
                     }
                 };
                 match path {
-                    Some(p) => m.intersect_path(&p, rule, true, s.ts),
+                    Some(p) => {
+                        if !contained(|| m.intersect_path(&p, rule, true, s.ts)) {
+                            contained(|| m.intersect_path(&p, rule, false, s.ts));
+                        }
+                    }
                     None => m.clear(),
                 }
                 s.path = Some(m);
@@ -429,6 +433,21 @@ fn draw(pm: &mut Pixmap, s: &State, path: Option<Path>, p: Paint, style: Style) 
     draw_rule(pm, s, path, p, style, FillRule::Winding);
 }
 
+/// Runs drawing code. tiny-skia 0.11 panics on some shapes, which must not end the app.
+fn contained(f: impl FnOnce()) -> bool {
+    std::panic::catch_unwind(std::panic::AssertUnwindSafe(f)).is_ok()
+}
+
+/// Draws, and tries again without anti-aliasing if that fails.
+fn guarded(p: &mut Paint, mut f: impl FnMut(&Paint)) {
+    if !contained(|| f(p)) {
+        p.anti_alias = false;
+        if !contained(|| f(p)) {
+            tracing::warn!("a shape could not be drawn");
+        }
+    }
+}
+
 fn draw_rule(
     pm: &mut Pixmap,
     s: &State,
@@ -454,14 +473,18 @@ fn draw_rule(
         Clip::Mask(m) => Some(m),
     };
     if fill {
-        pm.fill_path(&path, &p, rule, s.ts, mask.as_ref());
+        guarded(&mut p, |p| {
+            pm.fill_path(&path, p, rule, s.ts, mask.as_ref())
+        });
     }
     if let Some(w) = stroke {
         let st = Stroke {
             width: w.max(0.0),
             ..Stroke::default()
         };
-        pm.stroke_path(&path, &p, &st, s.ts, mask.as_ref());
+        guarded(&mut p, |p| {
+            pm.stroke_path(&path, p, &st, s.ts, mask.as_ref())
+        });
     }
 }
 
@@ -625,6 +648,16 @@ mod tests {
         Renderer::default().render(&v, &mut pm);
         assert_eq!(pm.pixel(2, 5).unwrap().red(), 255);
         assert_eq!(pm.pixel(7, 5).unwrap().green(), 255);
+    }
+
+    #[test]
+    fn panics_are_contained() {
+        let mut calls = 0;
+        guarded(&mut Paint::default(), |p| {
+            calls += 1;
+            assert!(!p.anti_alias, "expected by this test");
+        });
+        assert_eq!(calls, 2);
     }
 
     #[test]
