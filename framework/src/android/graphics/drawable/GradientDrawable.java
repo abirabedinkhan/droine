@@ -20,10 +20,10 @@ public class GradientDrawable extends Drawable {
     public void setColor(ColorStateList c) { color = c; grad = null; invalidateSelf(); }
     public void setColors(int[] c) { grad = c; invalidateSelf(); }
     public void setOrientation(Orientation o) { dir = o; }
-    public void setShape(int s) { shape = s; }
-    public void setCornerRadius(float r) { radius = r; radii = null; }
-    public void setCornerRadii(float[] r) { radii = r; }
-    public void setStroke(int width, int c) { stroke = width; strokeColor = c; }
+    public void setShape(int s) { shape = s; invalidateSelf(); }
+    public void setCornerRadius(float r) { radius = r; radii = null; invalidateSelf(); }
+    public void setCornerRadii(float[] r) { radii = r; if (r == null) radius = 0; invalidateSelf(); }
+    public void setStroke(int width, int c) { stroke = width; strokeColor = c; invalidateSelf(); }
     public void setSize(int w, int h) { this.w = w; this.h = h; }
     @Override public void setTintList(ColorStateList c) { if (c != null) setColor(c); }
     @Override public boolean isStateful() { return color.isStateful(); }
@@ -36,6 +36,10 @@ public class GradientDrawable extends Drawable {
     @Override public void setColorFilter(ColorFilter f) { filter = f; invalidateSelf(); }
     @Override public int getAlpha() { return alpha; }
     @Override Drawable copy() { return shallow(); }
+    @Override public void getOutline(Outline o) { Path p = outline(); if (p == null) o.setRect(getBounds()); else o.setPath(p); }
+    public void setStroke(int width, ColorStateList c) { setStroke(width, c == null ? 0 : c.getDefaultColor()); }
+    public void setStroke(int width, int c, float dash, float gap) { setStroke(width, c); }
+    public void setStroke(int width, ColorStateList c, float dash, float gap) { setStroke(width, c); }
     /** Outline for ripples; null means the bounds. */
     Path outline() {
         RectF r = new RectF(getBounds());
@@ -100,4 +104,12 @@ public class GradientDrawable extends Drawable {
         return g;
     }
     @Override public String toString() { return "shape" + shape + " #" + Integer.toHexString(color.getDefaultColor()) + " alpha " + alpha + " radius " + radius; }
+    public ColorStateList getColor() { return grad == null ? color : null; }
+    public int[] getColors() { return grad == null ? null : grad.clone(); }
+    public float getCornerRadius() { return radius; }
+    public float[] getCornerRadii() { return radii == null ? null : radii.clone(); }
+    public int getShape() { return shape; }
+    public Orientation getOrientation() { return dir; }
+    public void setPadding(int l, int t, int r, int b) { pad = new Rect(l, t, r, b); invalidateSelf(); }
+    public void setColors(int[] c, float[] at) { setColors(c); }
 }

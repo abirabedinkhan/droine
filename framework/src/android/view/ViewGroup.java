@@ -3,6 +3,7 @@ package android.view;
 import android.content.Context;
 import android.content.res.TypedArray;
 import android.graphics.Canvas;
+import android.graphics.Rect;
 import android.util.AttributeSet;
 import java.util.ArrayList;
 import java.util.List;
@@ -106,7 +107,7 @@ public abstract class ViewGroup extends View implements ViewParent, ViewManager 
     public void setMotionEventSplittingEnabled(boolean b) {}
     @Override public void dispatchAttachedToWindow() { super.dispatchAttachedToWindow(); for (View v : new ArrayList<>(kids)) v.dispatchAttachedToWindow(); }
     @Override public void dispatchDetachedFromWindow() { for (View v : new ArrayList<>(kids)) v.dispatchDetachedFromWindow(); super.dispatchDetachedFromWindow(); }
-    @Override protected void dispatchDraw(Canvas c) { for (int i = 0; i < kids.size(); i++) drawChild(c, kids.get(i), 0); }
+    @Override protected void dispatchDraw(Canvas c) { for (int i = 0; i < kids.size(); i++) drawChild(c, kids.get(ordered ? Math.max(0, Math.min(kids.size() - 1, getChildDrawingOrder(kids.size(), i))) : i), 0); }
     protected boolean drawChild(Canvas c, View v, long t) { v.drawIn(c, clip); return false; }
 
     // Measuring.
@@ -202,7 +203,6 @@ public abstract class ViewGroup extends View implements ViewParent, ViewManager 
     public boolean hasFocusable() { if (super.hasFocusable()) return true; for (View v : kids) if (v.hasFocusable()) return true; return false; }
     public void childDrawableStateChanged(View v) {}
     public void childHasTransientStateChanged(View v, boolean b) {}
-    protected int getChildDrawingOrder(int n, int i) { return i; }
     public ViewParent invalidateChildInParent(int[] l, android.graphics.Rect r) { invalidate(); return getParent(); }
     public void onDescendantInvalidated(View c, View t) { invalidate(); }
     public boolean onStartNestedScroll(View c, View t, int a) { return false; }
@@ -219,4 +219,21 @@ public abstract class ViewGroup extends View implements ViewParent, ViewManager 
     @Override protected void dispatchSetSelected(boolean b) { for (View v : new ArrayList<>(kids)) v.setSelected(b); }
     @Override protected void dispatchSetActivated(boolean b) { for (View v : new ArrayList<>(kids)) v.setActivated(b); }
     @Override public void dispatchDrawableHotspotChanged(float x, float y) { for (View v : new ArrayList<>(kids)) if (!v.isClickable() && !v.isLongClickable()) v.drawableHotspotChanged(x - v.getLeft(), y - v.getTop()); }
+    public void offsetChildrenTopAndBottom(int d) { for (View v : kids) v.offsetTopAndBottom(d); invalidate(); }
+    private boolean ordered;
+    protected void setChildrenDrawingOrderEnabled(boolean b) { ordered = b; }
+    protected boolean isChildrenDrawingOrderEnabled() { return ordered; }
+    protected int getChildDrawingOrder(int n, int i) { return i; }
+    public final int getChildDrawingOrder(int i) { return getChildDrawingOrder(kids.size(), i); }
+    protected void detachViewsFromParent(int a, int n) { for (int i = 0; i < n; i++) kids.remove(a).parent = null; invalidate(); }
+    protected void detachAllViewsFromParent() { for (View v : kids) v.parent = null; kids.clear(); invalidate(); }
+    private android.view.animation.LayoutAnimationController layoutAnimation;
+    public void setLayoutAnimation(android.view.animation.LayoutAnimationController c) { layoutAnimation = c; }
+    public android.view.animation.LayoutAnimationController getLayoutAnimation() { return layoutAnimation; }
+    public boolean getChildVisibleRect(View v, Rect r, android.graphics.Point p) {
+        r.offset(v.getLeft() - getScrollX(), v.getTop() - getScrollY());
+        if (p != null) p.set(p.x + v.getLeft() - getScrollX(), p.y + v.getTop() - getScrollY());
+        boolean in = r.intersect(0, 0, getWidth(), getHeight());
+        return in && (!(getParent() instanceof ViewGroup g) || g.getChildVisibleRect(this, r, p));
+    }
 }

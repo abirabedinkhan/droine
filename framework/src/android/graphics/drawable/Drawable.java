@@ -186,7 +186,7 @@ public abstract class Drawable implements Cloneable {
     public boolean isFilterBitmap() { return true; }
     public Insets getOpticalInsets() { return Insets.NONE; }
     public Region getTransparentRegion() { return null; }
-    public void getOutline(Outline o) {}
+    public void getOutline(Outline o) { o.setRect(bounds); }
     public void setHotspot(float x, float y) {}
     public void setHotspotBounds(int l, int t, int r, int b) {}
     public void setDither(boolean b) {}

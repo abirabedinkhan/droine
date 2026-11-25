@@ -39,12 +39,28 @@ public class Window {
     public void setCallback(Callback c) { cb = c; }
     public Callback getCallback() { return cb; }
     public WindowManager.LayoutParams getAttributes() { return lp; }
-    public void setAttributes(WindowManager.LayoutParams p) {}
+    public void setAttributes(WindowManager.LayoutParams p) {
+        if (p != lp) lp.copyFrom(p);
+        changed();
+    }
+    private void changed() { dev.droine.host.Screen.get().requestLayout(); }
+    /** Host hook: a dialog's window as its theme describes it. */
+    public void initDialog(boolean themed) {
+        TypedArray a = ctx.obtainStyledAttributes(new int[] {android.R.attr.windowIsFloating, android.R.attr.backgroundDimEnabled, android.R.attr.backgroundDimAmount, android.R.attr.windowAnimationStyle});
+        floating = !themed || a.getBoolean(0, true);
+        lp.width = lp.height = floating ? -2 : -1;
+        lp.gravity = Gravity.CENTER;
+        if (!themed || a.getBoolean(1, floating)) lp.flags |= WindowManager.LayoutParams.FLAG_DIM_BEHIND;
+        lp.dimAmount = a.getFloat(2, .5f);
+        lp.windowAnimations = a.getResourceId(3, 0);
+    }
+    private boolean floating;
     public void setLayout(int w, int h) { lp.width = w; lp.height = h; content.requestLayout(); }
-    public void setGravity(int g) {}
-    public void setFlags(int f, int m) {}
-    public void addFlags(int f) {}
-    public void clearFlags(int f) {}
+    public void setGravity(int g) { lp.gravity = g; changed(); }
+    public void setFlags(int f, int m) { lp.flags = lp.flags & ~m | f & m; changed(); }
+    public void addFlags(int f) { setFlags(f, f); }
+    public void clearFlags(int f) { setFlags(0, f); }
+    public void setWindowAnimations(int res) { lp.windowAnimations = res; }
     public void setSoftInputMode(int m) {}
     public void setStatusBarColor(int c) {}
     public void setNavigationBarColor(int c) {}
@@ -70,7 +86,7 @@ public class Window {
     public boolean hasFeature(int f) { return false; }
     public Window getContainer() { return null; }
     public boolean isActive() { return true; }
-    public boolean isFloating() { return false; }
+    public boolean isFloating() { return floating; }
     public int getVolumeControlStream() { return -1; }
     public void setDimAmount(float d) { lp.dimAmount = d; }
 }

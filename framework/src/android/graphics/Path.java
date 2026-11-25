@@ -115,4 +115,8 @@ public class Path {
     public void addArc(float l, float t, float r, float b, float s, float a) { addArc(new RectF(l, t, r, b), s, a); }
     public void rCubicTo(float a, float c, float d, float e, float f, float g) { cubicTo(x + a, y + c, x + d, y + e, x + f, y + g); }
     public boolean isConvex() { return true; }
+    public void offset(float dx, float dy, Path out) { if (out == null) offset(dx, dy); else { out.reset(); out.transformInto(this, Matrix.of(1, 0, 0, 1, dx, dy)); } }
+    public void addOval(float l, float t, float r, float b, Direction d) { addOval(new RectF(l, t, r, b), d); }
+    public void addRoundRect(float l, float t, float r, float b, float[] q, Direction d) { addRoundRect(new RectF(l, t, r, b), q, d); }
+    public boolean isInverseFillType() { return fillType.ordinal() >= 2; }
 }

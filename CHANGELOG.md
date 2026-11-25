@@ -1,6 +1,8 @@
 # Changelog
 
 ## Unreleased
+- Scenes and transitions change content; dialogs honour gravity, dimming, outside presses, callbacks and animations; PopupWindow; outline clipping; accessibility node descriptions; `DROINE_OFFLINE` for native code.
+- Fixed: missing `Gravity`, `Rect` and `RectF` members (now AOSP's), `computeScroll`, doubled edit lines.
 - AOSP animators, animated activity changes, ripples, state list animators, view opacity, layers, blend modes, colour filters and even-odd fills.
 - Fixed: resources read through Class.getResource, start/end layout rules, attributes known only by id, exact positions in text watchers, pressed state of nested views.
 - Translation uses a quarter of the CPU threads (`DROINE_THREADS` overrides), and `droine run` reuses it until the app or Droine changes.

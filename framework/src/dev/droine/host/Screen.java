@@ -21,7 +21,7 @@ import java.util.List;
 /** Composes window layers into frames and routes input. Main thread only. */
 public final class Screen {
     private static final Screen INSTANCE = new Screen();
-    private static final class Layer { View view; Activity activity; Dialog dialog; boolean toast, ghost; int x, y; }
+    private static final class Layer { View view; Activity activity; Dialog dialog; boolean toast, ghost; android.widget.PopupWindow popup; int x, y; }
     private final List<Layer> layers = new ArrayList<>();
     private final Handler handler = new Handler(Looper.getMainLooper());
     private boolean scheduled, layoutDirty = true;
@@ -52,12 +52,17 @@ public final class Screen {
     }
     /** Shows a removed activity's last content while it animates away. */
     public void leave(View v, android.view.animation.Animation a, boolean above) {
-        Layer l = new Layer();
-        l.view = v;
-        l.ghost = true;
         remove(v);
         int at = 0;
         for (int i = 0; i < layers.size(); i++) if (layers.get(i).activity != null) at = above ? i + 1 : i;
+        ghost(v, a, at, 0, 0);
+    }
+    private void ghost(View v, android.view.animation.Animation a, int at, int x, int y) {
+        Layer l = new Layer();
+        l.view = v;
+        l.ghost = true;
+        l.x = x;
+        l.y = y;
         layers.add(at, l);
         v.startAnimation(a);
         Runnable done = () -> { if (layers.remove(l)) { v.clearAnimation(); invalidate(); } };
@@ -70,9 +75,46 @@ public final class Screen {
         handler.postDelayed(done, a.computeDurationHint() + 3000);
         invalidate();
     }
-    private static int rank(Layer l) { return l.toast ? 2 : l.dialog != null ? 1 : 0; }
+    private static int rank(Layer l) { return l.toast ? 2 : l.dialog != null || l.popup != null ? 1 : 0; }
     public void addActivity(Activity a) { Layer l = new Layer(); l.view = a.getWindow().getDecorView(); l.activity = a; add(l); }
-    public void addDialog(Dialog d, View v) { Layer l = new Layer(); l.view = v; l.dialog = d; add(l); }
+    public void addDialog(Dialog d, View v) {
+        Layer l = new Layer();
+        l.view = v;
+        l.dialog = d;
+        add(l);
+        var a = windowAnimation(d.getWindow().getAttributes().windowAnimations, true, d.getContext());
+        if (a == null) { a = new android.view.animation.AlphaAnimation(0, 1); a.setDuration(150); }
+        v.startAnimation(a);
+    }
+    public void removeDialog(Dialog d, View v) {
+        Layer l = null;
+        for (Layer x : layers) if (x.view == v && !x.ghost) l = x;
+        if (l == null) return;
+        var a = windowAnimation(d.getWindow().getAttributes().windowAnimations, false, d.getContext());
+        if (a == null) { a = new android.view.animation.AlphaAnimation(1, 0); a.setDuration(120); }
+        int at = layers.indexOf(l), x = l.x, y = l.y;
+        remove(v);
+        ghost(v, a, Math.min(at, layers.size()), x, y);
+    }
+    private static android.view.animation.Animation windowAnimation(int style, boolean enter, Context c) {
+        if (style == 0) return null;
+        try {
+            int id = c.obtainStyledAttributes(style, new int[] {enter ? android.R.attr.windowEnterAnimation : android.R.attr.windowExitAnimation}).getResourceId(0, 0);
+            return id == 0 ? null : android.view.animation.AnimationUtils.loadAnimation(c, id);
+        } catch (RuntimeException e) {
+            android.util.Log.w("droine", "cannot load window animation: " + e);
+            return null;
+        }
+    }
+    public void addPopup(android.widget.PopupWindow p, View v, int style, Context c) {
+        Layer l = new Layer();
+        l.view = v;
+        l.popup = p;
+        add(l);
+        var a = windowAnimation(style, true, c);
+        if (a == null) { a = new android.view.animation.AlphaAnimation(0, 1); a.setDuration(120); }
+        v.startAnimation(a);
+    }
     public void addToast(View v, long ms) { Layer l = new Layer(); l.view = v; l.toast = true; add(l); handler.postDelayed(() -> remove(v), ms); }
     public void addOverlay(View v) { Layer l = new Layer(); l.view = v; l.toast = true; add(l); }
     public boolean has(View v) { return layers.stream().anyMatch(l -> l.view == v && !l.ghost); }
@@ -107,7 +149,11 @@ public final class Screen {
         Canvas c = new Canvas();
         c.begin(w, h);
         for (Layer l : new ArrayList<>(layers)) {
-            if (l.dialog != null) c.drawColor(0x80000000);
+            if (l.dialog != null) {
+                var p = l.dialog.getWindow().getAttributes();
+                float k = (p.flags & 2) != 0 ? Math.max(0, Math.min(1, p.dimAmount)) : 0;
+                if (k > 0) c.drawColor((int) (k * 255) << 24);
+            }
             c.save();
             c.translate(l.x, l.y);
             l.view.drawWindow(c);
@@ -125,32 +171,71 @@ public final class Screen {
             v.layout(0, 0, w, h);
             return;
         }
+        if (l.popup != null) { l.popup.place(w, h); l.x = l.popup.left(); l.y = l.popup.top(); return; }
         int m = (int) (24 * Resources.getSystem().getDisplayMetrics().density);
-        ViewGroup.LayoutParams p = l.dialog == null ? null : l.dialog.getWindow().getAttributes();
-        boolean fw = p != null && p.width == -1, fh = p != null && p.height == -1;
-        v.measure(View.MeasureSpec.makeMeasureSpec(fw ? w : w - 2 * m, fw ? View.MeasureSpec.EXACTLY : View.MeasureSpec.AT_MOST),
-            View.MeasureSpec.makeMeasureSpec(fh ? h : h - 2 * m, fh ? View.MeasureSpec.EXACTLY : View.MeasureSpec.AT_MOST));
+        android.view.WindowManager.LayoutParams p = l.dialog == null ? null : l.dialog.getWindow().getAttributes();
+        // Floating windows that wrap their content keep a margin; explicit sizes are honoured.
+        int edge = p != null && !l.dialog.getWindow().isFloating() ? 0 : m;
+        v.measure(span(p == null ? -2 : p.width, w, edge), span(p == null ? -2 : p.height, h, edge));
         int mw = v.getMeasuredWidth(), mh = v.getMeasuredHeight();
-        l.x = (w - mw) / 2;
-        l.y = l.toast ? h - mh - 3 * m : (h - mh) / 2;
+        if (p == null) {
+            l.x = (w - mw) / 2;
+            l.y = l.toast ? h - mh - 3 * m : (h - mh) / 2;
+        } else {
+            android.graphics.Rect out = new android.graphics.Rect();
+            Gravity.apply(p.gravity == 0 ? Gravity.CENTER : p.gravity, mw, mh, new android.graphics.Rect(0, 0, w, h), p.x, p.y, out);
+            l.x = out.left;
+            l.y = out.top;
+        }
         v.layout(0, 0, mw, mh);
+    }
+    private static int span(int want, int size, int edge) {
+        if (want == -1) return View.MeasureSpec.makeMeasureSpec(size, View.MeasureSpec.EXACTLY);
+        if (want >= 0) return View.MeasureSpec.makeMeasureSpec(Math.min(want, size), View.MeasureSpec.EXACTLY);
+        return View.MeasureSpec.makeMeasureSpec(Math.max(0, size - 2 * edge), View.MeasureSpec.AT_MOST);
     }
 
     private Layer target() {
-        for (int i = layers.size() - 1; i >= 0; i--) if (!layers.get(i).toast && !layers.get(i).ghost) return layers.get(i);
+        for (int i = layers.size() - 1; i >= 0; i--) if (takesKeys(layers.get(i))) return layers.get(i);
+        return null;
+    }
+    private static boolean takesKeys(Layer l) {
+        if (l.toast || l.ghost) return false;
+        return l.popup != null ? l.popup.isFocusable() : l.dialog == null || (l.dialog.getWindow().getAttributes().flags & 8) == 0;
+    }
+    private static boolean inside(Layer l, float x, float y) { return x >= l.x && y >= l.y && x < l.x + l.view.getWidth() && y < l.y + l.view.getHeight(); }
+    /** The window a press at this point belongs to; presses outside modal windows end here. */
+    private Layer press(float x, float y) {
+        for (int i = layers.size() - 1; i >= 0; i--) {
+            Layer l = layers.get(i);
+            if (l.ghost || l.toast) continue;
+            if (l.activity != null) return l;
+            int flags = l.dialog == null ? 0 : l.dialog.getWindow().getAttributes().flags;
+            if ((flags & 16) != 0 || l.popup != null && !l.popup.isTouchable()) continue;
+            if (inside(l, x, y)) return l;
+            if (l.popup != null) {
+                boolean modal = l.popup.isFocusable();
+                if (modal || l.popup.isOutsideTouchable()) l.popup.pressedOutside();
+                if (modal) return null;
+            } else {
+                l.dialog.pressedOutside();
+                if ((flags & (32 | 8)) == 0) return null;
+            }
+        }
         return null;
     }
 
     public void touch(MotionEvent e) {
         int a = e.getActionMasked();
-        if (a == MotionEvent.ACTION_DOWN) touched = target();
+        if (a == MotionEvent.ACTION_DOWN) touched = press(e.getX(), e.getY());
         Layer l = a == MotionEvent.ACTION_SCROLL ? target() : touched;
         if (l == null || !layers.contains(l)) return;
         e.offsetLocation(-l.x, -l.y);
         if (a == MotionEvent.ACTION_SCROLL) l.view.dispatchGenericMotionEvent(e);
         else if (l.activity != null) l.activity.dispatchTouchEvent(e);
-        else l.view.dispatchTouchEvent(e);
-        if (a == MotionEvent.ACTION_UP) touched = null;
+        else if (l.dialog != null) { var c = l.dialog.getWindow().getCallback(); if (c != null) c.dispatchTouchEvent(e); else l.dialog.dispatchTouchEvent(e); }
+        else l.popup.touch(e);
+        if (a == MotionEvent.ACTION_UP || a == MotionEvent.ACTION_CANCEL) touched = null;
     }
 
     /** Logs the view tree; bound to F12. */
@@ -167,9 +252,11 @@ public final class Screen {
         if (e.getKeyCode() == 142 && e.getAction() == 0) { for (Layer x : layers) dump(x.view, ""); return; }
         Layer l = target();
         if (l == null) return;
-        if (l.dialog != null) {
+        if (l.popup != null) {
             if (e.getKeyCode() != KeyEvent.KEYCODE_BACK) l.view.dispatchKeyEvent(e);
-            else if (e.getAction() == KeyEvent.ACTION_UP) l.dialog.onBackPressed();
+            else if (e.getAction() == KeyEvent.ACTION_UP) l.popup.dismiss();
+        } else if (l.dialog != null) {
+            l.dialog.key(e);
         } else l.activity.dispatchKeyEvent(e);
     }
 

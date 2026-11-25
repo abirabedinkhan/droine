@@ -113,7 +113,16 @@ fn socket(c: &mut Cpu) -> R {
         Err(e) => fail(c, code(&e)),
     }
 }
+/// `DROINE_OFFLINE` runs apps without a network.
+fn offline() -> bool {
+    use std::sync::OnceLock;
+    static OFF: OnceLock<bool> = OnceLock::new();
+    *OFF.get_or_init(|| std::env::var_os("DROINE_OFFLINE").is_some())
+}
 fn connect(c: &mut Cpu) -> R {
+    if offline() {
+        return fail(c, 101);
+    }
     let Some(s) = sock(c) else {
         return fail(c, 9);
     };
@@ -171,6 +180,9 @@ fn write_any(c: &mut Cpu, fd: i32, b: &[u8]) -> R {
 fn sendto(c: &mut Cpu) -> R {
     if c.x[4] == 0 {
         return send(c);
+    }
+    if offline() {
+        return fail(c, 101);
     }
     let (Some(s), Some(a)) = (sock(c), addr_in(c.x[4], c.x[5])) else {
         return fail(c, 22);
@@ -231,6 +243,9 @@ fn sendmsg(c: &mut Cpu) -> R {
         b.extend(bytes(read(v), read::<u64>(v + 8) as usize));
     }
     let name: u64 = read(m);
+    if name != 0 && offline() {
+        return fail(c, 101);
+    }
     if name == 0 {
         return write_any(c, fd, &b);
     }
@@ -341,6 +356,9 @@ fn shutdown(c: &mut Cpu) -> R {
 
 /// getaddrinfo(node, service, hints, res): numeric services only.
 fn getaddrinfo(c: &mut Cpu) -> R {
+    if offline() {
+        return ret(c, 7);
+    }
     let (node, service, hints, res) = (c.x[0], c.x[1], c.x[2], c.x[3]);
     let port = if service == 0 {
         0

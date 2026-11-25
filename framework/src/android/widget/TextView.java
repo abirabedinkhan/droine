@@ -250,9 +250,9 @@ public class TextView extends View {
     float lineTop(int i) {
         float lh = paint.getFontSpacing() * spMul + spAdd, total = Math.min(Math.max(lines.size(), 1), single ? 1 : maxLines) * lh;
         int room = getHeight() - getPaddingTop() - getPaddingBottom() - extraTop();
-        return getPaddingTop() + extraTop() + Math.max(0, Gravity.v(gravity, room, Math.round(total))) + i * lh;
+        return getPaddingTop() + extraTop() + Math.max(0, dev.droine.host.Place.v(gravity, room, Math.round(total))) + i * lh;
     }
-    float lineLeft(Line l) { int room = getWidth() - getPaddingLeft() - getPaddingRight() - extraLeft(); return getPaddingLeft() + extraLeft() + Math.max(0, Gravity.h(gravity, room, Math.round(l.width))); }
+    float lineLeft(Line l) { int room = getWidth() - getPaddingLeft() - getPaddingRight() - extraLeft(); return getPaddingLeft() + extraLeft() + Math.max(0, dev.droine.host.Place.h(gravity, room, Math.round(l.width))); }
     @Override protected void onDraw(Canvas c) {
         int avail = getWidth() - getPaddingLeft() - getPaddingRight() - extraLeft();
         if (lineWidth < avail || lineWidth > avail) ensure(avail);
@@ -334,4 +334,22 @@ public class TextView extends View {
     public boolean onPreDraw() { return true; }
     public Layout getLayout() { return null; }
     @Override public int getBaseline() { return Math.round(getPaddingTop() + extraTop() - paint.ascent()); }
+    public final ColorStateList getLinkTextColors() { return getTextColors(); }
+    public int getMinHeight() { return getMinimumHeight(); }
+    public void beginBatchEdit() {}
+    public void endBatchEdit() {}
+    public void clearComposingText() {}
+    private CharSequence error;
+    public CharSequence getError() { return error; }
+    private int highlight = 0x6633b5e5;
+    public int getHighlightColor() { return highlight; }
+    private Editable.Factory factory = Editable.Factory.getInstance();
+    public final void setEditableFactory(Editable.Factory f) { factory = f; }
+    public int getTotalPaddingStart() { return getTotalPaddingLeft(); }
+    public int getTotalPaddingEnd() { return getTotalPaddingRight(); }
+    private CharSequence actionLabel;
+    private int actionId;
+    public void setImeActionLabel(CharSequence c, int id) { actionLabel = c; actionId = id; }
+    public CharSequence getImeActionLabel() { return actionLabel; }
+    public int getImeActionId() { return actionId; }
 }

@@ -16,7 +16,7 @@ slow window drops frames instead of queueing them. Display list, little-endian:
 | 4 | clipRect l t r b |
 | 5, 6, 7 | rect / round rect (rx ry) / oval, then paint |
 | 9, 15 | path then paint, non-zero / even-odd fill |
-| 13 | clipPath |
+| 13, 17 | clipPath, non-zero / even-odd |
 | 10 | text x y size flags argb length utf8 |
 | 11 | image id src dst alpha tint mode |
 | 12 | clear argb |

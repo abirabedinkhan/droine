@@ -344,6 +344,9 @@ public class View implements Drawable.Callback, KeyEvent.Callback {
         }
         if (!clip || !c.quickReject(0, 0, getWidth(), getHeight())) {
             if (clip) c.clipRect(0, 0, getWidth(), getHeight());
+            clipToOutline(c);
+            if (clipBounds != null) c.clipRect(clipBounds);
+            computeScroll();
             c.translate(-sx, -sy);
             draw(c);
         }
@@ -440,6 +443,7 @@ public class View implements Drawable.Callback, KeyEvent.Callback {
     public boolean dispatchGenericMotionEvent(MotionEvent e) { return onGenericMotionEvent(e); }
     public boolean onGenericMotionEvent(MotionEvent e) { return false; }
     public boolean onTouchEvent(MotionEvent e) {
+        if (delegate != null && delegate.onTouchEvent(e)) return true;
         boolean can = clickable || longClickable;
         if (!enabled) return can;
         if (!can) return false;
@@ -551,7 +555,6 @@ public class View implements Drawable.Callback, KeyEvent.Callback {
     public boolean isInTouchMode() { return true; }
     public boolean isOpaque() { return false; }
     public boolean hasOverlappingRendering() { return true; }
-    public boolean isNestedScrollingEnabled() { return false; }
     public int getWindowVisibility() { return attached ? VISIBLE : GONE; }
     public int getSystemUiVisibility() { return 0; }
     public int getWindowSystemUiVisibility() { return 0; }
@@ -597,7 +600,6 @@ public class View implements Drawable.Callback, KeyEvent.Callback {
     public boolean requestRectangleOnScreen(Rect r) { return false; }
     public boolean requestRectangleOnScreen(Rect r, boolean now) { return false; }
     public void setOnApplyWindowInsetsListener(OnApplyWindowInsetsListener l) {}
-    public void setTouchDelegate(TouchDelegate d) {}
     public boolean isDirty() { return false; }
     public final boolean isHorizontalScrollBarEnabled() { return false; }
     public boolean isVerticalScrollBarEnabled() { return false; }
@@ -645,6 +647,49 @@ public class View implements Drawable.Callback, KeyEvent.Callback {
     public int getImportantForAccessibility() { return 0; }
     public int getOverScrollMode() { return OVER_SCROLL_NEVER; }
     public boolean getFitsSystemWindows() { return false; }
-    public boolean getClipToOutline() { return false; }
-    public ViewOutlineProvider getOutlineProvider() { return null; }
+    private boolean clipOutline;
+    private ViewOutlineProvider outlines = ViewOutlineProvider.BACKGROUND;
+    public final boolean getClipToOutline() { return clipOutline; }
+    public void setClipToOutline(boolean b) { clipOutline = b; invalidate(); }
+    public ViewOutlineProvider getOutlineProvider() { return outlines; }
+    public void setOutlineProvider(ViewOutlineProvider p) { outlines = p; invalidateOutline(); }
+    public void invalidateOutline() { if (clipOutline) invalidate(); }
+    private void clipToOutline(Canvas c) {
+        if (!clipOutline || outlines == null) return;
+        if (bg != null) bg.setBounds(0, 0, getWidth(), getHeight());
+        android.graphics.Outline o = new android.graphics.Outline();
+        outlines.getOutline(this, o);
+        o.clip(c);
+    }
+    public void computeScroll() {}
+    public boolean willNotDraw() { return false; }
+    public boolean getClipBounds(Rect r) { if (clipBounds == null) return false; r.set(clipBounds); return true; }
+    private TouchDelegate delegate;
+    public void setTouchDelegate(TouchDelegate d) { delegate = d; }
+    public TouchDelegate getTouchDelegate() { return delegate; }
+    private boolean keepOn;
+    public void setKeepScreenOn(boolean b) { keepOn = b; }
+    public boolean getKeepScreenOn() { return keepOn; }
+    public void getHotspotBounds(Rect r) { if (bg != null) bg.getHotspotBounds(r); else r.set(0, 0, getWidth(), getHeight()); }
+    private int foregroundGravity = Gravity.FILL;
+    public int getForegroundGravity() { return foregroundGravity; }
+    public void setForegroundGravity(int g) { foregroundGravity = g; }
+    public void setForegroundTintList(ColorStateList c) { if (foreground != null) foreground.setTintList(c); invalidate(); }
+    public void setBackgroundTintMode(android.graphics.PorterDuff.Mode m) {}
+    public final void setLeftTopRightBottom(int l, int t, int r, int b) { left = l; top = t; right = r; bottom = b; invalidate(); }
+    public boolean performLongClick(float x, float y) { return performLongClick(); }
+    public boolean hasTransientState() { return transients > 0; }
+    private int transients;
+    public void setHasTransientState(boolean b) { transients = Math.max(0, transients + (b ? 1 : -1)); }
+    public int getScrollBarSize() { return (int) dp(4); }
+    public void cancelLongPress() { HANDLER.removeCallbacks(longPress); }
+    private boolean nested;
+    public void setNestedScrollingEnabled(boolean b) { nested = b; }
+    public boolean isNestedScrollingEnabled() { return nested; }
+    private CharSequence state;
+    public void setStateDescription(CharSequence c) { state = c; }
+    public CharSequence getStateDescription() { return state; }
+    private int labelFor = NO_ID;
+    public int getLabelFor() { return labelFor; }
+    public void setLabelFor(int id) { labelFor = id; }
 }

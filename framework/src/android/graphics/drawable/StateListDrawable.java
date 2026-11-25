@@ -23,6 +23,7 @@ public class StateListDrawable extends Drawable {
     @Override public int getIntrinsicWidth() { return items.stream().mapToInt(Drawable::getIntrinsicWidth).max().orElse(-1); }
     @Override public int getIntrinsicHeight() { return items.stream().mapToInt(Drawable::getIntrinsicHeight).max().orElse(-1); }
     @Override public boolean getPadding(Rect r) { return items.isEmpty() ? super.getPadding(r) : items.get(0).getPadding(r); }
+    @Override public void getOutline(Outline o) { if (cur != null) cur.getOutline(o); else o.setEmpty(); }
     @Override public void draw(Canvas c) { if (cur != null) cur.draw(c); }
     @Override public void setAlpha(int a) { items.forEach(d -> d.setAlpha(a)); }
     @Override public void setColorFilter(ColorFilter f) { items.forEach(d -> d.setColorFilter(f)); invalidateSelf(); }

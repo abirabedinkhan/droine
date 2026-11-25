@@ -9,4 +9,5 @@ public interface DialogInterface {
     interface OnDismissListener { void onDismiss(DialogInterface d); }
     interface OnShowListener { void onShow(DialogInterface d); }
     interface OnMultiChoiceClickListener { void onClick(DialogInterface d, int which, boolean checked); }
+    interface OnKeyListener { boolean onKey(DialogInterface d, int code, android.view.KeyEvent e); }
 }

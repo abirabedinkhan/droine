@@ -17,7 +17,7 @@ public class Complete {
     static final int API = Opcodes.ASM8, PUB = Opcodes.ACC_PUBLIC, PROT = Opcodes.ACC_PROTECTED;
     /** Copied as they are, unless Droine has the class. */
     static final List<String> COPY = List.of(
-        "org/json/", "android/widget/OverScroller", "android/widget/Scroller", "com/android/internal/R$styleable", "android/util/XmlPullAttributes", "org/xmlpull/", "com/android/org/kxml2/", "android/util/SparseArray", "android/util/SparseIntArray", "android/util/SparseBooleanArray", "android/util/SparseLongArray",
+        "org/json/", "android/view/Gravity", "android/graphics/Rect", "android/graphics/RectF", "android/widget/OverScroller", "android/widget/Scroller", "com/android/internal/R$styleable", "android/util/XmlPullAttributes", "org/xmlpull/", "com/android/org/kxml2/", "android/util/SparseArray", "android/util/SparseIntArray", "android/util/SparseBooleanArray", "android/util/SparseLongArray",
         "android/util/LongSparse", "android/util/ArrayMap", "android/util/ArraySet", "android/util/MapCollections", "android/util/ContainerHelpers", "android/util/Base64",
         "android/util/Json", "android/util/MalformedJson", "android/util/Pair", "android/util/Size", "android/util/Rational", "android/util/Range", "android/util/Patterns",
         "android/util/Property", "android/util/ReflectiveProperty", "android/util/IntProperty", "android/util/FloatProperty", "android/util/MathUtils", "android/util/AndroidRuntimeException", "android/util/AndroidException",

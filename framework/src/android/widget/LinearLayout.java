@@ -135,7 +135,7 @@ public class LinearLayout extends ViewGroup {
             total += (shown++ > 0 ? gap : 0) + (vert ? v.getMeasuredHeight() + p.topMargin + p.bottomMargin : v.getMeasuredWidth() + p.leftMargin + p.rightMargin);
         }
         int rw = r - l - getPaddingLeft() - getPaddingRight(), rh = b - t - getPaddingTop() - getPaddingBottom();
-        int pos = vert ? getPaddingTop() + Gravity.v(gravity, rh, total) : getPaddingLeft() + Gravity.h(gravity, rw, total);
+        int pos = vert ? getPaddingTop() + dev.droine.host.Place.v(gravity, rh, total) : getPaddingLeft() + dev.droine.host.Place.h(gravity, rw, total);
         shown = 0;
         for (int i = 0; i < getChildCount(); i++) {
             View v = getChildAt(i);
@@ -145,12 +145,12 @@ public class LinearLayout extends ViewGroup {
             int w = v.getMeasuredWidth(), h = v.getMeasuredHeight(), x, y;
             int g = p.gravity >= 0 ? p.gravity : gravity;
             if (vert) {
-                x = getPaddingLeft() + p.leftMargin + Gravity.h(g, rw - p.leftMargin - p.rightMargin, w);
+                x = getPaddingLeft() + p.leftMargin + dev.droine.host.Place.h(g, rw - p.leftMargin - p.rightMargin, w);
                 y = pos + p.topMargin;
                 pos = y + h + p.bottomMargin;
             } else {
                 x = pos + p.leftMargin;
-                y = getPaddingTop() + p.topMargin + Gravity.v(g, rh - p.topMargin - p.bottomMargin, h);
+                y = getPaddingTop() + p.topMargin + dev.droine.host.Place.v(g, rh - p.topMargin - p.bottomMargin, h);
                 pos = x + w + p.rightMargin;
             }
             v.layout(x, y, x + w, y + h);
@@ -171,4 +171,6 @@ public class LinearLayout extends ViewGroup {
             prev = v;
         }
     }
+    public void setHorizontalGravity(int g) { setGravity(getGravity() & ~Gravity.RELATIVE_HORIZONTAL_GRAVITY_MASK | g & Gravity.RELATIVE_HORIZONTAL_GRAVITY_MASK); }
+    public void setVerticalGravity(int g) { setGravity(getGravity() & ~Gravity.VERTICAL_GRAVITY_MASK | g & Gravity.VERTICAL_GRAVITY_MASK); }
 }

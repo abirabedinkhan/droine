@@ -62,4 +62,14 @@ public class Matrix {
         set(kx, 0, 0, ky, o.left - s.left * kx + (o.width() - s.width() * kx) * k, o.top - s.top * ky + (o.height() - s.height() * ky) * k);
         return true;
     }
+    public void mapPoints(float[] o, int oi, float[] s, int si, int n) {
+        float[] t = new float[n * 2];
+        System.arraycopy(s, si, t, 0, n * 2);
+        mapPoints(t);
+        System.arraycopy(t, 0, o, oi, n * 2);
+    }
+    public void mapVectors(float[] o, float[] s) { System.arraycopy(s, 0, o, 0, s.length); mapVectors(o); }
+    public boolean isAffine() { return true; }
+    public boolean postSkew(float x, float y) { return postConcat(of(1, y, x, 1, 0, 0)); }
+    public void setSkew(float x, float y) { set(1, y, x, 1, 0, 0); }
 }

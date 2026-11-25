@@ -11,6 +11,7 @@ public abstract class DrawableWrapper extends Drawable implements Drawable.Callb
     public void invalidateDrawable(Drawable x) { invalidateSelf(); }
     public void scheduleDrawable(Drawable x, Runnable r, long w) { scheduleSelf(r, w); }
     public void unscheduleDrawable(Drawable x, Runnable r) { unscheduleSelf(r); }
+    @Override public void getOutline(Outline o) { if (d != null) d.getOutline(o); else o.setEmpty(); }
     @Override public void draw(Canvas c) { if (d != null) d.draw(c); }
     @Override protected void onBoundsChange(Rect r) { if (d != null) d.setBounds(r); }
     @Override public void setAlpha(int a) { if (d != null) d.setAlpha(a); }

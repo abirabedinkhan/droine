@@ -194,4 +194,28 @@ public class Canvas {
     public void drawTextRun(CharSequence s, int b0, int e, int cs, int ce, float x, float y, boolean rtl, Paint p) { drawText(s, b0, e, x, y, p); }
     public void drawTextRun(char[] s, int i, int n, int ci, int cn, float x, float y, boolean rtl, Paint p) { drawText(s, i, n, x, y, p); }
     public void drawDoubleRoundRect(RectF o, float ox, float oy, RectF i, float ix, float iy, Paint p) { Paint s = new Paint(p); s.setStyle(Paint.Style.STROKE); float w = i.left - o.left; s.setStrokeWidth(w); RectF r = new RectF(o); r.inset(w / 2, w / 2); drawRoundRect(r, ox - w / 2, oy - w / 2, s); }
+    public boolean clipRect(RectF r, Region.Op o) { return clipRect(r); }
+    public boolean clipRect(Rect r, Region.Op o) { return clipRect(r); }
+    public boolean clipRect(float l, float t, float r, float m, Region.Op o) { return clipRect(l, t, r, m); }
+    public boolean clipPath(Path p, Region.Op o) {
+        if (o != Region.Op.DIFFERENCE) return clipPath(p);
+        return clipOutPath(p);
+    }
+    public boolean clipOutPath(Path p) {
+        Rect b0 = getClipBounds();
+        Path q = new Path();
+        q.addRect(b0.left, b0.top, b0.right, b0.bottom, Path.Direction.CW);
+        q.addPath(p);
+        q.setFillType(Path.FillType.EVEN_ODD);
+        byte[] d = q.data();
+        op(17, d.length).put(d);
+        return true;
+    }
+    public boolean clipOutRect(float l, float t, float r, float m) { Path p = new Path(); p.addRect(l, t, r, m, Path.Direction.CW); return clipOutPath(p); }
+    public boolean clipOutRect(int l, int t, int r, int m) { return clipOutRect((float) l, t, r, m); }
+    public boolean clipOutRect(Rect r) { return clipOutRect(r.left, r.top, r.right, r.bottom); }
+    public boolean clipOutRect(RectF r) { return clipOutRect(r.left, r.top, r.right, r.bottom); }
+    public boolean quickReject(float l, float t, float r, float m, EdgeType e) { return quickReject(l, t, r, m); }
+    public boolean quickReject(RectF r, EdgeType e) { return quickReject(r); }
+    public enum EdgeType { BW, AA }
 }

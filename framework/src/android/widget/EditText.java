@@ -13,7 +13,12 @@ import android.view.MotionEvent;
 import dev.droine.host.Native;
 
 public class EditText extends TextView {
-    private boolean caretOn = true;
+    private boolean caretOn = true, line;
+    private static boolean names(AttributeSet a) {
+        for (int i = 0; a != null && i < a.getAttributeCount(); i++) if (a.getAttributeNameResource(i) == android.R.attr.background) return true;
+        return false;
+    }
+    @Override public void setBackground(Drawable d) { line = false; super.setBackground(d); }
     private final int accent;
     private final Runnable blink = this::blink;
     public EditText(Context c) { this(c, null); }
@@ -24,7 +29,9 @@ public class EditText extends TextView {
         setFocusableInTouchMode(true);
         setClickable(true);
         accent = c.obtainStyledAttributes(new int[] {android.R.attr.colorAccent}).getColor(0, 0xff1f7a8c);
-        if (getBackground() == null) {
+        // Themes without an edit background get a line, unless the app asked for none.
+        line = getBackground() == null && d == android.R.attr.editTextStyle && !names(a);
+        if (line) {
             setPadding((int) Math.max(getPaddingLeft(), dp(4)), (int) Math.max(getPaddingTop(), dp(10)), (int) Math.max(getPaddingRight(), dp(4)), (int) Math.max(getPaddingBottom(), dp(11)));
             setMinimumHeight((int) dp(45));
         }
@@ -134,7 +141,7 @@ public class EditText extends TextView {
             p.setColor(accent);
             c.drawRect(x, lineTop(i), x + dp(2), lineTop(i) + getLineHeight(), p);
         }
-        if (getBackground() == null) {
+        if (line) {
             p.setColor(f ? accent : 0xff8a9499);
             c.drawRect(dp(4), getHeight() - dp(f ? 9 : 8), getWidth() - dp(4), getHeight() - dp(7), p);
         }

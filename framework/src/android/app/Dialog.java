@@ -5,7 +5,7 @@ import android.content.DialogInterface;
 import android.view.*;
 import dev.droine.host.Screen;
 
-public class Dialog implements DialogInterface {
+public class Dialog implements DialogInterface, Window.Callback {
     private final Context ctx;
     private final Window window;
     private boolean showing, cancelable = true, created;
@@ -16,6 +16,8 @@ public class Dialog implements DialogInterface {
     public Dialog(Context c, int theme) {
         ctx = new ContextThemeWrapper(c, theme);
         window = new Window(ctx);
+        window.initDialog(theme != 0);
+        window.setCallback(this);
     }
     protected void onCreate(android.os.Bundle b) {}
     protected void onStart() {}
@@ -31,34 +33,55 @@ public class Dialog implements DialogInterface {
     public void setTitle(int id) {}
     public final boolean requestWindowFeature(int f) { return true; }
     public void setCancelable(boolean c) { cancelable = c; }
-    public void setCanceledOnTouchOutside(boolean c) {}
+    private boolean outside = true;
+    public void setCanceledOnTouchOutside(boolean c) { if (c) cancelable = true; outside = c; }
+    /** Host hook: a press outside the window. */
+    public void pressedOutside() { if (cancelable && outside && showing) cancel(); }
+    /** Host hook: the back key. */
+    public boolean key(KeyEvent e) {
+        Window.Callback c = window.getCallback();
+        if (onKey != null && onKey.onKey(this, e.getKeyCode(), e)) return true;
+        return (c == null ? this : c).dispatchKeyEvent(e);
+    }
+    private OnKeyListener onKey;
+    public void setOnKeyListener(OnKeyListener l) { onKey = l; }
     public void setOnCancelListener(OnCancelListener l) { onCancel = l; }
     public void setOnDismissListener(OnDismissListener l) { onDismiss = l; }
     public void setOnShowListener(OnShowListener l) { onShow = l; }
     public boolean isShowing() { return showing; }
     public void onBackPressed() { if (cancelable) cancel(); }
+    private static final android.os.Handler MAIN = new android.os.Handler(android.os.Looper.getMainLooper());
+    private boolean hidden, cancelled;
+    public void create() { if (!created) { created = true; onCreate(null); } }
     public void show() {
-        if (showing) return;
-        if (!created) { created = true; onCreate(null); }
-        showing = true;
+        if (showing) { if (hidden) { hidden = false; Screen.get().addDialog(this, window.getDecorView()); } return; }
+        cancelled = false;
+        create();
         onStart();
+        showing = true;
         Screen.get().addDialog(this, window.getDecorView());
+        onAttachedToWindow();
         if (onShow != null) onShow.onShow(this);
     }
-    public void hide() { dismiss(); }
-    public void cancel() { if (onCancel != null) onCancel.onCancel(this); dismiss(); }
+    public void hide() { if (showing && !hidden) { hidden = true; Screen.get().removeDialog(this, window.getDecorView()); } }
+    public void cancel() { if (!cancelled) { cancelled = true; if (onCancel != null) onCancel.onCancel(this); } dismiss(); }
     public void dismiss() {
+        if (android.os.Looper.myLooper() == android.os.Looper.getMainLooper()) dismissNow();
+        else MAIN.post(this::dismissNow);
+    }
+    private void dismissNow() {
         if (!showing) return;
-        showing = false;
-        Screen.get().remove(window.getDecorView());
+        showing = hidden = false;
+        Screen.get().removeDialog(this, window.getDecorView());
         onStop();
+        onDetachedFromWindow();
         if (onDismiss != null) onDismiss.onDismiss(this);
     }
-    public boolean dispatchKeyEvent(KeyEvent e) { return window.superDispatchKeyEvent(e); }
+    public boolean dispatchKeyEvent(KeyEvent e) { return window.superDispatchKeyEvent(e) || (e.getAction() == KeyEvent.ACTION_DOWN ? onKeyDown(e.getKeyCode(), e) : onKeyUp(e.getKeyCode(), e)); }
     public boolean dispatchTouchEvent(MotionEvent e) { return window.superDispatchTouchEvent(e) || onTouchEvent(e); }
     public boolean onTouchEvent(MotionEvent e) { return false; }
     public boolean onKeyDown(int c, KeyEvent e) { return false; }
-    public boolean onKeyUp(int c, KeyEvent e) { return false; }
+    public boolean onKeyUp(int c, KeyEvent e) { if (c != KeyEvent.KEYCODE_BACK) return false; onBackPressed(); return true; }
     public void addContentView(View v, ViewGroup.LayoutParams p) { window.addContentView(v, p); }
     private android.app.Activity owner;
     public final void setOwnerActivity(android.app.Activity a) { owner = a; }

@@ -53,7 +53,7 @@ public class FrameLayout extends ViewGroup {
             if (v.getVisibility() == GONE) continue;
             LayoutParams p = (LayoutParams) v.getLayoutParams();
             int g = p.gravity == -1 ? Gravity.TOP | Gravity.LEFT : p.gravity, w = v.getMeasuredWidth(), h = v.getMeasuredHeight();
-            int x = getPaddingLeft() + p.leftMargin + Gravity.h(g, rw - p.leftMargin - p.rightMargin, w), y = getPaddingTop() + p.topMargin + Gravity.v(g, rh - p.topMargin - p.bottomMargin, h);
+            int x = getPaddingLeft() + p.leftMargin + dev.droine.host.Place.h(g, rw - p.leftMargin - p.rightMargin, w), y = getPaddingTop() + p.topMargin + dev.droine.host.Place.v(g, rh - p.topMargin - p.bottomMargin, h);
             v.layout(x, y, x + w, y + h);
         }
     }

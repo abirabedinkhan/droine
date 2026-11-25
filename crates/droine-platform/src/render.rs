@@ -309,8 +309,13 @@ impl Renderer {
                     pm.fill(k);
                 }
             }
-            13 => {
+            o @ (13 | 17) => {
                 let path = read_path(c)?;
+                let rule = if o == 17 {
+                    FillRule::EvenOdd
+                } else {
+                    FillRule::Winding
+                };
                 let s = &mut st[top];
                 let mut m = match s.path.take() {
                     Some(m) => m,
@@ -321,7 +326,7 @@ impl Renderer {
                     }
                 };
                 match path {
-                    Some(p) => m.intersect_path(&p, FillRule::Winding, true, s.ts),
+                    Some(p) => m.intersect_path(&p, rule, true, s.ts),
                     None => m.clear(),
                 }
                 s.path = Some(m);

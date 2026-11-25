@@ -54,6 +54,8 @@ public class ImageView extends View {
             if (MeasureSpec.getMode(h) != MeasureSpec.EXACTLY) mh = resolveSize((mw - pw) * ih / iw + ph, h);
             if (MeasureSpec.getMode(w) != MeasureSpec.EXACTLY) mw = resolveSize((mh - ph) * iw / ih + pw, w);
         }
+        if (MeasureSpec.getMode(w) != MeasureSpec.EXACTLY) mw = Math.min(mw, maxW);
+        if (MeasureSpec.getMode(h) != MeasureSpec.EXACTLY) mh = Math.min(mh, maxH);
         setMeasuredDimension(mw, mh);
     }
     @Override protected void onDraw(Canvas c) {
@@ -82,4 +84,12 @@ public class ImageView extends View {
     public int getImageAlpha() { return 255; }
     public boolean getAdjustViewBounds() { return adjust; }
     public void setImageURI(android.net.Uri u) { try { setImageBitmap(u == null ? null : BitmapFactory.decodeStream(getContext().getContentResolver().openInputStream(u))); } catch (java.io.FileNotFoundException e) { setImageDrawable(null); } }
+    private int maxW = Integer.MAX_VALUE, maxH = Integer.MAX_VALUE;
+    public int getMaxWidth() { return maxW; }
+    public int getMaxHeight() { return maxH; }
+    public void setMaxWidth(int n) { maxW = n; requestLayout(); }
+    public void setMaxHeight(int n) { maxH = n; requestLayout(); }
+    public void setImageTintMode(PorterDuff.Mode m) {}
+    public void setImageState(int[] s, boolean merge) { if (d != null) d.setState(s); }
+    public ColorFilter getColorFilter() { return d == null ? null : d.getColorFilter(); }
 }

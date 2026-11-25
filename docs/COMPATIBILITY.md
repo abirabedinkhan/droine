@@ -46,7 +46,8 @@ with a warning; network callbacks and content observers never fire (Stub). Nativ
 host's network; `getaddrinfo` accepts numeric services, http and https only. Per-domain network security
 configuration is not read: an app that ships one may use cleartext (Stub). Window insets are always empty.
 Notifications are built and logged, not shown. Overscroll is not
-drawn. `android.transition` settings are accepted, but scenes change at once (Stub). View opacity applies to
+drawn. `android.transition` changes scenes with a fade; other transitions and delayed changes
+take effect at once (Stub). Custom fonts fall back to Roboto. `DROINE_OFFLINE` blocks native sockets only. View opacity applies to
 each drawing operation rather than to the view as a whole.
 
 ## Apps
@@ -56,7 +57,9 @@ translates, its C++ libraries load, and it starts, reaches `SignupActivity3`, dr
 It stayed open for 150 seconds in a window. The help screen opens but shows its network error page, as web
 pages are not rendered. The language list
 scrolls and shows press feedback; the country, code and Verify button react to typing. Submitting a number reached imo's server in a run by the owner,
-but the code screen that follows crashed and has not been run since the fix; Firebase registration is rejected.
+and the code screen that follows was then run without a
+network: the code field takes input and its method panel opens. Whether a code is sent is imo's decision; its
+server can ask for a Play Integrity token, which Droine does not provide; Firebase registration is rejected.
 
 Built, not run (third-party code was not executed on the development machine):
 

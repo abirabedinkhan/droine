@@ -17,6 +17,7 @@ public class LayerDrawable extends Drawable {
     @Override public int getIntrinsicWidth() { return l.stream().mapToInt(Drawable::getIntrinsicWidth).max().orElse(-1); }
     @Override public int getIntrinsicHeight() { return l.stream().mapToInt(Drawable::getIntrinsicHeight).max().orElse(-1); }
     @Override public boolean getPadding(Rect r) { for (Drawable d : l) if (d.getPadding(r)) return true; return super.getPadding(r); }
+    @Override public void getOutline(Outline o) { o.setEmpty(); for (Drawable d : l) { d.getOutline(o); if (!o.isEmpty()) return; } }
     @Override public void draw(Canvas c) { l.forEach(d -> d.draw(c)); }
     @Override public void setAlpha(int a) { l.forEach(d -> d.setAlpha(a)); }
     @Override public void setColorFilter(ColorFilter f) { l.forEach(d -> d.setColorFilter(f)); invalidateSelf(); }
