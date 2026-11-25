@@ -444,7 +444,11 @@ impl Cpu {
         } else if w & 0xffe0_001f == 0xd400_0001 {
             return crate::libc::syscall(self);
         } else if w & 0xffe0_001f == 0xd420_0000 {
-            return Err(Trap::Abort(format!("brk #{} at {pc:#x}", bits(w, 5, 16))));
+            return Err(Trap::Abort(format!(
+                "brk #{} ({})",
+                bits(w, 5, 16),
+                crate::bridge::place(pc)
+            )));
         } else {
             return Err(Trap::Undefined(w, pc));
         }

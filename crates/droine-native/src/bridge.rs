@@ -64,6 +64,17 @@ fn fail(env: &mut JNIEnv, t: Trap) {
     }
 }
 
+/// An address as library and offset.
+pub fn place(pc: u64) -> String {
+    match elf::modules()
+        .iter()
+        .find(|m| pc >= m.base && pc < m.base + m.size)
+    {
+        Some(m) => format!("{}+{:#x}", m.name, pc - m.base),
+        None => format!("{pc:#x}"),
+    }
+}
+
 /// Message of a trap, with the library and offset of its address.
 pub fn describe(t: &Trap) -> String {
     let pc = match t {
