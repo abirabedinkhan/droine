@@ -2,8 +2,8 @@
 
 use crate::lock;
 use droine_audio::{decode, Input, Output};
-use jni::objects::{JByteArray, JClass, JShortArray};
-use jni::sys::{jboolean, jfloat, jint, jlong, jshortArray};
+use jni::objects::{JByteArray, JClass, JLongArray, JShortArray, JString};
+use jni::sys::{jboolean, jbyteArray, jfloat, jint, jintArray, jlong, jshortArray};
 use jni::JNIEnv;
 use std::collections::HashMap;
 use std::sync::atomic::{AtomicI64, Ordering};
@@ -130,4 +130,105 @@ pub(crate) extern "system" fn decode_sound(
         Some(a.into_raw())
     };
     make().unwrap_or(std::ptr::null_mut())
+}
+
+use droine_audio::video::{supported, Frame, Video};
+fn videos() -> &'static Table<Video> {
+    static T: OnceLock<Table<Video>> = OnceLock::new();
+    T.get_or_init(Default::default)
+}
+fn frames() -> &'static Table<Frame> {
+    static T: OnceLock<Table<Frame>> = OnceLock::new();
+    T.get_or_init(Default::default)
+}
+fn video(h: jlong) -> Option<Arc<Video>> {
+    lock(videos()).get(&h).cloned()
+}
+fn frame(h: jlong) -> Option<Arc<Frame>> {
+    lock(frames()).get(&h).cloned()
+}
+pub(crate) extern "system" fn video_supported(
+    mut env: JNIEnv,
+    _: JClass,
+    mime: JString,
+) -> jboolean {
+    let m: String = env.get_string(&mime).map(Into::into).unwrap_or_default();
+    supported(&m) as jboolean
+}
+pub(crate) extern "system" fn video_open(
+    mut env: JNIEnv,
+    _: JClass,
+    mime: JString,
+    w: jint,
+    h: jint,
+) -> jlong {
+    let m: String = env.get_string(&mime).map(Into::into).unwrap_or_default();
+    let Some(v) = Video::open(&m, w.max(0) as u32, h.max(0) as u32) else {
+        return 0;
+    };
+    let n = id();
+    lock(videos()).insert(n, Arc::new(v));
+    n
+}
+pub(crate) extern "system" fn video_send(
+    env: JNIEnv,
+    _: JClass,
+    h: jlong,
+    unit: JByteArray,
+    time: jlong,
+) -> jboolean {
+    let Ok(b) = env.convert_byte_array(&unit) else {
+        return 1;
+    };
+    video(h).is_none_or(|v| v.send(&b, time)) as jboolean
+}
+/// Takes a picture: its handle, width, height and time.
+pub(crate) extern "system" fn video_receive(
+    env: JNIEnv,
+    _: JClass,
+    h: jlong,
+    out: JLongArray,
+) -> jboolean {
+    let Some(f) = video(h).and_then(|v| v.receive()) else {
+        return 0;
+    };
+    let n = id();
+    let meta = [n, f.width as i64, f.height as i64, f.time];
+    lock(frames()).insert(n, Arc::new(f));
+    env.set_long_array_region(&out, 0, &meta).is_ok() as jboolean
+}
+pub(crate) extern "system" fn video_pixels(env: JNIEnv, _: JClass, n: jlong) -> jintArray {
+    let make = || {
+        let v = frame(n)?.argb();
+        let a = env.new_int_array(v.len() as i32).ok()?;
+        env.set_int_array_region(&a, 0, &v).ok()?;
+        Some(a.into_raw())
+    };
+    make().unwrap_or(std::ptr::null_mut())
+}
+pub(crate) extern "system" fn video_bytes(env: JNIEnv, _: JClass, n: jlong) -> jbyteArray {
+    frame(n)
+        .and_then(|f| env.byte_array_from_slice(&f.data).ok())
+        .map_or(std::ptr::null_mut(), |a| a.into_raw())
+}
+pub(crate) extern "system" fn video_free(_: JNIEnv, _: JClass, n: jlong) {
+    lock(frames()).remove(&n);
+}
+/// 0 flush, 1 drain, 2 close.
+pub(crate) extern "system" fn video_control(_: JNIEnv, _: JClass, h: jlong, what: jint) {
+    match what {
+        0 => {
+            if let Some(v) = video(h) {
+                v.flush();
+            }
+        }
+        1 => {
+            if let Some(v) = video(h) {
+                v.drain();
+            }
+        }
+        _ => {
+            lock(videos()).remove(&h);
+        }
+    }
 }

@@ -4,6 +4,7 @@
 
 mod audio;
 pub mod bridge;
+mod gl;
 pub mod render;
 mod sql;
 pub mod text;

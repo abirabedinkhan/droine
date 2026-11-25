@@ -249,8 +249,8 @@ impl State {
             self.width &= !1;
             self.height &= !1;
             let info = self.t.GetOutputStreamInfo(0)?;
-            let own = MFT_OUTPUT_STREAM_PROVIDES_SAMPLES.0
-                | MFT_OUTPUT_STREAM_CAN_PROVIDE_SAMPLES.0;
+            let own =
+                MFT_OUTPUT_STREAM_PROVIDES_SAMPLES.0 | MFT_OUTPUT_STREAM_CAN_PROVIDE_SAMPLES.0;
             self.own_samples = info.dwFlags & own as u32 != 0;
             self.out_size = info.cbSize.max(self.stride * h * 3 / 2);
         }
