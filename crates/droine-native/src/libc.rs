@@ -95,6 +95,7 @@ const DATA: &[(&str, usize)] = &[
     ("__progname", 8),
     ("optind", 8),
     ("optarg", 8),
+    ("_ctype_", 8 + 257),
 ];
 fn data() -> &'static HashMap<&'static str, u64> {
     static D: OnceLock<HashMap<&'static str, u64>> = OnceLock::new();
@@ -107,6 +108,20 @@ fn data() -> &'static HashMap<&'static str, u64> {
         // A FILE is identified by its address; the first three are the standard streams.
         for (i, n) in ["stdin", "stdout", "stderr"].iter().enumerate() {
             ptr(n, files::std_stream(i as i32));
+        }
+        // A pointer to classes of EOF and the 256 characters.
+        ptr("_ctype_", m["_ctype_"] + 8);
+        for b in 0..=255u8 {
+            let (x, hex) = (b, b.is_ascii_hexdigit() && !b.is_ascii_digit());
+            let v = (x.is_ascii_uppercase() as u8)
+                | (x.is_ascii_lowercase() as u8) << 1
+                | (x.is_ascii_digit() as u8) << 2
+                | (matches!(x, 9..=13 | b' ') as u8) << 3
+                | (x.is_ascii_punctuation() as u8) << 4
+                | (x.is_ascii_control() as u8) << 5
+                | (hex as u8) << 6
+                | ((x == b' ') as u8) << 7;
+            write(m["_ctype_"] + 9 + x as u64, &[v]);
         }
         ptr("environ", m["environ"] + 8);
         ptr("__progname", leak("droine"));
@@ -121,6 +136,19 @@ pub fn leak(s: &str) -> u64 {
     let p = rt::malloc(s.len() + 1, 16, true);
     write(p, s.as_bytes());
     p
+}
+
+/// Checks the pointers of a block operation, whose size is the third argument.
+fn valid(c: &Cpu, args: &[usize]) -> R {
+    let n = c.x[2];
+    for i in args {
+        let p = c.x[*i];
+        let end = p.saturating_add(n);
+        if n > 0 && (p < 0x1_0000 || end > 1 << 47) {
+            return Err(Trap::Null(p, c.x[30]));
+        }
+    }
+    Ok(())
 }
 
 /// Runs the host function behind a hook address.
@@ -775,17 +803,17 @@ const CORE: &[Entry] = &[
     ("mallopt", |c| reti(c, 1)),
     ("mmap", mmap), ("mmap64", mmap), ("munmap", munmap),
     ("mprotect", |c| reti(c, 0)), ("madvise", |c| reti(c, 0)), ("msync", |c| reti(c, 0)), ("mlock", |c| reti(c, 0)), ("munlock", |c| reti(c, 0)),
-    ("memcpy", |c| { copy(a(c, 0), a(c, 1), a(c, 2)); Ok(()) }),
-    ("memmove", |c| { copy(a(c, 0), a(c, 1), a(c, 2)); Ok(()) }),
+    ("memcpy", |c| { valid(c, &[0, 1])?; copy(a(c, 0), a(c, 1), a(c, 2)); Ok(()) }),
+    ("memmove", |c| { valid(c, &[0, 1])?; copy(a(c, 0), a(c, 1), a(c, 2)); Ok(()) }),
     ("mempcpy", |c| { copy(a(c, 0), a(c, 1), a(c, 2)); let r = a(c, 0) + a(c, 2); ret(c, r) }),
-    ("__memcpy_chk", |c| { copy(a(c, 0), a(c, 1), a(c, 2)); Ok(()) }),
-    ("__memmove_chk", |c| { copy(a(c, 0), a(c, 1), a(c, 2)); Ok(()) }),
-    ("memset", |c| { fill(a(c, 0), a(c, 1) as u8, a(c, 2)); Ok(()) }),
-    ("__memset_chk", |c| { fill(a(c, 0), a(c, 1) as u8, a(c, 2)); Ok(()) }),
+    ("__memcpy_chk", |c| { valid(c, &[0, 1])?; copy(a(c, 0), a(c, 1), a(c, 2)); Ok(()) }),
+    ("__memmove_chk", |c| { valid(c, &[0, 1])?; copy(a(c, 0), a(c, 1), a(c, 2)); Ok(()) }),
+    ("memset", |c| { valid(c, &[0])?; fill(a(c, 0), a(c, 1) as u8, a(c, 2)); Ok(()) }),
+    ("__memset_chk", |c| { valid(c, &[0])?; fill(a(c, 0), a(c, 1) as u8, a(c, 2)); Ok(()) }),
     ("bzero", |c| { fill(a(c, 0), 0, a(c, 1)); Ok(()) }),
-    ("memcmp", |c| { let n = a(c, 2) as usize; let r = cmp(&bytes(a(c, 0), n), &bytes(a(c, 1), n)); reti(c, r) }),
+    ("memcmp", |c| { valid(c, &[0, 1])?; let n = a(c, 2) as usize; let r = cmp(&bytes(a(c, 0), n), &bytes(a(c, 1), n)); reti(c, r) }),
     ("bcmp", |c| { let n = a(c, 2) as usize; let r = cmp(&bytes(a(c, 0), n), &bytes(a(c, 1), n)); reti(c, r) }),
-    ("memchr", |c| { let (p, k, n) = (a(c, 0), a(c, 1) as u8, a(c, 2)); let r = (0..n).find(|i| read::<u8>(p + i) == k).map_or(0, |i| p + i); ret(c, r) }),
+    ("memchr", |c| { valid(c, &[0])?; let (p, k, n) = (a(c, 0), a(c, 1) as u8, a(c, 2)); let r = (0..n).find(|i| read::<u8>(p + i) == k).map_or(0, |i| p + i); ret(c, r) }),
     ("memrchr", |c| { let s = bytes(a(c, 0), a(c, 2) as usize); chr(c, &s, true) }),
     ("memmem", |c| { let r = find(&bytes(a(c, 0), a(c, 1) as usize), &bytes(a(c, 2), a(c, 3) as usize)).map_or(0, |i| a(c, 0) + i as u64); ret(c, r) }),
     // Strings.
@@ -820,6 +848,14 @@ const CORE: &[Entry] = &[
     ("strtok_r", |c| { let (s, save) = (a(c, 0), a(c, 2)); strtok(c, s, save) }),
     ("strtok", |c| { static S: OnceLock<u64> = OnceLock::new(); let save = *S.get_or_init(|| rt::malloc(16, 16, true)); let s = a(c, 0); strtok(c, s, save) }),
     ("strerror", |c| { let r = strerror(a(c, 0) as i32); ret(c, r) }),
+    // Returns the message, as GNU does.
+    ("__gnu_strerror_r", |c| { let s = cbytes(strerror(a(c, 0) as i32)); let (p, n) = (a(c, 1), a(c, 2)); to_buf(c, p, n, &s)?; ret(c, p) }),
+    ("__android_log_buf_print", |c| { let m = printf(&cbytes(a(c, 3)), &mut Va::regs(c, 4)); let (p, t) = (a(c, 1) as i32, a(c, 2)); log(c, p, t, &m) }),
+    ("__libc_current_sigrtmin", |c| reti(c, 36)), ("posix_fadvise", |c| reti(c, 0)), ("readahead", |c| reti(c, 0)), ("wait", |c| fail(c, 10)), ("execvp", |c| fail(c, 13)),
+    ("mincore", |c| { let (p, n, v) = (a(c, 0), a(c, 1), a(c, 2)); for i in 0..n.div_ceil(4096) { if !rt::readable(p + i * 4096) { return fail(c, 12); } write(v + i, &[1]); } reti(c, 0) }),
+    ("isdigit_l", |c| { let k = a(c, 0) as u8; reti(c, k.is_ascii_digit() as i32) }), ("islower_l", |c| { let k = a(c, 0) as u8; reti(c, k.is_ascii_lowercase() as i32) }),
+    ("isupper_l", |c| { let k = a(c, 0) as u8; reti(c, k.is_ascii_uppercase() as i32) }), ("isxdigit_l", |c| { let k = a(c, 0) as u8; reti(c, k.is_ascii_hexdigit() as i32) }),
+    ("tolower_l", |c| { let k = a(c, 0) as i32; reti(c, if (65..=90).contains(&k) { k + 32 } else { k }) }), ("toupper_l", |c| { let k = a(c, 0) as i32; reti(c, if (97..=122).contains(&k) { k - 32 } else { k }) }),
     ("strerror_r", |c| { let s = cbytes(strerror(a(c, 0) as i32)); let (p, n) = (a(c, 1), a(c, 2)); to_buf(c, p, n, &s)?; reti(c, 0) }),
     ("strsignal", |c| { let r = leak("signal"); ret(c, r) }),
     ("strtol", |c| strtol(c, i64::MIN as i128, i64::MAX as i128)), ("strtoll", |c| strtol(c, i64::MIN as i128, i64::MAX as i128)), ("strtoimax", |c| strtol(c, i64::MIN as i128, i64::MAX as i128)),
@@ -941,7 +977,7 @@ const CORE: &[Entry] = &[
     ("ldiv", |c| { let (x, y) = (a(c, 0) as i64, a(c, 1) as i64); if y == 0 { return reti(c, 0); } c.x[1] = x.wrapping_rem(y) as u64; ret(c, x.wrapping_div(y) as u64) }),
     ("ffs", |c| { let x = a(c, 0) as u32; reti(c, if x == 0 { 0 } else { x.trailing_zeros() as i32 + 1 }) }),
     // Dynamic loading.
-    ("dlopen", dlopen), ("android_dlopen_ext", dlopen), ("dlsym", dlsym), ("dlclose", |c| reti(c, 0)), ("dladdr", dladdr),
+    ("dlopen", dlopen), ("__loader_dlopen", dlopen), ("__loader_android_dlopen_ext", dlopen), ("__loader_dlsym", dlsym), ("__loader_dladdr", dladdr), ("android_dlopen_ext", dlopen), ("dlsym", dlsym), ("dlclose", |c| reti(c, 0)), ("dladdr", dladdr),
     ("dlerror", |c| { let e = dlerr().lock().unwrap_or_else(|e| e.into_inner()).take(); ret(c, e.unwrap_or(0)) }),
     ("dl_iterate_phdr", iterate_phdr),
     ("__droine_tlsdesc", |c| { let (m, o): (u64, u64) = (read(read::<u64>(a(c, 0) + 8)), read(read::<u64>(a(c, 0) + 8) + 8)); let r = rt::tls_block(m).wrapping_add(o).wrapping_sub(rt::tp()); ret(c, r) }),

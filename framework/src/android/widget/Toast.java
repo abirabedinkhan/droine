@@ -31,6 +31,7 @@ public class Toast {
             t.setPadding((int) (18 * d), (int) (10 * d), (int) (18 * d), (int) (10 * d));
             view = t;
         }
+        android.util.Log.i("droine", "toast: " + String.valueOf(text).replaceAll("[0-9]{2,}", "#"));
         if (!Screen.get().has(view)) Screen.get().addToast(view, length == LENGTH_LONG ? 3500 : 2000);
     }
     public void cancel() { if (view != null) Screen.get().remove(view); }

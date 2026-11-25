@@ -59,6 +59,7 @@ public class Dialog implements DialogInterface, Window.Callback {
         create();
         onStart();
         showing = true;
+        android.util.Log.i("droine", "dialog shown " + getClass().getName());
         Screen.get().addDialog(this, window.getDecorView());
         onAttachedToWindow();
         if (onShow != null) onShow.onShow(this);
@@ -72,6 +73,7 @@ public class Dialog implements DialogInterface, Window.Callback {
     private void dismissNow() {
         if (!showing) return;
         showing = hidden = false;
+        android.util.Log.i("droine", "dialog closed " + getClass().getName());
         Screen.get().removeDialog(this, window.getDecorView());
         onStop();
         onDetachedFromWindow();

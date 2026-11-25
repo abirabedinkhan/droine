@@ -563,6 +563,7 @@ pub const TABLE: &[Entry] = &[
     ("opendir", opendir), ("readdir", readdir), ("readdir64", readdir), ("closedir", |c| { st().dirs.remove(&a(c, 0)); crate::rt::free(a(c, 0)); reti(c, 0) }),
     ("fopen", fopen), ("fopen64", fopen), ("fdopen", |c| { let fd = a(c, 0) as i32; let p = new_stream(&mut st(), fd); ret(c, p) }),
     ("funopen", funopen), ("funopen64", funopen), ("fclose", fclose), ("fflush", |c| reti(c, 0)), ("setvbuf", |c| reti(c, 0)), ("setbuf", |_| Ok(())), ("flockfile", |_| Ok(())), ("funlockfile", |_| Ok(())),
+    ("__fread_chk", |c| { let (d, sz, n, p) = (a(c, 0), a(c, 1), a(c, 2), a(c, 3)); let b = pull(c, p, (sz * n) as usize)?; put(d, &b); ret(c, (b.len() as u64).checked_div(sz).unwrap_or(0)) }), ("__fwrite_chk", fwrite),
     ("fread", |c| { let (d, sz, n, p) = (a(c, 0), a(c, 1), a(c, 2), a(c, 3)); let b = pull(c, p, (sz * n) as usize)?; put(d, &b); ret(c, (b.len() as u64).checked_div(sz).unwrap_or(0)) }),
     ("fwrite", fwrite), ("fgets", fgets), ("fgetc", fgetc), ("getc", fgetc), ("fputc", fputc), ("putc", fputc),
     ("ungetc", |c| { let (b, p) = (a(c, 0), a(c, 1)); if let Some(s) = st().streams.get_mut(&p) { s.unget = Some(b as u8); s.eof = false; } Ok(()) }),

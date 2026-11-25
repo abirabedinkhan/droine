@@ -119,6 +119,10 @@ fn offline() -> bool {
     static OFF: OnceLock<bool> = OnceLock::new();
     *OFF.get_or_init(|| std::env::var_os("DROINE_OFFLINE").is_some())
 }
+/// Connection events for the log: never addresses or content.
+pub fn note(s: &str) {
+    crate::libc::rt_log(3, "droine-net", s);
+}
 fn connect(c: &mut Cpu) -> R {
     if offline() {
         return fail(c, 101);
@@ -129,6 +133,7 @@ fn connect(c: &mut Cpu) -> R {
     let Some(a) = addr_in(c.x[1], c.x[2]) else {
         return fail(c, 22);
     };
+    note(&format!("connect {} port {}", c.x[0], a.port()));
     match s.connect(&SockAddr::from(a)) {
         Ok(()) => ret(c, 0),
         // Windows reports a connect in progress as "would block".
@@ -191,7 +196,19 @@ fn sendto(c: &mut Cpu) -> R {
     done(c, r)
 }
 /// Receives into a buffer; `flags` may peek (2) or not wait (0x40).
-fn receive(s: &Socket, n: usize, flags: u64) -> std::io::Result<(Vec<u8>, Option<SocketAddr>)> {
+fn receive(
+    fd: i32,
+    s: &Socket,
+    n: usize,
+    flags: u64,
+) -> std::io::Result<(Vec<u8>, Option<SocketAddr>)> {
+    let r = take(s, n, flags);
+    if flags & 2 == 0 {
+        events::note_read(fd, n, r.as_ref().map(|b| b.0.len()).map_err(code));
+    }
+    r
+}
+fn take(s: &Socket, n: usize, flags: u64) -> std::io::Result<(Vec<u8>, Option<SocketAddr>)> {
     if flags & 0x40 != 0 && !events::socket_ready(s) {
         return Err(ErrorKind::WouldBlock.into());
     }
@@ -212,7 +229,7 @@ fn recv(c: &mut Cpu) -> R {
     events::was_read(c.x[0] as i32);
     let (p, n, f) = (c.x[1], c.x[2] as usize, c.x[3]);
     let r = match sock(c) {
-        Some(s) => receive(&s, n, f).map(|x| x.0),
+        Some(s) => receive(c.x[0] as i32, &s, n, f).map(|x| x.0),
         None => match events::read_fd(c.x[0] as i32, n) {
             Ok(b) => Ok(b),
             Err(e) => return fail(c, e),
@@ -229,7 +246,7 @@ fn recvfrom(c: &mut Cpu) -> R {
     let Some(s) = sock(c) else {
         return recv(c);
     };
-    let r = receive(&s, c.x[2] as usize, c.x[3]).map(|(b, a)| {
+    let r = receive(c.x[0] as i32, &s, c.x[2] as usize, c.x[3]).map(|(b, a)| {
         write(c.x[1], &b);
         addr_out(a, c.x[4], c.x[5]);
         b.len()
@@ -269,7 +286,7 @@ fn recvmsg(c: &mut Cpu) -> R {
             (read(v), read::<u64>(v + 8) as usize)
         })
         .collect();
-    let r = receive(&s, iov.iter().map(|x| x.1).sum(), f).map(|(b, a)| {
+    let r = receive(c.x[0] as i32, &s, iov.iter().map(|x| x.1).sum(), f).map(|(b, a)| {
         let mut rest = &b[..];
         for (p, n) in iov {
             let k = n.min(rest.len());

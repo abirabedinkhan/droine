@@ -46,7 +46,8 @@ pub struct Module {
 #[derive(Default)]
 struct Registry {
     list: Vec<Arc<Module>>,
-    dir: PathBuf,
+    /// Searched for dependencies, the one used last first.
+    dirs: Vec<PathBuf>,
 }
 fn reg() -> &'static Mutex<Registry> {
     static R: OnceLock<Mutex<Registry>> = OnceLock::new();
@@ -56,9 +57,11 @@ fn lock() -> std::sync::MutexGuard<'static, Registry> {
     reg().lock().unwrap_or_else(|e| e.into_inner())
 }
 
-/// Sets the directory searched for dependencies.
+/// Adds a directory searched for dependencies, before the earlier ones.
 pub fn set_library_dir(d: &Path) {
-    lock().dir = d.into();
+    let mut l = lock();
+    l.dirs.retain(|x| x != d);
+    l.dirs.insert(0, d.into());
 }
 /// All loaded modules in load order.
 pub fn modules() -> Vec<Arc<Module>> {
@@ -79,7 +82,9 @@ pub fn module_at(a: u64) -> Option<Arc<Module>> {
 
 /// Path of a file in the library directory.
 pub fn in_dir(n: &str) -> PathBuf {
-    lock().dir.join(n)
+    let l = lock();
+    let found = l.dirs.iter().map(|d| d.join(n)).find(|p| p.exists());
+    found.unwrap_or_else(|| PathBuf::from(n))
 }
 
 /// System libraries replaced by host functions.
@@ -287,10 +292,9 @@ pub fn load(path: &Path) -> R<Arc<Module>> {
         l.list.push(m.clone());
         l.list.len() as u64
     };
-    let dir = lock().dir.clone();
     for n in needed {
         let n = img.str(strtab + n).ok_or_else(|| bad(t))?;
-        let file = dir.join(&n);
+        let file = in_dir(&n);
         if file.exists() {
             load(&file)?;
         } else if !is_system(&n) {

@@ -16,11 +16,19 @@ public final class NativeBridge {
         load(new File(System.getProperty("droine.lib"), "lib" + name + ".so").getPath());
     }
     public static void load(String path) {
-        // Apps may build paths from ApplicationInfo.nativeLibraryDir; only its files are loadable.
-        File f = new File(System.getProperty("droine.lib"), new File(path).getName());
+        // Files of the app's own data directory, where apps unpack libraries, or of the APK by name.
+        File f = new File(path);
+        if (!inside(f, System.getProperty("droine.data")) || !f.exists()) f = new File(System.getProperty("droine.lib"), f.getName());
         if (!f.exists()) throw new UnsatisfiedLinkError("library not found: " + f.getName());
         String e = load0(f.getPath());
         if (e != null) throw new UnsatisfiedLinkError(e);
+    }
+    private static boolean inside(File f, String dir) {
+        try {
+            return f.getCanonicalFile().toPath().startsWith(new File(dir).getCanonicalFile().toPath());
+        } catch (java.io.IOException e) {
+            return false;
+        }
     }
     public static String mapLibraryName(String name) { if (name == null) throw new NullPointerException(); return "lib" + name + ".so"; }
     public static void loadLibrary(Runtime r, String name) { loadLibrary(name); }

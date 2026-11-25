@@ -200,12 +200,24 @@ pub fn was_read(fd: i32) {
     consumed(fd, IN | RDHUP);
 }
 
+/// Logs the size of what a socket received, or that it ended.
+pub fn note_read(fd: i32, wanted: usize, r: Result<usize, i32>) {
+    match r {
+        Ok(0) if wanted > 0 => crate::net::note(&format!("closed by peer {fd}")),
+        Ok(n) => crate::net::note(&format!("received {fd} {n}")),
+        Err(11) => {}
+        Err(e) => crate::net::note(&format!("read error {fd} {e}")),
+    }
+}
+
 /// Reads from an event or pipe descriptor.
 pub fn read_fd(fd: i32, n: usize) -> Result<Vec<u8>, i32> {
     was_read(fd);
     if let Some(s) = socket(fd) {
         let mut b = vec![0; n];
-        let k = std::io::Read::read(&mut &s, &mut b).map_err(|e| crate::net::code(&e))?;
+        let r = std::io::Read::read(&mut &s, &mut b).map_err(|e| crate::net::code(&e));
+        note_read(fd, n, r);
+        let k = r?;
         b.truncate(k);
         return Ok(b);
     }
@@ -245,7 +257,13 @@ pub fn read_fd(fd: i32, n: usize) -> Result<Vec<u8>, i32> {
 pub fn write_fd(fd: i32, b: &[u8]) -> Result<usize, i32> {
     consumed(fd, OUT);
     if let Some(s) = socket(fd) {
-        return s.send(b).map_err(|e| crate::net::code(&e));
+        let r = s.send(b).map_err(|e| crate::net::code(&e));
+        match r {
+            Ok(n) => crate::net::note(&format!("sent {fd} {n}")),
+            Err(11) => {}
+            Err(e) => crate::net::note(&format!("send error {fd} {e}")),
+        }
+        return r;
     }
     let mut s = st();
     let to = match &mut s.fds.get_mut(&fd).ok_or(9)?.kind {

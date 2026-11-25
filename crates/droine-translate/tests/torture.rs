@@ -6,8 +6,15 @@ fn root() -> PathBuf {
     PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("../..")
 }
 
+/// One test, because the switch is an environment variable of the process.
 #[test]
 fn torture_matches_jvm() {
+    run();
+    std::env::set_var("DROINE_INTERPRET", "1");
+    run();
+}
+
+fn run() {
     let dir = root().join("tests/translate");
     let dex = Dex::parse(&std::fs::read(dir.join("Torture.dex")).unwrap()).unwrap();
     for c in &dex.classes {

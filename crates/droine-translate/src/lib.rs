@@ -6,6 +6,7 @@ pub mod api;
 mod classfile;
 pub mod dex;
 pub mod insn;
+mod interp;
 mod method;
 
 use classfile::{Attrs, Buf, ClassWriter, PoolFull};
@@ -206,8 +207,9 @@ fn translate_here(dexes: &[Dex], api: &api::ApiIndex) -> Translation {
         let mut n = 0;
         let name = internal(&c.name).to_owned();
         let found = RefCell::default();
-        let r = class(d, c, &h, &mut problems, &mut n, skips, &found);
-        (name, r, problems, n, found.into_inner())
+        let mut big = vec![];
+        let r = class(d, c, &h, &mut problems, &mut n, skips, &found, &mut big);
+        (name, r, problems, n, found.into_inner(), big)
     };
     let mut parts: Vec<_> = work.par_iter().map(|(d, c)| run(d, c, &[])).collect();
     // Close the set of synthesised constructors over the superclass chain, then redo the classes
@@ -236,7 +238,12 @@ fn translate_here(dexes: &[Dex], api: &api::ApiIndex) -> Translation {
             }
         });
     let mut t = Translation::default();
-    for (name, r, problems, n, _) in parts {
+    for (name, r, problems, n, _, big) in parts {
+        // Data of interpreted methods travels like a class.
+        t.classes.extend(
+            big.into_iter()
+                .map(|(name, bytes)| OutClass { name, bytes }),
+        );
         t.problems.extend(problems);
         t.methods += n;
         match r {
@@ -250,6 +257,7 @@ fn translate_here(dexes: &[Dex], api: &api::ApiIndex) -> Translation {
     t
 }
 
+#[allow(clippy::too_many_arguments)]
 fn class(
     d: &Dex,
     c: &Class,
@@ -258,6 +266,7 @@ fn class(
     count: &mut usize,
     skips: &[Skip],
     found: &RefCell<BTreeSet<Skip>>,
+    big: &mut Vec<(String, Vec<u8>)>,
 ) -> Result<Vec<u8>, PoolFull> {
     let name = internal(&c.name);
     let mut cw = ClassWriter::default();
@@ -271,6 +280,11 @@ fn class(
         cw.interfaces.push(k);
     }
     let bad = |_| PoolFull;
+    let long_init = c.methods.iter().any(|m| {
+        m.code.as_ref().is_some_and(|k| {
+            k.insns.len() > 8_000 || std::env::var_os("DROINE_INTERPRET").is_some()
+        }) && d.method(m.idx).is_ok_and(|r| r.name == "<clinit>")
+    });
     for f in &c.fields {
         let r = d.field(f.idx).map_err(bad)?;
         let (n, t) = (cw.pool.utf8(&r.name)?, cw.pool.utf8(&r.ty)?);
@@ -294,7 +308,13 @@ fn class(
         }
         common(d, &mut cw, &mut a, &f.annotations)?;
         let mut b = Buf::default();
-        b.u2(widen(f.access & 0x50df)).u2(n).u2(t);
+        // The interpreter assigns final fields of classes whose initialiser it runs.
+        let drop = if long_init && f.access & 8 != 0 {
+            0x10
+        } else {
+            0
+        };
+        b.u2(widen(f.access & 0x50df & !drop)).u2(n).u2(t);
         a.write(&mut b);
         cw.fields.push(b);
     }
@@ -314,10 +334,31 @@ fn class(
                 code,
                 skips: found,
             };
-            let body = match ctx.translate(&mut cw) {
+            // For tests of the interpreter.
+            let forced = std::env::var_os("DROINE_INTERPRET").is_some()
+                && code.insns.len() > 1
+                && !interp::has_monitors(code)
+                && interp::serialize(d, code, false).is_ok();
+            let done = if forced && r.name != "<init>" {
+                Err(method::MethodError::Limit("forced"))
+            } else {
+                ctx.translate(&mut cw)
+            };
+            let body = match done {
                 Ok(b) => {
                     *count += 1;
                     b
+                }
+                Err(e)
+                    if matches!(e, method::MethodError::Limit(_))
+                        && r.name != "<init>"
+                        && interp::serialize(d, code, m.access & 8 != 0).is_ok() =>
+                {
+                    *count += 1;
+                    let data = interp::serialize(d, code, m.access & 8 != 0).map_err(bad)?;
+                    big.push((interp::resource(name, &r.name, &desc), data));
+                    let to = "dev/droine/rt/Interp";
+                    native_body(&mut cw, to, name, &r.name, &r.proto, m.access & 8 != 0)?
                 }
                 Err(e) => {
                     let api = format!("{name}.{}{desc}", r.name);
@@ -333,7 +374,10 @@ fn class(
         }
         let native = m.access & 0x100 != 0 && m.code.is_none();
         if native {
-            let body = native_body(&mut cw, name, &r.name, &r.proto, m.access & 8 != 0)?;
+            let body = {
+                let to = "dev/droine/rt/NativeBridge";
+                native_body(&mut cw, to, name, &r.name, &r.proto, m.access & 8 != 0)?
+            };
             a.add(&mut cw.pool, "Code", &body)?;
         }
         common(d, &mut cw, &mut a, &m.annotations)?;
@@ -594,15 +638,15 @@ fn skip_body(cw: &mut ClassWriter, s: &Skip, sup: &str) -> Result<Vec<u8>, PoolF
     Ok(b.0)
 }
 
-/// Body of a native method: passes its arguments to `NativeBridge`.
+/// Body of a native or interpreted method: passes its arguments to `callJ` or `callL` of `bridge`.
 fn native_body(
     cw: &mut ClassWriter,
+    bridge: &str,
     class: &str,
     name: &str,
     proto: &dex::Proto,
     is_static: bool,
 ) -> Result<Vec<u8>, PoolFull> {
-    const BRIDGE: &str = "dev/droine/rt/NativeBridge";
     let desc = proto.descriptor();
     let is_ref = |d: &str| d.starts_with(['L', '[']);
     let mut c = Buf::default();
@@ -672,11 +716,11 @@ fn native_body(
     let args = format!("({s}{s}{s}Ljava/lang/Object;[J[Ljava/lang/Object;)");
     if is_ref(&proto.ret) {
         let d = format!("{args}Ljava/lang/Object;");
-        c.u1(0xb8).u2(cw.pool.member(10, BRIDGE, "callL", &d)?);
+        c.u1(0xb8).u2(cw.pool.member(10, bridge, "callL", &d)?);
         c.u1(0xc0).u2(cw.pool.class(internal(&proto.ret))?).u1(0xb0);
     } else {
         let d = format!("{args}J");
-        c.u1(0xb8).u2(cw.pool.member(10, BRIDGE, "callJ", &d)?);
+        c.u1(0xb8).u2(cw.pool.member(10, bridge, "callJ", &d)?);
         match proto.ret.as_str() {
             "V" => c.u1(88).u1(0xb1),
             "J" => c.u1(0xad),
