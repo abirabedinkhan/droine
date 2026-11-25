@@ -14,6 +14,10 @@ public final class Bitmap {
     private int w, h, capacity;
     private int[] px;
     private boolean dirty = true, recycled;
+    private Config config = Config.ARGB_8888;
+    private int generation = id;
+    /** Other formats than a mask are kept in full colour. */
+    private Bitmap as(Config c) { if (c == Config.ALPHA_8) config = c; return this; }
     private Bitmap(int w, int h, int[] p) {
         if (w <= 0 || h <= 0) throw new IllegalArgumentException("width and height must be > 0");
         this.w = w; this.h = h; px = p; capacity = p.length * 4;
@@ -21,7 +25,7 @@ public final class Bitmap {
         CLEANER.register(this, () -> Native.freeImage(n));
     }
     static Bitmap of(int[] d) { return new Bitmap(d[0], d[1], java.util.Arrays.copyOfRange(d, 2, d.length)); }
-    public static Bitmap createBitmap(int w, int h, Config c) { return new Bitmap(w, h, new int[w * h]); }
+    public static Bitmap createBitmap(int w, int h, Config c) { if (w <= 0 || h <= 0) throw new IllegalArgumentException("width and height must be > 0"); return new Bitmap(w, h, new int[w * h]).as(c); }
     public static Bitmap createBitmap(int[] p, int w, int h, Config c) { return new Bitmap(w, h, p.clone()); }
     public static Bitmap createBitmap(Bitmap s) { return s; }
     public static Bitmap createBitmap(Bitmap s, int x, int y, int w, int h) {
@@ -31,10 +35,26 @@ public final class Bitmap {
         return new Bitmap(w, h, p);
     }
     public static Bitmap createScaledBitmap(Bitmap s, int w, int h, boolean filter) {
+        if (w == s.w && h == s.h) return s;
         s.sync();
         int[] p = new int[w * h];
-        for (int j = 0; j < h; j++) for (int i = 0; i < w; i++) p[j * w + i] = s.px[j * s.h / h * s.w + i * s.w / w];
-        return new Bitmap(w, h, p);
+        // Averages when shrinking, so that thin shapes stay.
+        boolean shrink = filter && (w < s.w || h < s.h);
+        for (int j = 0; j < h; j++) for (int i = 0; i < w; i++) {
+            int x0 = (int) ((long) i * s.w / w), y0 = (int) ((long) j * s.h / h);
+            if (!shrink) { p[j * w + i] = s.px[y0 * s.w + x0]; continue; }
+            int x1 = Math.max(x0 + 1, (int) ((long) (i + 1) * s.w / w)), y1 = Math.max(y0 + 1, (int) ((long) (j + 1) * s.h / h));
+            long a = 0, r = 0, g = 0, b = 0;
+            for (int y = y0; y < y1; y++) for (int x = x0; x < x1; x++) {
+                int c = s.px[y * s.w + x], k = c >>> 24;
+                a += k;
+                r += (long) (c >>> 16 & 255) * k;
+                g += (long) (c >>> 8 & 255) * k;
+                b += (long) (c & 255) * k;
+            }
+            if (a > 0) p[j * w + i] = (int) (a / ((x1 - x0) * (y1 - y0))) << 24 | (int) (r / a) << 16 | (int) (g / a) << 8 | (int) (b / a);
+        }
+        return new Bitmap(w, h, p).as(s.config);
     }
     private long locked;
     private int locks;
@@ -61,11 +81,11 @@ public final class Bitmap {
         if (l.length > 0) { Native.rasterize(l, w, h, px); dirty = true; }
     }
     /** Renderer handle, uploading changed pixels first. */
-    int handle() { sync(); if (dirty) { Native.putImage(id, w, h, px); dirty = false; } return id; }
+    int handle() { sync(); if (dirty) { Native.putImage(id, w, h, px); dirty = false; generation = IDS.getAndIncrement(); } return id; }
     public int getWidth() { return w; }
     public int getHeight() { return h; }
     public int getByteCount() { return w * h * 4; }
-    public Config getConfig() { return Config.ARGB_8888; }
+    public Config getConfig() { return config; }
     public boolean isMutable() { return true; }
     public boolean hasAlpha() { return true; }
     public int getDensity() { return 160; }
@@ -74,7 +94,7 @@ public final class Bitmap {
     public void getPixels(int[] o, int off, int stride, int x, int y, int n, int m) { sync(); for (int j = 0; j < m; j++) System.arraycopy(px, (y + j) * w + x, o, off + j * stride, n); }
     public void setPixels(int[] s, int off, int stride, int x, int y, int n, int m) { sync(); for (int j = 0; j < m; j++) System.arraycopy(s, off + j * stride, px, (y + j) * w + x, n); dirty = true; }
     public void eraseColor(int c) { sync(); java.util.Arrays.fill(px, c); dirty = true; }
-    public Bitmap copy(Config c, boolean m) { sync(); return new Bitmap(w, h, px.clone()); }
+    public Bitmap copy(Config c, boolean m) { sync(); return new Bitmap(w, h, px.clone()).as(c); }
     public void recycle() { recycled = true; }
     public boolean isRecycled() { return recycled; }
     public boolean compress(CompressFormat f, int q, OutputStream o) {
@@ -92,10 +112,20 @@ public final class Bitmap {
     public static Bitmap createBitmap(int w, int h, Config c, boolean alpha) { return createBitmap(w, h, c); }
     public static Bitmap createBitmap(android.util.DisplayMetrics m, int w, int h, Config c) { return createBitmap(w, h, c); }
     public static Bitmap createBitmap(int[] p, int off, int stride, int w, int h, Config c) { int[] o = new int[w * h]; for (int j = 0; j < h; j++) System.arraycopy(p, off + j * stride, o, j * w, w); return new Bitmap(w, h, o); }
-    /** Scales only; rotation and skew are ignored. */
     public static Bitmap createBitmap(Bitmap s, int x, int y, int w, int h, Matrix m, boolean f) {
         Bitmap b = x == 0 && y == 0 && w == s.w && h == s.h ? s : createBitmap(s, x, y, w, h);
-        return m == null || m.isIdentity() ? b : createScaledBitmap(b, Math.max(1, Math.round(w * Math.abs(m.a == 0 ? 1 : m.a))), Math.max(1, Math.round(h * Math.abs(m.d == 0 ? 1 : m.d))), f);
+        if (m == null || m.isIdentity()) return b;
+        RectF r = new RectF(0, 0, w, h);
+        m.mapRect(r);
+        int nw = Math.max(1, Math.round(r.width())), nh = Math.max(1, Math.round(r.height()));
+        if (m.b == 0 && m.c == 0 && m.a > 0 && m.d > 0) return createScaledBitmap(b, nw, nh, f);
+        Bitmap o = createBitmap(nw, nh, b.config);
+        Canvas c = new Canvas(o);
+        c.translate(-r.left, -r.top);
+        c.concat(m);
+        c.drawBitmap(b, 0, 0, null);
+        o.sync();
+        return o;
     }
     public int getAllocationByteCount() { return capacity; }
     /** Changes the size; the pixels are undefined afterwards, as on Android. */
@@ -127,10 +157,36 @@ public final class Bitmap {
     public void setColorSpace(ColorSpace s) {}
     public void prepareToDraw() {}
     public boolean isPremultiplied() { return true; }
-    public int getGenerationId() { return id; }
+    public int getGenerationId() { sync(); if (dirty) handle(); return generation; }
     public byte[] getNinePatchChunk() { return null; }
     public int getScaledWidth(int d) { return w; }
     public int getScaledHeight(int d) { return h; }
     public boolean sameAs(Bitmap o) { return o != null && o.w == w && o.h == h && java.util.Arrays.equals(o.px, px); }
-    public void copyPixelsFromBuffer(java.nio.Buffer b) { if (b instanceof java.nio.ByteBuffer x) { for (int i = 0; i < px.length; i++) { int r = x.get() & 255, g = x.get() & 255, l = x.get() & 255, a = x.get() & 255; px[i] = a << 24 | r << 16 | g << 8 | l; } } else if (b instanceof java.nio.IntBuffer x) x.get(px); dirty = true; }
+    /** Buffers hold premultiplied RGBA bytes, or one byte per pixel of a mask. */
+    public void copyPixelsFromBuffer(java.nio.Buffer o) {
+        sync();
+        java.nio.ByteBuffer t = o instanceof java.nio.ByteBuffer x ? x : java.nio.ByteBuffer.allocate(px.length * 4).order(java.nio.ByteOrder.nativeOrder());
+        if (o instanceof java.nio.IntBuffer x) { int[] v = new int[px.length]; x.get(v); t.asIntBuffer().put(v); }
+        else if (o instanceof java.nio.ShortBuffer x) { short[] v = new short[px.length * 2]; x.get(v); t.asShortBuffer().put(v); }
+        for (int i = 0; i < px.length; i++) {
+            if (config == Config.ALPHA_8) { px[i] = t.get() << 24; continue; }
+            int r = t.get() & 255, g = t.get() & 255, l = t.get() & 255, a = t.get() & 255;
+            if (a != 0 && a != 255) { r = Math.min(255, r * 255 / a); g = Math.min(255, g * 255 / a); l = Math.min(255, l * 255 / a); }
+            px[i] = a << 24 | r << 16 | g << 8 | l;
+        }
+        dirty = true;
+    }
+    public void copyPixelsToBuffer(java.nio.Buffer o) {
+        sync();
+        java.nio.ByteBuffer t = o instanceof java.nio.ByteBuffer x ? x : java.nio.ByteBuffer.allocate(px.length * 4).order(java.nio.ByteOrder.nativeOrder());
+        for (int c : px) {
+            int a = c >>> 24;
+            if (config == Config.ALPHA_8) { t.put((byte) a); continue; }
+            t.put((byte) ((c >>> 16 & 255) * a / 255)).put((byte) ((c >>> 8 & 255) * a / 255)).put((byte) ((c & 255) * a / 255)).put((byte) a);
+        }
+        if (o instanceof java.nio.IntBuffer x) x.put(t.flip().order(java.nio.ByteOrder.nativeOrder()).asIntBuffer());
+        else if (o instanceof java.nio.ShortBuffer x) x.put(t.flip().order(java.nio.ByteOrder.nativeOrder()).asShortBuffer());
+    }
+    public Bitmap extractAlpha() { return copy(Config.ALPHA_8, true); }
+    public Bitmap extractAlpha(Paint p, int[] xy) { if (xy != null) xy[0] = xy[1] = 0; return extractAlpha(); }
 }

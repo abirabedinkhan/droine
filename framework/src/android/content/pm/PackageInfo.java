@@ -11,8 +11,9 @@ public class PackageInfo {
     public ActivityInfo[] activities, receivers;
     public ServiceInfo[] services;
     public ProviderInfo[] providers;
-    /** Not provided: APK signatures are not verified by Droine. */
+    /** The certificates of the APK, if its signature is valid. */
     public Signature[] signatures;
+    public SigningInfo signingInfo;
     public long getLongVersionCode() { return versionCode; }
     public void setLongVersionCode(long v) { versionCode = (int) v; }
 }

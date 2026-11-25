@@ -42,7 +42,19 @@ public class Paint {
     public Shader getShader() { return shader; }
     public Shader setShader(Shader s) { return shader = s; }
     public ColorFilter setColorFilter(ColorFilter f) { return filter = f; }
-    int filtered() { return filter instanceof PorterDuffColorFilter f ? f.apply(color) : color; }
+    int filtered() {
+        if (filter instanceof PorterDuffColorFilter f) return f.apply(color);
+        float[] m = filter == null ? null : filter.matrix();
+        if (m == null) return color;
+        float[] v = {color >>> 16 & 255, color >>> 8 & 255, color & 255, color >>> 24};
+        int o = 0;
+        for (int i = 0; i < 4; i++) {
+            float s = m[i * 5 + 4];
+            for (int k = 0; k < 4; k++) s += m[i * 5 + k] * v[k];
+            o |= Math.max(0, Math.min(255, Math.round(s))) << (i == 3 ? 24 : 16 - 8 * i);
+        }
+        return o;
+    }
     public Align getTextAlign() { return align; }
     public void setTextAlign(Align a) { align = a; }
     public float getTextSize() { return size; }

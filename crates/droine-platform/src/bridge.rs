@@ -40,6 +40,15 @@ pub fn register(env: &mut JNIEnv) -> jni::errors::Result<()> {
         "sqlOpen" "(Ljava/lang/String;I)[B" crate::sql::sql_open,
         "sqlClose" "(J)V" crate::sql::sql_close,
         "sqlRun" "(JLjava/lang/String;[BI)[B" crate::sql::sql_run,
+        "audioOpen" "(III)J" crate::audio::open,
+        "audioWrite" "(J[SIIZ)I" crate::audio::write,
+        "audioControl" "(JI)V" crate::audio::control,
+        "audioPosition" "(JZ)J" crate::audio::position,
+        "audioVolume" "(JFF)V" crate::audio::volume,
+        "micOpen" "(II)J" crate::audio::mic_open,
+        "micRead" "(J[SIIZ)I" crate::audio::mic_read,
+        "micClose" "(J)V" crate::audio::mic_close,
+        "decodeSound" "([B)[S" crate::audio::decode_sound,
         "ask" "(Ljava/lang/String;Ljava/lang/String;)Z" ask,
     ];
     let c = env.find_class("dev/droine/host/Native")?;

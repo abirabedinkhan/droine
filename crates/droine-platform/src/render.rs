@@ -3,10 +3,13 @@
 //! The wire format is little-endian and documented in `docs/L5-PLATFORM.md`.
 
 use crate::text;
+use std::cell::RefCell;
 use std::collections::HashMap;
+use std::rc::Rc;
 use tiny_skia::{
     BlendMode, Color, FillRule, GradientStop, LinearGradient, Mask, Paint, Path, PathBuilder,
-    Pattern, Pixmap, PixmapPaint, PixmapRef, Point, Rect, SpreadMode, Stroke, Transform,
+    Pattern, Pixmap, PixmapPaint, PixmapRef, Point, RadialGradient, Rect, Shader, SpreadMode,
+    Stroke, Transform,
 };
 
 struct Cur<'a>(&'a [u8]);
@@ -38,7 +41,9 @@ impl<'a> Cur<'a> {
 struct State {
     ts: Transform,
     clip: [f32; 4],
-    path: Option<Mask>,
+    path: Option<Rc<Mask>>,
+    /// The last mask made of both clips, as many things are drawn with the same ones.
+    cache: RefCell<Option<([f32; 4], Rc<Mask>)>>,
     /// Multiplies the opacity of everything drawn.
     alpha: f32,
 }
@@ -145,7 +150,11 @@ fn blend(m: u8) -> BlendMode {
     MODES.get(m as usize).copied().unwrap_or(SourceOver)
 }
 
-fn read_paint<'a>(c: &mut Cur) -> Option<(Paint<'a>, Style)> {
+fn read_paint<'a>(
+    c: &mut Cur,
+    images: &'a Images,
+    sweep: &'a mut Option<Pixmap>,
+) -> Option<(Paint<'a>, Style)> {
     let mut p = Paint {
         anti_alias: true,
         ..Paint::default()
@@ -155,22 +164,45 @@ fn read_paint<'a>(c: &mut Cur) -> Option<(Paint<'a>, Style)> {
     let kind = c.u8()?;
     p.blend_mode = blend(c.u8()?);
     let w = c.f32()?;
-    if c.u8()? == 1 {
-        let [x0, y0, x1, y1] = c.f()?;
-        let mut stops = vec![];
-        for _ in 0..c.i32()? {
-            let k = color(c.i32()?);
-            stops.push(GradientStop::new(c.f32()?, k));
-        }
-        if let Some(s) = LinearGradient::new(
-            Point::from_xy(x0, y0),
-            Point::from_xy(x1, y1),
-            stops,
-            SpreadMode::Pad,
-            Transform::identity(),
-        ) {
-            p.shader = s;
-        }
+    let shader = c.u8()?;
+    if shader != 0 {
+        let [a, b, d, e, x, y] = c.f()?;
+        let ts = Transform::from_row(a, b, d, e, x, y);
+        let mode = match c.u8()? {
+            1 => SpreadMode::Repeat,
+            2 => SpreadMode::Reflect,
+            _ => SpreadMode::Pad,
+        };
+        let s = match shader {
+            1 => {
+                let [x0, y0, x1, y1] = c.f()?;
+                let (a, b) = (Point::from_xy(x0, y0), Point::from_xy(x1, y1));
+                LinearGradient::new(a, b, stops(c)?, mode, ts)
+            }
+            2 => {
+                let [x, y, r] = c.f()?;
+                let o = Point::from_xy(x, y);
+                RadialGradient::new(o, o, r, stops(c)?, mode, ts)
+            }
+            3 => {
+                let [x, y] = c.f()?;
+                *sweep = sweep_image(&stops(c)?);
+                let half = SWEEP as f32 / 2.0;
+                sweep.as_ref().map(|i| {
+                    let ts = ts.pre_translate(x - half, y - half);
+                    Pattern::new(i.as_ref(), mode, BILINEAR, 1.0, ts)
+                })
+            }
+            _ => {
+                let id = c.i32()?;
+                images
+                    .get(&id)
+                    .map(|i| Pattern::new(i.as_ref(), mode, BILINEAR, 1.0, ts))
+            }
+        };
+        // Without its shader a shape would be a block of the paint's colour.
+        p.shader = s.unwrap_or(Shader::SolidColor(Color::TRANSPARENT));
+        p.shader.apply_opacity((argb as u32 >> 24) as f32 / 255.0);
     }
     let style = match kind {
         0 => Style::Fill,
@@ -178,6 +210,44 @@ fn read_paint<'a>(c: &mut Cur) -> Option<(Paint<'a>, Style)> {
         _ => Style::Both(w),
     };
     Some((p, style))
+}
+const BILINEAR: tiny_skia::FilterQuality = tiny_skia::FilterQuality::Bilinear;
+const SWEEP: u32 = 512;
+
+fn stops(c: &mut Cur) -> Option<Vec<GradientStop>> {
+    let mut v = vec![];
+    for _ in 0..c.i32()? {
+        let k = color(c.i32()?);
+        v.push(GradientStop::new(c.f32()?, k));
+    }
+    Some(v)
+}
+/// A picture of a sweep gradient around its middle, drawn as narrow sectors.
+fn sweep_image(stops: &[GradientStop]) -> Option<Pixmap> {
+    let mut pm = Pixmap::new(SWEEP, SWEEP)?;
+    let h = SWEEP as f32 / 2.0;
+    let mut lin = Pixmap::new(720, 1)?;
+    let p = Paint {
+        shader: LinearGradient::new(
+            Point::from_xy(0.0, 0.0),
+            Point::from_xy(720.0, 0.0),
+            stops.to_vec(),
+            SpreadMode::Pad,
+            Transform::identity(),
+        )?,
+        ..Paint::default()
+    };
+    let full = Rect::from_xywh(0.0, 0.0, 720.0, 1.0)?;
+    lin.fill_rect(full, &p, Transform::identity(), None);
+    for y in 0..SWEEP {
+        for x in 0..SWEEP {
+            let a = (y as f32 + 0.5 - h).atan2(x as f32 + 0.5 - h);
+            let t = a.rem_euclid(std::f32::consts::TAU) / std::f32::consts::TAU;
+            let k = lin.pixels()[((t * 720.0) as usize).min(719)];
+            pm.pixels_mut()[(y * SWEEP + x) as usize] = k;
+        }
+    }
+    Some(pm)
 }
 
 impl Renderer {
@@ -188,12 +258,17 @@ impl Renderer {
             ts: Transform::identity(),
             clip: full,
             path: None,
+            cache: RefCell::default(),
             alpha: 1.0,
         }];
+        let mut filter = None;
         let mut c = Cur(list);
         let mut layers = vec![];
         while !c.0.is_empty() {
-            if self.op(&mut c, pm, &mut st, &mut layers).is_none() {
+            if self
+                .op(&mut c, pm, &mut st, &mut layers, &mut filter)
+                .is_none()
+            {
                 tracing::warn!("malformed display list");
                 break;
             }
@@ -209,8 +284,10 @@ impl Renderer {
         pm: &mut Pixmap,
         st: &mut Vec<State>,
         layers: &mut Vec<Layer>,
+        filter: &mut Option<[f32; 20]>,
     ) -> Option<()> {
         let top = st.len() - 1;
+        let mut sweep = None;
         match c.u8()? {
             1 => st.push(st[top].clone()),
             2 => {
@@ -245,25 +322,25 @@ impl Renderer {
             }
             5 => {
                 let [l, t, r, b] = c.f()?;
-                let (p, s) = read_paint(c)?;
+                let (p, s) = read_paint(c, &self.images, &mut sweep)?;
                 let path = Rect::from_ltrb(l, t, r, b).map(PathBuilder::from_rect);
                 draw(pm, &st[top], path, p, s);
             }
             6 => {
                 let r = c.f()?;
                 let [rx, ry] = c.f()?;
-                let (p, s) = read_paint(c)?;
+                let (p, s) = read_paint(c, &self.images, &mut sweep)?;
                 draw(pm, &st[top], round_rect(r, rx, ry), p, s);
             }
             7 => {
                 let [l, t, r, b] = c.f()?;
-                let (p, s) = read_paint(c)?;
+                let (p, s) = read_paint(c, &self.images, &mut sweep)?;
                 let path = Rect::from_ltrb(l, t, r, b).and_then(PathBuilder::from_oval);
                 draw(pm, &st[top], path, p, s);
             }
             o @ (9 | 15) => {
                 let path = read_path(c)?;
-                let (p, s) = read_paint(c)?;
+                let (p, s) = read_paint(c, &self.images, &mut sweep)?;
                 let rule = if o == 15 {
                     FillRule::EvenOdd
                 } else {
@@ -286,7 +363,10 @@ impl Renderer {
                 let mode = blend(c.u8()?);
                 if let Some(i) = self.images.get(&id) {
                     let alpha = alpha * st[top].alpha;
-                    if tint == 0 {
+                    if let Some(m) = filter.take() {
+                        let i = filtered(i, &m);
+                        draw_image(pm, &st[top], i.as_ref(), src, dst, (alpha, mode));
+                    } else if tint == 0 {
                         draw_image(pm, &st[top], i.as_ref(), src, dst, (alpha, mode));
                     } else {
                         let i = tinted(i, tint);
@@ -317,8 +397,9 @@ impl Renderer {
                     FillRule::Winding
                 };
                 let s = &mut st[top];
+                s.cache = RefCell::default();
                 let mut m = match s.path.take() {
-                    Some(m) => m,
+                    Some(m) => Rc::unwrap_or_clone(m),
                     None => {
                         let mut m = Mask::new(pm.width(), pm.height())?;
                         m.data_mut().fill(255);
@@ -333,7 +414,7 @@ impl Renderer {
                     }
                     None => m.clear(),
                 }
-                s.path = Some(m);
+                s.path = Some(Rc::new(m));
             }
             16 => {
                 let [alpha] = c.f()?;
@@ -351,6 +432,7 @@ impl Renderer {
                     }
                 }
             }
+            18 => *filter = Some(c.f()?),
             14 => {
                 let [a] = c.f()?;
                 st[top].alpha *= a.clamp(0.0, 1.0);
@@ -365,7 +447,7 @@ impl Renderer {
 enum Clip {
     None,
     Skip,
-    Mask(Mask),
+    Mask(Rc<Mask>),
 }
 
 fn clip(pm: &Pixmap, s: &State, b: [f32; 4]) -> Clip {
@@ -381,8 +463,16 @@ fn clip(pm: &Pixmap, s: &State, b: [f32; 4]) -> Clip {
     if s.path.is_none() && (inside || full) {
         return Clip::None;
     }
+    if let (Some(m), true) = (&s.path, full) {
+        return Clip::Mask(m.clone());
+    }
+    if let Some((at, m)) = &*s.cache.borrow() {
+        if *at == k {
+            return Clip::Mask(m.clone());
+        }
+    }
     let mut m = match &s.path {
-        Some(m) => m.clone(),
+        Some(m) => Mask::clone(m),
         None => {
             let Some(mut m) = Mask::new(pm.width(), pm.height()) else {
                 return Clip::Skip;
@@ -395,6 +485,8 @@ fn clip(pm: &Pixmap, s: &State, b: [f32; 4]) -> Clip {
         let p = PathBuilder::from_rect(r);
         m.intersect_path(&p, FillRule::Winding, false, Transform::identity());
     }
+    let m = Rc::new(m);
+    *s.cache.borrow_mut() = Some((k, m.clone()));
     Clip::Mask(m)
 }
 
@@ -408,6 +500,21 @@ fn bounds(r: Rect, ts: Transform, pad: f32) -> [f32; 4] {
         ],
         None => [0.0; 4],
     }
+}
+
+/// The image with its colours put through a 4 by 5 matrix.
+fn filtered(i: &Pixmap, m: &[f32; 20]) -> Pixmap {
+    let mut o = i.clone();
+    for p in o.pixels_mut() {
+        let c = p.demultiply();
+        let v = [c.red(), c.green(), c.blue(), c.alpha()].map(f32::from);
+        let [r, g, b, a] = [0, 5, 10, 15].map(|k| {
+            let s: f32 = (0..4).map(|n| m[k + n] * v[n]).sum();
+            (s + m[k + 4]).round().clamp(0.0, 255.0) as u8
+        });
+        *p = tiny_skia::ColorU8::from_rgba(r, g, b, a).premultiply();
+    }
+    o
 }
 
 /// The image's shape in one colour.
@@ -474,7 +581,7 @@ fn draw_rule(
     };
     if fill {
         guarded(&mut p, |p| {
-            pm.fill_path(&path, p, rule, s.ts, mask.as_ref())
+            pm.fill_path(&path, p, rule, s.ts, mask.as_deref())
         });
     }
     if let Some(w) = stroke {
@@ -483,7 +590,7 @@ fn draw_rule(
             ..Stroke::default()
         };
         guarded(&mut p, |p| {
-            pm.stroke_path(&path, p, &st, s.ts, mask.as_ref())
+            pm.stroke_path(&path, p, &st, s.ts, mask.as_deref())
         });
     }
 }
@@ -501,7 +608,28 @@ fn close_layer(pm: &mut Pixmap, l: Layer, s: Option<&State>) {
         blend_mode: l.mode,
         ..PixmapPaint::default()
     };
-    pm.draw_pixmap(0, 0, top.as_ref(), &p, Transform::identity(), mask.as_ref());
+    pm.draw_pixmap(
+        0,
+        0,
+        top.as_ref(),
+        &p,
+        Transform::identity(),
+        mask.as_deref(),
+    );
+}
+
+/// A rectangle in device space within the clip, if its sides stay on the axes.
+fn upright(s: &State, d: Rect) -> Option<Rect> {
+    if s.ts.kx != 0.0 || s.ts.ky != 0.0 {
+        return None;
+    }
+    let (r, k) = (d.transform(s.ts)?, s.clip);
+    Rect::from_ltrb(
+        r.left().max(k[0]),
+        r.top().max(k[1]),
+        r.right().min(k[2]),
+        r.bottom().min(k[3]),
+    )
 }
 
 fn draw_image(
@@ -525,15 +653,20 @@ fn draw_image(
         Clip::Mask(m) => Some(m),
     };
     let quality = tiny_skia::FilterQuality::Bilinear;
+    let inner = match &mask {
+        // Rectangles on the pixel axes need no mask for a rectangular clip.
+        Some(_) if s.path.is_none() => upright(s, d),
+        _ => None,
+    };
     let whole = src == [0.0, 0.0, i.width() as f32, i.height() as f32];
     let ts = Transform::from_row(d.width() / sw, 0.0, 0.0, d.height() / sh, d.left(), d.top());
-    if whole {
+    if whole && inner.is_none() {
         let p = PixmapPaint {
             opacity: a,
             blend_mode,
             quality,
         };
-        pm.draw_pixmap(0, 0, i, &p, s.ts.pre_concat(ts), mask.as_ref());
+        pm.draw_pixmap(0, 0, i, &p, s.ts.pre_concat(ts), mask.as_deref());
     } else {
         let p = Paint {
             shader: Pattern::new(
@@ -546,7 +679,15 @@ fn draw_image(
             blend_mode,
             ..Paint::default()
         };
-        pm.fill_rect(d, &p, s.ts, mask.as_ref());
+        match inner {
+            Some(r) => {
+                let mut p = p;
+                p.shader.transform(s.ts);
+                p.anti_alias = false;
+                pm.fill_rect(r, &p, Transform::identity(), None)
+            }
+            None => pm.fill_rect(d, &p, s.ts, mask.as_deref()),
+        };
     }
 }
 

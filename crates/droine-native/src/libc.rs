@@ -662,6 +662,12 @@ pub fn syscall(c: &mut Cpu) -> R {
     }
     Ok(())
 }
+fn named(c: &mut Cpu, n: &str) -> R {
+    match table().by_name.get(n) {
+        Some(i) => (table().list[*i].1)(c),
+        None => fail(c, ENOSYS),
+    }
+}
 fn raw_syscall(c: &mut Cpu, n: u64, x: [u64; 6]) -> R {
     match n {
         // rt_sigprocmask copies the mask in before it rejects an unknown operation.
@@ -709,6 +715,29 @@ fn raw_syscall(c: &mut Cpu, n: u64, x: [u64; 6]) -> R {
             std::thread::yield_now();
             reti(c, 0)
         }
+        // mincore. Go finds the page size by asking which addresses are valid.
+        232 => {
+            if x[0] % 4096 != 0 {
+                return fail(c, EINVAL);
+            }
+            if !rt::readable(x[0]) {
+                return fail(c, 12);
+            }
+            for i in 0..x[1].div_ceil(4096) {
+                write(x[2] + i, &[1]);
+            }
+            ret(c, 0)
+        }
+        101 => named(c, "nanosleep"),
+        123 => {
+            named(c, "sched_getaffinity")?;
+            // The raw call returns the size of the mask.
+            if c.x[0] == 0 {
+                c.x[0] = x[1].min(8);
+            }
+            Ok(())
+        }
+        94 => Err(Trap::Abort(format!("exit_group({})", x[0] as i32))),
         // Runtimes report fatal errors with write(2, ...).
         64 if x[0] <= 2 => {
             let t: Vec<u8> = (0..x[2].min(4096)).map(|i| read::<u8>(x[1] + i)).collect();

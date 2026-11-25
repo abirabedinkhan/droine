@@ -1,6 +1,7 @@
 //! L5: windows, input, rendering, and the JNI functions behind `dev.droine.host.Native`.
 #![warn(missing_docs)]
 
+mod audio;
 pub mod bridge;
 pub mod render;
 mod sql;

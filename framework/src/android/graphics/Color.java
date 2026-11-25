@@ -36,4 +36,6 @@ public class Color {
         o[1] = mx == 0 ? 0 : d / mx;
         o[2] = mx;
     }
+    /** Colours of other spaces than sRGB are not converted. */
+    public static int toArgb(long c) { return (int) (c >>> 32); }
 }

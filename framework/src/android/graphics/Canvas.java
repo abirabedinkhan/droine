@@ -58,13 +58,41 @@ public class Canvas {
         return b.put((byte) o);
     }
     private ByteBuffer rect(int o, float l, float t, float r, float m, int extra) { return op(o, 64 + extra).putFloat(l).putFloat(t).putFloat(r).putFloat(m); }
-    private static int extra(Paint p) { return p.getShader() instanceof LinearGradient g ? 24 + g.colors.length * 8 : 0; }
+    private static Shader shader(Paint p) {
+        Shader s = p.getShader();
+        while (s instanceof ComposeShader c) s = c.a;
+        return s;
+    }
+    /** Room for the shader. A bitmap goes to the renderer before its shader is written. */
+    private static int extra(Paint p) {
+        Shader s = shader(p);
+        if (s instanceof BitmapShader b) b.bitmap.handle();
+        return s instanceof LinearGradient g ? 64 + g.colors.length * 8 : s instanceof RadialGradient r ? 64 + r.colors.length * 8 : s instanceof SweepGradient w ? 64 + w.colors.length * 8 : 64;
+    }
+    private void stops(int[] c, float[] pos) {
+        b.putInt(c.length);
+        for (int i = 0; i < c.length; i++) b.putInt(c[i]).putFloat(pos[i]);
+    }
+    private static byte tile(Shader.TileMode t) { return (byte) (t == null ? 0 : t.ordinal()); }
+    /** Colour, style, blend mode, stroke width, then the shader: kind, matrix, tile mode and its own values. */
     private void paint(Paint p) {
         b.putInt(p.filtered()).put((byte) p.getStyle().ordinal()).put(p.mode()).putFloat(p.getStrokeWidth());
-        if (p.getShader() instanceof LinearGradient g) {
-            b.put((byte) 1).putFloat(g.x0).putFloat(g.y0).putFloat(g.x1).putFloat(g.y1).putInt(g.colors.length);
-            for (int i = 0; i < g.colors.length; i++) b.putInt(g.colors[i]).putFloat(g.pos[i]);
-        } else b.put((byte) 0);
+        Shader s = shader(p);
+        int kind = s instanceof LinearGradient ? 1 : s instanceof RadialGradient ? 2 : s instanceof SweepGradient ? 3 : s instanceof BitmapShader ? 4 : 0;
+        b.put((byte) kind);
+        if (kind == 0) return;
+        Matrix k = s.local();
+        b.putFloat(k.a).putFloat(k.b).putFloat(k.c).putFloat(k.d).putFloat(k.e).putFloat(k.f);
+        if (s instanceof LinearGradient g) {
+            b.put(tile(g.tile)).putFloat(g.x0).putFloat(g.y0).putFloat(g.x1).putFloat(g.y1);
+            stops(g.colors, g.pos);
+        } else if (s instanceof RadialGradient g) {
+            b.put(tile(g.tile)).putFloat(g.x).putFloat(g.y).putFloat(g.r);
+            stops(g.colors, g.pos);
+        } else if (s instanceof SweepGradient g) {
+            b.put((byte) 0).putFloat(g.x).putFloat(g.y);
+            stops(g.colors, g.pos);
+        } else if (s instanceof BitmapShader x) b.put(tile(x.tx)).putInt(x.bitmap.handle());
     }
     public int getWidth() { return w; }
     public int getHeight() { return h; }
@@ -171,10 +199,13 @@ public class Canvas {
     public void drawBitmap(Bitmap i, Rect s, Rect d, Paint p) { drawBitmap(i, s, new RectF(d), p); }
     public void drawBitmap(Bitmap i, Rect s, RectF d, Paint p) {
         int id = i.handle();
+        boolean mask = i.getConfig() == Bitmap.Config.ALPHA_8;
+        float[] k = p == null || p.getColorFilter() == null || mask ? null : p.getColorFilter().matrix();
+        if (k != null) { op(18, 80); for (int n = 0; n < 20; n++) b.putFloat(k[n]); }
         op(11, 64).putInt(id);
         if (s == null) b.putFloat(0).putFloat(0).putFloat(i.getWidth()).putFloat(i.getHeight());
         else b.putFloat(s.left).putFloat(s.top).putFloat(s.right).putFloat(s.bottom);
-        b.putFloat(d.left).putFloat(d.top).putFloat(d.right).putFloat(d.bottom).putFloat(p == null ? 1 : p.getAlpha() / 255f).putInt(p != null && p.getColorFilter() instanceof PorterDuffColorFilter f && f.covers() ? f.getColor() : 0).put(p == null ? (byte) 3 : p.mode());
+        b.putFloat(d.left).putFloat(d.top).putFloat(d.right).putFloat(d.bottom).putFloat(p == null ? 1 : p.getAlpha() / 255f).putInt(mask ? (p == null ? 0xff000000 : p.filtered() | 0xff000000) : p != null && p.getColorFilter() instanceof PorterDuffColorFilter f && f.covers() ? f.getColor() : 0).put(p == null ? (byte) 3 : p.mode());
     }
     public void drawBitmap(Bitmap i, Matrix x, Paint p) { save(); concat(x); drawBitmap(i, 0, 0, p); restore(); }
     public int getDensity() { return 160; }

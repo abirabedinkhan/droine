@@ -14,6 +14,15 @@ public final class Native {
     public static native void freeImage(int id);
     public static native int[] decodeImage(byte[] data);
     public static native float[] pathOp(float[] a, int[] na, boolean evenA, float[] b, int[] nb, boolean evenB, int op);
+    public static native long audioOpen(int rate, int channels, int frames);
+    public static native int audioWrite(long h, short[] d, int at, int n, boolean block);
+    public static native void audioControl(long h, int what);
+    public static native long audioPosition(long h, boolean written);
+    public static native void audioVolume(long h, float l, float r);
+    public static native long micOpen(int rate, int channels);
+    public static native int micRead(long h, short[] d, int at, int n, boolean block);
+    public static native void micClose(long h);
+    public static native short[] decodeSound(byte[] file);
     public static native byte[] encodeImage(int w, int h, int[] px, int format, int quality);
     public static native float[] advances(String text, float size, int flags);
     public static native byte[] resValue(int id);
