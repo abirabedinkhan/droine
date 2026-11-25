@@ -15,14 +15,28 @@ public class Uri implements Parcelable, Comparable<Uri> {
         public Uri[] newArray(int n) { return new Uri[n]; }
     };
     private final String s;
+    private static final char BACK = 92;
     private Uri(String s) { this.s = s; }
-    public static Uri parse(String s) { return new Uri(java.util.Objects.requireNonNull(s)); }
-    public static Uri fromFile(java.io.File f) { return new Uri("file://" + f.getAbsolutePath().replace('\\', '/')); }
+    private static boolean letter(char c) { return c >= 'a' && c <= 'z' || c >= 'A' && c <= 'Z'; }
+    /** True for a Windows path from position i. */
+    private static boolean drive(String s, int i) { return s.length() > i + 2 && letter(s.charAt(i)) && s.charAt(i + 1) == ':' && (s.charAt(i + 2) == '/' || s.charAt(i + 2) == '\\'); }
+    /** Where the scheme ends; a drive letter is none. */
+    private static int colon(String s) { return drive(s, 0) ? -1 : s.indexOf(':'); }
+    public static Uri parse(String s) {
+        // Apps put "file://" before a path, which on Android begins with a slash.
+        if (s.startsWith("file:")) {
+            int i = 5;
+            while (i < s.length() && i < 8 && s.charAt(i) == '/') i++;
+            if (drive(s, i)) return new Uri("file:///" + s.substring(i).replace('\\', '/'));
+        }
+        return new Uri(s);
+    }
+    public static Uri fromFile(java.io.File f) { return parse("file://" + encode(f.getAbsolutePath().replace('\\', '/'), "/:")); }
     public static String encode(String s) { return s == null ? null : URLEncoder.encode(s, StandardCharsets.UTF_8).replace("+", "%20"); }
     public static String decode(String s) { return s == null ? null : URLDecoder.decode(s.replace("+", "%2B"), StandardCharsets.UTF_8); }
     public static Uri withAppendedPath(Uri u, String p) { return new Uri(u.s + (u.s.endsWith("/") ? "" : "/") + p); }
-    public String getScheme() { int i = s.indexOf(':'); return i < 0 ? null : s.substring(0, i); }
-    private String rest() { int i = s.indexOf(':'); String r = i < 0 ? s : s.substring(i + 1); i = r.indexOf('#'); return i < 0 ? r : r.substring(0, i); }
+    public String getScheme() { int i = colon(s); return i < 0 ? null : s.substring(0, i); }
+    private String rest() { int i = colon(s); String r = i < 0 ? s : s.substring(i + 1); i = r.indexOf('#'); return i < 0 ? r : r.substring(0, i); }
     public String getFragment() { int i = s.indexOf('#'); return i < 0 ? null : decode(s.substring(i + 1)); }
     public String getEncodedSchemeSpecificPart() { return rest(); }
     public String getSchemeSpecificPart() { return decode(rest()); }
@@ -30,14 +44,18 @@ public class Uri implements Parcelable, Comparable<Uri> {
     public String getHost() { String a = getAuthority(); if (a == null) return null; a = a.substring(a.indexOf('@') + 1); int i = a.lastIndexOf(':'); return i < 0 ? a : a.substring(0, i); }
     public int getPort() { String a = getAuthority(); int i = a == null ? -1 : a.lastIndexOf(':'); try { return i < 0 ? -1 : Integer.parseInt(a.substring(i + 1)); } catch (NumberFormatException e) { return -1; } }
     public String getEncodedPath() { String r = rest(); int q = r.indexOf('?'); if (q >= 0) r = r.substring(0, q); if (r.startsWith("//")) { int i = r.indexOf('/', 2); return i < 0 ? "" : r.substring(i); } return isHierarchical() ? r : null; }
-    public String getPath() { return decode(getEncodedPath()); }
+    public String getPath() {
+        String p = decode(getEncodedPath());
+        // The drive is the root.
+        return p != null && p.startsWith("/") && drive(p, 1) ? p.substring(1) : p;
+    }
     public String getEncodedQuery() { String r = rest(); int q = r.indexOf('?'); return q < 0 ? null : r.substring(q + 1); }
     public String getQuery() { return decode(getEncodedQuery()); }
     public boolean isHierarchical() { return getScheme() == null || rest().startsWith("/"); }
     public boolean isOpaque() { return !isHierarchical(); }
     public boolean isRelative() { return getScheme() == null; }
     public boolean isAbsolute() { return !isRelative(); }
-    public List<String> getPathSegments() { List<String> l = new ArrayList<>(); String p = getEncodedPath(); if (p != null) for (String x : p.split("/")) if (!x.isEmpty()) l.add(decode(x)); return l; }
+    public List<String> getPathSegments() { List<String> l = new ArrayList<>(); String p = getEncodedPath(); if (p != null) for (String x : (drive(p, 0) ? p.replace(BACK, '/') : p).split("/")) if (!x.isEmpty()) l.add(decode(x)); return l; }
     public String getLastPathSegment() { List<String> l = getPathSegments(); return l.isEmpty() ? null : l.get(l.size() - 1); }
     public String getQueryParameter(String k) {
         String q = getEncodedQuery();
