@@ -23,7 +23,7 @@ slow window drops frames instead of queueing them. Display list, little-endian:
 | 14 | scale opacity until restore |
 | 16 | save a layer: alpha mode |
 
-Paint: argb, style, Porter-Duff mode, stroke width, shader (0, or 1 with x0 y0 x1 y1 n (argb, position)*). Masks are
+Paint: argb, style, Porter-Duff mode, stroke width, shader (0; or a kind, a matrix a b c d e f and a tile mode, then 1 linear: x0 y0 x1 y1 stops, 2 radial: x y r stops, 3 sweep: x y stops, 4 bitmap: image id; stops are n (argb, position)*). Masks are
 built only if a draw crosses the clip. Roboto is embedded; system fonts are the fallback.
 
 **Public API.** `install`, `quit`, `window::{run, run_headless}`, `bridge::register`.
@@ -32,3 +32,10 @@ built only if a draw crosses the clip. Roboto is embedded; system fonts are the 
 **Known gaps.** Bold is synthetic, italic ignored; text ignores rotation; no vsync, multi-touch,
 insets or IME composition; Linux builds exist for CI only.
 **References.** winit, tiny-skia, cosmic-text and softbuffer documentation.
+
+## Sound
+
+`droine-audio` plays and records 16-bit PCM through the Windows wave devices and decodes files (WAV, Ogg Vorbis; others through
+Media Foundation). `AudioTrack`, `AudioRecord`, `MediaPlayer`, `SoundPool` and `Ringtone` use it through `dev.droine.host.Native`;
+native code uses it through OpenSL ES (`droine-native/src/opensl.rs`). The microphone needs the app's RECORD_AUDIO permission and is
+open only while recording. With `DROINE_HEADLESS` set there is no sound and the microphone delivers silence.

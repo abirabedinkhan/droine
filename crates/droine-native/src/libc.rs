@@ -717,7 +717,7 @@ fn raw_syscall(c: &mut Cpu, n: u64, x: [u64; 6]) -> R {
         }
         // mincore. Go finds the page size by asking which addresses are valid.
         232 => {
-            if x[0] % 4096 != 0 {
+            if x[0] & 4095 != 0 {
                 return fail(c, EINVAL);
             }
             if !rt::readable(x[0]) {

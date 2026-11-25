@@ -16,6 +16,18 @@ public class GLSurfaceView extends SurfaceView implements SurfaceHolder.Callback
         void onSurfaceChanged(javax.microedition.khronos.opengles.GL10 gl, int w, int h);
         void onDrawFrame(javax.microedition.khronos.opengles.GL10 gl);
     }
+    public interface EGLConfigChooser { javax.microedition.khronos.egl.EGLConfig chooseConfig(javax.microedition.khronos.egl.EGL10 e, javax.microedition.khronos.egl.EGLDisplay d); }
+    public interface EGLContextFactory {
+        javax.microedition.khronos.egl.EGLContext createContext(javax.microedition.khronos.egl.EGL10 e, javax.microedition.khronos.egl.EGLDisplay d, javax.microedition.khronos.egl.EGLConfig c);
+        void destroyContext(javax.microedition.khronos.egl.EGL10 e, javax.microedition.khronos.egl.EGLDisplay d, javax.microedition.khronos.egl.EGLContext c);
+    }
+    public interface EGLWindowSurfaceFactory {
+        javax.microedition.khronos.egl.EGLSurface createWindowSurface(javax.microedition.khronos.egl.EGL10 e, javax.microedition.khronos.egl.EGLDisplay d, javax.microedition.khronos.egl.EGLConfig c, Object w);
+        void destroySurface(javax.microedition.khronos.egl.EGL10 e, javax.microedition.khronos.egl.EGLDisplay d, javax.microedition.khronos.egl.EGLSurface s);
+    }
+    public void setEGLConfigChooser(EGLConfigChooser c) {}
+    public void setEGLContextFactory(EGLContextFactory f) {}
+    public void setEGLWindowSurfaceFactory(EGLWindowSurfaceFactory f) {}
     public GLSurfaceView(Context c) { super(c); }
     public GLSurfaceView(Context c, AttributeSet a) { super(c, a); }
     public void setRenderer(Renderer r) { Log.w("droine", "OpenGL content is not drawn"); }

@@ -4,6 +4,7 @@
 //! `DROINE_HEADLESS` set, or without a device, streams run silently in real time; tests therefore
 //! never use the microphone.
 #![warn(missing_docs)]
+#![allow(clippy::chunks_exact_to_as_chunks)]
 
 mod decode;
 #[cfg(windows)]

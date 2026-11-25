@@ -3,6 +3,7 @@
 //! [`cpu`] interprets guest code, [`elf`] loads shared objects, [`libc`] replaces the system
 //! libraries and [`jni`] connects the guest with the JVM. See `docs/L4-NATIVE.md`.
 #![warn(missing_docs)]
+#![allow(clippy::chunks_exact_to_as_chunks)]
 
 pub mod bridge;
 pub mod cpu;
