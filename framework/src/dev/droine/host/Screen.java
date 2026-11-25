@@ -21,7 +21,7 @@ import java.util.List;
 /** Composes window layers into frames and routes input. Main thread only. */
 public final class Screen {
     private static final Screen INSTANCE = new Screen();
-    private static final class Layer { View view; Activity activity; Dialog dialog; boolean toast, ghost; android.widget.PopupWindow popup; int x, y; }
+    private static final class Layer { View view; Activity activity; Dialog dialog; boolean toast, ghost; Activity owner; android.widget.PopupWindow popup; int x, y; }
     private final List<Layer> layers = new ArrayList<>();
     private final Handler handler = new Handler(Looper.getMainLooper());
     private boolean scheduled, layoutDirty = true;
@@ -75,12 +75,23 @@ public final class Screen {
         handler.postDelayed(done, a.computeDurationHint() + 3000);
         invalidate();
     }
+    private static Activity owner(Context c) {
+        while (c instanceof ContextWrapper w && !(c instanceof Activity)) c = w.getBaseContext();
+        return c instanceof Activity a ? a : null;
+    }
+    /** Windows of an activity that is not on the screen are hidden with it. */
+    private boolean shown(Layer l) {
+        if (l.owner == null) return true;
+        for (Layer x : layers) if (x.activity == l.owner) return true;
+        return false;
+    }
     private static int rank(Layer l) { return l.toast ? 2 : l.dialog != null || l.popup != null ? 1 : 0; }
     public void addActivity(Activity a) { Layer l = new Layer(); l.view = a.getWindow().getDecorView(); l.activity = a; add(l); }
     public void addDialog(Dialog d, View v) {
         Layer l = new Layer();
         l.view = v;
         l.dialog = d;
+        l.owner = owner(d.getContext());
         add(l);
         var a = windowAnimation(d.getWindow().getAttributes().windowAnimations, true, d.getContext());
         if (a == null) { a = new android.view.animation.AlphaAnimation(0, 1); a.setDuration(150); }
@@ -110,6 +121,7 @@ public final class Screen {
         Layer l = new Layer();
         l.view = v;
         l.popup = p;
+        l.owner = owner(c);
         add(l);
         var a = windowAnimation(style, true, c);
         if (a == null) { a = new android.view.animation.AlphaAnimation(0, 1); a.setDuration(120); }
@@ -149,6 +161,7 @@ public final class Screen {
         Canvas c = new Canvas();
         c.begin(w, h);
         for (Layer l : new ArrayList<>(layers)) {
+            if (!shown(l)) continue;
             if (l.dialog != null) {
                 var p = l.dialog.getWindow().getAttributes();
                 float k = (p.flags & 2) != 0 ? Math.max(0, Math.min(1, p.dimAmount)) : 0;
@@ -196,7 +209,7 @@ public final class Screen {
     }
 
     private Layer target() {
-        for (int i = layers.size() - 1; i >= 0; i--) if (takesKeys(layers.get(i))) return layers.get(i);
+        for (int i = layers.size() - 1; i >= 0; i--) if (shown(layers.get(i)) && takesKeys(layers.get(i))) return layers.get(i);
         return null;
     }
     private static boolean takesKeys(Layer l) {
@@ -208,7 +221,7 @@ public final class Screen {
     private Layer press(float x, float y) {
         for (int i = layers.size() - 1; i >= 0; i--) {
             Layer l = layers.get(i);
-            if (l.ghost || l.toast) continue;
+            if (l.ghost || l.toast || !shown(l)) continue;
             if (l.activity != null) return l;
             int flags = l.dialog == null ? 0 : l.dialog.getWindow().getAttributes().flags;
             if ((flags & 16) != 0 || l.popup != null && !l.popup.isTouchable()) continue;

@@ -16,6 +16,21 @@ public class Application extends ContextWrapper implements android.content.Compo
         void onActivityStopped(Activity a);
         void onActivitySaveInstanceState(Activity a, Bundle b);
         void onActivityDestroyed(Activity a);
+        default void onActivityPreCreated(Activity a, Bundle b) {}
+        default void onActivityPostCreated(Activity a, Bundle b) {}
+        default void onActivityPreStarted(Activity a) {}
+        default void onActivityPostStarted(Activity a) {}
+        default void onActivityPreResumed(Activity a) {}
+        default void onActivityPostResumed(Activity a) {}
+        default void onActivityPrePaused(Activity a) {}
+        default void onActivityPostPaused(Activity a) {}
+        default void onActivityPreStopped(Activity a) {}
+        default void onActivityPostStopped(Activity a) {}
+        default void onActivityPreSaveInstanceState(Activity a, Bundle b) {}
+        default void onActivityPostSaveInstanceState(Activity a, Bundle b) {}
+        default void onActivityPreDestroyed(Activity a) {}
+        default void onActivityPostDestroyed(Activity a) {}
+        default void onActivityConfigurationChanged(Activity a) {}
     }
     final List<ActivityLifecycleCallbacks> callbacks = new ArrayList<>();
     public Application() { super(null); }

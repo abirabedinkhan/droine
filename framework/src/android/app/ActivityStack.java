@@ -67,7 +67,30 @@ public final class ActivityStack {
         start(i, null, -1);
     }
 
-    private void each(Consumer<Application.ActivityLifecycleCallbacks> f) { new ArrayList<>(ContextImpl.app.callbacks).forEach(f); }
+    /** Tells the application's callbacks, then the activity's own; the other way round on the way down. */
+    private void each(Activity a, boolean up, Consumer<Application.ActivityLifecycleCallbacks> f) {
+        List<Application.ActivityLifecycleCallbacks> app = new ArrayList<>(ContextImpl.app.callbacks), own = new ArrayList<>(a.callbacks);
+        if (up) { app.forEach(f); own.forEach(f); return; }
+        java.util.Collections.reverse(own);
+        own.forEach(f);
+        app.forEach(f);
+    }
+    private void started(Activity a) {
+        each(a, true, x -> x.onActivityPreStarted(a));
+        a.started = true;
+        a.onStart();
+        a.fragments.move(2, null);
+        each(a, true, x -> x.onActivityStarted(a));
+        each(a, true, x -> x.onActivityPostStarted(a));
+    }
+    private void stopped(Activity a, int fragments) {
+        each(a, false, x -> x.onActivityPreStopped(a));
+        a.started = false;
+        a.fragments.move(fragments, null);
+        a.onStop();
+        each(a, false, x -> x.onActivityStopped(a));
+        each(a, false, x -> x.onActivityPostStopped(a));
+    }
 
     private int in = -1, out = -1;
     private boolean closing;
@@ -158,42 +181,46 @@ public final class ActivityStack {
     private Activity top() { return stack.isEmpty() ? null : stack.get(stack.size() - 1); }
 
     private void create(Activity a, Bundle b) {
+        each(a, true, x -> x.onActivityPreCreated(a, b));
         a.create(b);
-        each(x -> x.onActivityCreated(a, b));
-        a.onStart();
-        a.fragments.move(2, null);
-        each(x -> x.onActivityStarted(a));
+        each(a, true, x -> x.onActivityCreated(a, b));
+        each(a, true, x -> x.onActivityPostCreated(a, b));
+        started(a);
         if (b != null) a.onRestoreInstanceState(b);
+        a.onPostCreate(b);
     }
 
     private void pause() {
         Activity a = front;
         front = null;
         a.resumed = false;
+        each(a, false, x -> x.onActivityPrePaused(a));
         a.fragments.move(2, null);
         a.onPause();
-        each(x -> x.onActivityPaused(a));
+        each(a, false, x -> x.onActivityPaused(a));
+        each(a, false, x -> x.onActivityPostPaused(a));
     }
 
     private void stop(Activity a) {
         Screen.get().remove(a.window.getDecorView());
+        stopped(a, 1);
         Bundle b = new Bundle();
+        each(a, false, x -> x.onActivityPreSaveInstanceState(a, b));
         a.onSaveInstanceState(b);
-        each(x -> x.onActivitySaveInstanceState(a, b));
-        a.fragments.move(1, null);
-        a.onStop();
-        each(x -> x.onActivityStopped(a));
+        each(a, false, x -> x.onActivitySaveInstanceState(a, b));
+        each(a, false, x -> x.onActivityPostSaveInstanceState(a, b));
     }
 
     private void destroy(Activity a) {
         if (a == front) pause();
         Screen.get().remove(a.window.getDecorView());
-        a.onStop();
-        each(x -> x.onActivityStopped(a));
+        if (a.started) stopped(a, 1);
+        each(a, false, x -> x.onActivityPreDestroyed(a));
         a.fragments.move(0, null);
         a.onDestroy();
         a.destroyed = true;
-        each(x -> x.onActivityDestroyed(a));
+        each(a, false, x -> x.onActivityDestroyed(a));
+        each(a, false, x -> x.onActivityPostDestroyed(a));
         Screen.get().removeOwned(a);
         stack.remove(a);
     }
@@ -208,18 +235,20 @@ public final class ActivityStack {
         if (a == front) return;
         Activity t = a;
         if (!Screen.get().has(a.window.getDecorView())) {
-            if (a.window.wasShown) { a.onRestart(); a.onStart(); a.fragments.move(2, null); each(x -> x.onActivityStarted(t)); }
+            if (a.window.wasShown) { a.onRestart(); started(a); }
             if (!a.window.wasShown) { a.initBar(); a.invalidateOptionsMenu(); }
             a.window.wasShown = true;
             Screen.get().addActivity(a);
             if (changing != null) animateChange(a, changing, closing);
         }
         front = a;
+        each(a, true, x -> x.onActivityPreResumed(t));
         a.onResume();
         a.fragments.move(3, null);
         a.resumed = true;
+        each(a, true, x -> x.onActivityResumed(t));
+        each(a, true, x -> x.onActivityPostResumed(t));
         a.onPostResume();
-        each(x -> x.onActivityResumed(t));
         Log.i("droine", "resumed " + a.component.getClassName());
         a.onWindowFocusChanged(true);
         retitle();

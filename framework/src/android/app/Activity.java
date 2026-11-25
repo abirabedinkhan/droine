@@ -61,7 +61,7 @@ public class Activity extends ContextThemeWrapper implements LayoutInflater.Fact
     public void onLowMemory() {}
     public void onTrimMemory(int l) {}
     public void onBackPressed() { finish(); }
-    final void create(Bundle b) { onCreate(b); fragments.move(1, b); onPostCreate(b); }
+    final void create(Bundle b) { onCreate(b); fragments.move(1, b); }
 
     public Window getWindow() { return window; }
     public WindowManager getWindowManager() { return new android.view.WindowManagerImpl(); }
@@ -171,8 +171,10 @@ public class Activity extends ContextThemeWrapper implements LayoutInflater.Fact
     public boolean dispatchKeyShortcutEvent(KeyEvent e) { return false; }
     public boolean dispatchTrackballEvent(MotionEvent e) { return false; }
     public boolean dispatchGenericMotionEvent(MotionEvent e) { return window.getDecorView().dispatchGenericMotionEvent(e); }
-    public void registerActivityLifecycleCallbacks(Application.ActivityLifecycleCallbacks c) { getApplication().registerActivityLifecycleCallbacks(c); }
-    public void unregisterActivityLifecycleCallbacks(Application.ActivityLifecycleCallbacks c) { getApplication().unregisterActivityLifecycleCallbacks(c); }
+    final java.util.List<Application.ActivityLifecycleCallbacks> callbacks = new java.util.ArrayList<>();
+    boolean started;
+    public void registerActivityLifecycleCallbacks(Application.ActivityLifecycleCallbacks c) { callbacks.add(c); }
+    public void unregisterActivityLifecycleCallbacks(Application.ActivityLifecycleCallbacks c) { callbacks.remove(c); }
     public void reportFullyDrawn() {}
     public void dump(String p, java.io.FileDescriptor f, java.io.PrintWriter w, String[] a) {}
     int enterAnim = -1, exitAnim = -1;
