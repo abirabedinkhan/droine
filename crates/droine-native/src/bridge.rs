@@ -27,6 +27,7 @@ pub fn register(env: &mut JNIEnv) -> jni::errors::Result<()> {
             "(Ljava/lang/String;Ljava/lang/String;Ljava/lang/String;)J",
             find as *mut c_void,
         ),
+        m("pollLooper0", "()I", poll_looper as *mut c_void),
         m("callJ0", &format!("{call}J"), call_j as *mut c_void),
         m(
             "callL0",
@@ -113,6 +114,20 @@ extern "system" fn find<'a>(
         .or_else(|| elf::find(&j::mangle(&c, &n, &s, false)))
         .or_else(|| elf::find(&j::mangle(&c, &n, &s, true)))
         .unwrap_or(0) as jlong
+}
+
+/// Runs native callbacks of the current thread's loop; returns the number of watched descriptors.
+extern "system" fn poll_looper<'a>(mut env: JNIEnv<'a>, _: JClass<'a>) -> jni::sys::jint {
+    let prev = j::enter(&env);
+    let r = crate::events::poll_looper();
+    j::leave(prev);
+    match r {
+        Ok(n) => n as jni::sys::jint,
+        Err(t) => {
+            fail(&mut env, t);
+            0
+        }
+    }
 }
 
 fn run<'a>(

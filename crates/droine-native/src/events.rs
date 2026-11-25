@@ -55,6 +55,8 @@ impl Watch {
 
 enum Kind {
     Event(u64, bool),
+    /// Next expiry on the monotonic clock and the interval, both in nanoseconds; zero is off.
+    Timer(u64, u64),
     /// Read end: queued bytes and whether the writer is open.
     Read(VecDeque<u8>),
     /// Write end of the pipe whose read end is this descriptor.
@@ -91,6 +93,7 @@ impl State {
     /// Ready events: 1 readable, 4 writable, 16 hang-up.
     fn ready(&self, fd: i32) -> u32 {
         match self.fds.get(&fd).map(|f| &f.kind) {
+            Some(Kind::Timer(at, _)) => (*at != 0 && *at <= now()) as u32,
             Some(Kind::Event(n, _)) => (*n > 0) as u32 | 4,
             Some(Kind::Read(q)) => {
                 let open = self
@@ -181,6 +184,10 @@ fn fail(c: &mut Cpu, e: i32) -> R {
     errno(e);
     ret(c, -1)
 }
+fn now() -> u64 {
+    // Zero means a disarmed timer.
+    crate::libc::monotonic_nanos().max(1)
+}
 fn nap() {
     std::thread::sleep(Duration::from_millis(2));
 }
@@ -232,6 +239,12 @@ pub fn read_fd(fd: i32, n: usize) -> Result<Vec<u8>, i32> {
                     getrandom::fill(&mut b).map_err(|_| 5)?;
                     return Ok(b);
                 }
+                Kind::Timer(at, every) if *at != 0 && *at <= now() => {
+                    let late = now() - *at;
+                    let n = 1 + late.checked_div(*every).unwrap_or(0);
+                    *at = if *every == 0 { 0 } else { *at + n * *every };
+                    return Ok(n.to_le_bytes().to_vec());
+                }
                 Kind::Event(v, sem) if *v > 0 => {
                     let r = if *sem { 1 } else { *v };
                     *v -= r;
@@ -245,8 +258,11 @@ pub fn read_fd(fd: i32, n: usize) -> Result<Vec<u8>, i32> {
                     let k = n.min(q.len());
                     return Ok(q.drain(..k).collect());
                 }
-                Kind::Event(..) | Kind::Read(_) | Kind::Pair(..) if f.nonblock => return Err(11),
-                Kind::Event(..) | Kind::Read(_) | Kind::Pair(..) => {}
+                Kind::Event(..) | Kind::Timer(..) | Kind::Read(_) | Kind::Pair(..) => {
+                    if f.nonblock {
+                        return Err(11);
+                    }
+                }
                 _ => return Err(22),
             }
         }
@@ -350,6 +366,134 @@ fn socketpair(c: &mut Cpu) -> R {
     write(c.x[3], &a.to_le_bytes());
     write(c.x[3] + 4, &b.to_le_bytes());
     ret(c, 0)
+}
+pub fn eventfd(c: &mut Cpu) -> R {
+    let (v, f) = (c.x[0] as u32 as u64, c.x[1]);
+    let fd = st().add(Kind::Event(v, f & 1 != 0), f & 0x800 != 0);
+    ret(c, fd as i64)
+}
+pub fn timerfd_create(c: &mut Cpu) -> R {
+    let fd = st().add(Kind::Timer(0, 0), c.x[1] & 0x800 != 0);
+    ret(c, fd as i64)
+}
+fn put_timer(p: u64, at: u64, every: u64) {
+    let left = if at == 0 {
+        0
+    } else {
+        at.saturating_sub(now()).max(1)
+    };
+    for (i, n) in [every, left].iter().enumerate() {
+        write(p + 16 * i as u64, &(n / 1_000_000_000).to_le_bytes());
+        write(p + 16 * i as u64 + 8, &(n % 1_000_000_000).to_le_bytes());
+    }
+}
+/// `timerfd_settime(fd, flags, new, old)`; absolute times are on the monotonic clock.
+pub fn timerfd_settime(c: &mut Cpu) -> R {
+    let (fd, abs, new, old) = (c.x[0] as i32, c.x[1] & 1 != 0, c.x[2], c.x[3]);
+    let nanos = |p: u64| {
+        read::<u64>(p)
+            .wrapping_mul(1_000_000_000)
+            .wrapping_add(read::<u64>(p + 8))
+    };
+    let (every, value) = (nanos(new), nanos(new + 16));
+    let mut s = st();
+    let Some(Kind::Timer(at, iv)) = s.fds.get_mut(&fd).map(|f| &mut f.kind) else {
+        return fail(c, 9);
+    };
+    if old != 0 {
+        put_timer(old, *at, *iv);
+    }
+    *iv = every;
+    *at = match value {
+        0 => 0,
+        v if abs => v,
+        v => now().saturating_add(v),
+    };
+    drop(s);
+    consumed(fd, IN);
+    ret(c, 0)
+}
+pub fn timerfd_gettime(c: &mut Cpu) -> R {
+    let s = st();
+    let Some(Kind::Timer(at, every)) = s.fds.get(&(c.x[0] as i32)).map(|f| &f.kind) else {
+        return fail(c, 9);
+    };
+    put_timer(c.x[1], *at, *every);
+    ret(c, 0)
+}
+
+/// A descriptor that a thread's message loop watches.
+#[derive(Clone)]
+struct Looped {
+    thread: u64,
+    fd: i32,
+    want: u32,
+    callback: u64,
+    data: u64,
+}
+static LOOPED: Mutex<Vec<Looped>> = Mutex::new(Vec::new());
+fn looped() -> std::sync::MutexGuard<'static, Vec<Looped>> {
+    LOOPED.lock().unwrap_or_else(|e| e.into_inner())
+}
+/// A thread's looper is known by the thread's number.
+fn looper(c: &mut Cpu) -> R {
+    ret(c, crate::rt::tid() as i64)
+}
+/// `ALooper_addFd(looper, fd, ident, events, callback, data)`. Without a callback the loop would
+/// return the identifier, which Java loops do not.
+fn looper_add(c: &mut Cpu) -> R {
+    let x = c.x;
+    let mut l = looped();
+    l.retain(|w| (w.thread, w.fd) != (x[0], x[1] as i32));
+    if x[4] == 0 {
+        return ret(c, -1);
+    }
+    // ALOOPER_EVENT_INPUT is 1 and OUTPUT 2.
+    let want = (x[3] as u32 & 1) | (x[3] as u32 & 2) << 1;
+    l.push(Looped {
+        thread: x[0],
+        fd: x[1] as i32,
+        want,
+        callback: x[4],
+        data: x[5],
+    });
+    ret(c, 1)
+}
+fn looper_remove(c: &mut Cpu) -> R {
+    let key = (c.x[0], c.x[1] as i32);
+    let mut l = looped();
+    let n = l.len();
+    l.retain(|w| (w.thread, w.fd) != key);
+    let gone = n != l.len();
+    ret(c, gone as i64)
+}
+/// Runs the callbacks of this thread's ready descriptors. Returns how many it watches.
+pub fn poll_looper() -> Result<usize, Trap> {
+    let mine: Vec<Looped> = {
+        let l = looped();
+        if l.is_empty() {
+            return Ok(0);
+        }
+        let t = crate::rt::tid() as u64;
+        l.iter().filter(|w| w.thread == t).cloned().collect()
+    };
+    for w in &mine {
+        let r = st().ready(w.fd);
+        if r & (w.want | ERR | HUP) == 0 {
+            continue;
+        }
+        // ERROR is 4 and HANGUP 8 for loopers.
+        let ev = (r & w.want & IN) | (r & w.want & OUT) >> 1 | (r & ERR) >> 1 | (r & HUP) >> 1;
+        let mut c = crate::rt::cpu();
+        c.x[0] = w.fd as u64;
+        c.x[1] = ev as u64;
+        c.x[2] = w.data;
+        c.enter(w.callback)?;
+        if c.x[0] as i32 == 0 {
+            looped().retain(|x| (x.thread, x.fd) != (w.thread, w.fd));
+        }
+    }
+    Ok(mine.len())
 }
 fn epoll_ctl(c: &mut Cpu) -> R {
     let (ep, op, fd, ev) = (c.x[0] as i32, c.x[1], c.x[2] as i32, c.x[3]);
@@ -482,19 +626,34 @@ fn enosys(c: &mut Cpu) -> R {
 /// Function table. The last group reports ENOSYS.
 #[rustfmt::skip]
 pub const TABLE: &[Entry] = &[
-    ("eventfd", |c| { let (v, f) = (c.x[0] as u32 as u64, c.x[1]); let fd = st().add(Kind::Event(v, f & 1 != 0), f & 0x800 != 0); ret(c, fd as i64) }),
+    ("eventfd", eventfd), ("timerfd_create", timerfd_create), ("timerfd_settime", timerfd_settime), ("timerfd_gettime", timerfd_gettime),
+    ("ALooper_prepare", looper), ("ALooper_forThread", looper), ("ALooper_acquire", |_| Ok(())), ("ALooper_release", |_| Ok(())), ("ALooper_wake", |_| Ok(())),
+    ("ALooper_addFd", looper_add), ("ALooper_removeFd", looper_remove),
+    ("getifaddrs", enosys), ("freeifaddrs", |_| Ok(())), ("android_fdsan_exchange_owner_tag", |_| Ok(())),
     ("socketpair", socketpair), ("pipe", |c| pipe(c, 0)), ("pipe2", |c| { let f = c.x[1]; pipe(c, f) }),
     ("epoll_create", |c| { let fd = st().add(Kind::Epoll(HashMap::new()), false); ret(c, fd as i64) }), ("epoll_create1", |c| { let fd = st().add(Kind::Epoll(HashMap::new()), false); ret(c, fd as i64) }),
     ("epoll_ctl", epoll_ctl), ("epoll_wait", epoll_wait), ("epoll_pwait", epoll_wait), ("poll", poll), ("ppoll", enosys), ("select", select), ("fcntl", fcntl),
     ("__FD_SET_chk", |c| { let (fd, p) = (c.x[0], c.x[1]); let a = p + fd / 64 * 8; write(a, &(read::<u64>(a) | 1 << (fd % 64)).to_le_bytes()); Ok(()) }),
     ("__FD_CLR_chk", |c| { let (fd, p) = (c.x[0], c.x[1]); let a = p + fd / 64 * 8; write(a, &(read::<u64>(a) & !(1 << (fd % 64))).to_le_bytes()); Ok(()) }),
     ("__FD_ISSET_chk", |c| { let (fd, p) = (c.x[0], c.x[1]); let r = read::<u64>(p + fd / 64 * 8) >> (fd % 64) & 1; ret(c, r as i64) }),
-    ("statfs", enosys), ("statfs64", enosys), ("fstatfs", enosys), ("statvfs", enosys), ("fstatvfs", enosys), ("link", enosys), ("symlink", enosys), ("mremap", enosys), ("inotify_init", enosys), ("inotify_init1", enosys), ("inotify_add_watch", enosys), ("inotify_rm_watch", enosys), ("sendfile", enosys), ("pwrite64", enosys), ("pwrite", enosys), ("truncate", enosys), ("utime", enosys), ("utimensat", enosys), ("fchown", enosys), ("chown", enosys), ("fchmodat", enosys), ("chdir", enosys), ("mkstemp", enosys), ("dup2", enosys), ("unlinkat", enosys), ("times", enosys), ("timerfd_create", enosys), ("pathconf", enosys), ("sendmmsg", enosys), ("sched_setscheduler", enosys), ("scandir", enosys), ("fdopendir", enosys), ("readdir_r", enosys), ("fnmatch", enosys), ("regcomp", enosys), ("regexec", enosys), ("res_search", enosys), ("getservbyname", enosys), ("getpwuid", enosys), ("getline", enosys), ("__fgets_chk", enosys), ("setgroups", enosys), ("setregid", enosys), ("setresgid", enosys), ("setresuid", enosys), ("setreuid", enosys), ("mallinfo", enosys), ("tmpfile", enosys), ("swprintf", enosys), ("getwc", enosys), ("ungetwc", enosys), ("fputwc", enosys), ("getchar", enosys), ("execlp", enosys), ("pclose", enosys), ("sched_getparam", enosys), ("__cmsg_nxthdr", enosys), ("regfree", |_| Ok(())),
+    ("statfs", enosys), ("statfs64", enosys), ("fstatfs", enosys), ("statvfs", enosys), ("fstatvfs", enosys), ("link", enosys), ("symlink", enosys), ("mremap", enosys), ("inotify_init", enosys), ("inotify_init1", enosys), ("inotify_add_watch", enosys), ("inotify_rm_watch", enosys), ("sendfile", enosys), ("pwrite64", enosys), ("pwrite", enosys), ("truncate", enosys), ("utime", enosys), ("utimensat", enosys), ("fchown", enosys), ("chown", enosys), ("fchmodat", enosys), ("chdir", enosys), ("mkstemp", enosys), ("dup2", enosys), ("unlinkat", enosys), ("times", enosys), ("pathconf", enosys), ("sendmmsg", enosys), ("sched_setscheduler", enosys), ("scandir", enosys), ("fdopendir", enosys), ("readdir_r", enosys), ("fnmatch", enosys), ("regcomp", enosys), ("regexec", enosys), ("res_search", enosys), ("getservbyname", enosys), ("getpwuid", enosys), ("getline", enosys), ("__fgets_chk", enosys), ("setgroups", enosys), ("setregid", enosys), ("setresgid", enosys), ("setresuid", enosys), ("setreuid", enosys), ("mallinfo", enosys), ("tmpfile", enosys), ("swprintf", enosys), ("getwc", enosys), ("ungetwc", enosys), ("fputwc", enosys), ("getchar", enosys), ("execlp", enosys), ("pclose", enosys), ("sched_getparam", enosys), ("__cmsg_nxthdr", enosys), ("regfree", |_| Ok(())),
 ];
 
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn timers_count_expiries() {
+        let fd = st().add(Kind::Timer(now(), 1_000_000), true);
+        std::thread::sleep(Duration::from_millis(5));
+        assert_eq!(st().ready(fd), IN);
+        let b = read_fd(fd, 8).unwrap();
+        assert!(u64::from_le_bytes(b.try_into().unwrap()) >= 4);
+        let off = st().add(Kind::Timer(0, 0), true);
+        assert_eq!(st().ready(off), 0);
+        assert_eq!(read_fd(off, 8), Err(11));
+    }
 
     fn pair() -> (i32, std::net::TcpStream) {
         let l = std::net::TcpListener::bind("127.0.0.1:0").unwrap();

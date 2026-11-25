@@ -689,6 +689,10 @@ fn raw_syscall(c: &mut Cpu, n: u64, x: [u64; 6]) -> R {
             c.x[1] = x[1];
             clock_gettime(c)
         }
+        19 => crate::events::eventfd(c),
+        85 => crate::events::timerfd_create(c),
+        86 => crate::events::timerfd_settime(c),
+        87 => crate::events::timerfd_gettime(c),
         124 => {
             std::thread::yield_now();
             reti(c, 0)

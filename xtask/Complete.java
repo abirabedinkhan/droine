@@ -127,7 +127,7 @@ public class Complete {
             return;
         }
         if (c.name.startsWith("android/transition/") && !m.name.equals("<init>")) { lenient(c, m, false); return; }
-        if (LENIENT.contains(c.name) || c.name.matches("android/.*[A-Za-z]Manager")) { lenient(c, m, true); return; }
+        if (!m.name.equals("<init>") && (LENIENT.contains(c.name) || c.name.matches("android/.*[A-Za-z]Manager"))) { lenient(c, m, true); return; }
         if (callback && m.desc.endsWith(")V")) {
             m.instructions.add(new InsnNode(Opcodes.RETURN));
             m.maxStack = 0;
@@ -243,6 +243,7 @@ public class Complete {
             }
             out.put(c.name, write(c));
         }
+        placeholders(out, aosp);
         try (JarOutputStream j = new JarOutputStream(new BufferedOutputStream(Files.newOutputStream(Path.of(a[2]))))) {
             for (var e : out.entrySet()) {
                 ZipEntry z = new ZipEntry(e.getKey() + ".class");
@@ -252,6 +253,36 @@ public class Complete {
             }
         }
         System.out.println(mine.size() + " own classes, " + copied + " copied, " + stubs + " stub classes, " + members + " stub members");
+    }
+    /** Reflection over a class fails if one of its members mentions a type that does not exist. */
+    static void placeholders(Map<String, byte[]> out, Map<String, byte[]> aosp) {
+        Set<String> need = new TreeSet<>();
+        for (byte[] b : out.values()) {
+            ClassNode c = read(b, ClassReader.SKIP_FRAMES | ClassReader.SKIP_DEBUG);
+            for (MethodNode m : c.methods) {
+                for (Type t : Type.getArgumentTypes(m.desc)) missing(t, out, need);
+                missing(Type.getReturnType(m.desc), out, need);
+            }
+            for (FieldNode f : c.fields) missing(Type.getType(f.desc), out, need);
+            if (c.superName != null) missing(Type.getObjectType(c.superName), out, need);
+            for (String n : c.interfaces) missing(Type.getObjectType(n), out, need);
+        }
+        // Names only: the types are hidden from apps.
+        for (String n : need) {
+            byte[] b = aosp.get(n);
+            boolean iface = b == null || (new ClassReader(b).getAccess() & Opcodes.ACC_INTERFACE) != 0;
+            ClassNode c = new ClassNode(API);
+            c.visit(Opcodes.V1_8, PUB | Opcodes.ACC_ABSTRACT | (iface ? Opcodes.ACC_INTERFACE : Opcodes.ACC_SUPER), n, null, "java/lang/Object", null);
+            out.put(n, write(c));
+        }
+        System.out.println(need.size() + " placeholder types");
+    }
+    static void missing(Type t, Map<String, byte[]> out, Set<String> to) {
+        if (t.getSort() == Type.ARRAY) t = t.getElementType();
+        if (t.getSort() != Type.OBJECT) return;
+        String n = t.getInternalName();
+        // Optional libraries of apps must not be shadowed.
+        if (!out.containsKey(n) && n.matches("(com/android|android|libcore|com/google/android/collect|vendor|dalvik)/.*")) to.add(n);
     }
     /** Gives a class the AOSP superclass and interfaces that apps cast to. */
     static void adopt(ClassNode c, ClassNode r, Map<String, byte[]> out, Map<String, ClassNode> mine) {

@@ -25,6 +25,7 @@ public final class MessageQueue {
     Message next() {
         boolean idled = false;
         while (true) {
+            int watched = dev.droine.rt.NativeBridge.pollLooper();
             List<IdleHandler> run = List.of();
             synchronized (this) {
                 long now = SystemClock.uptimeMillis();
@@ -33,7 +34,9 @@ public final class MessageQueue {
                 if (!idled && !idle.isEmpty()) {
                     run = new ArrayList<>(idle);
                 } else {
-                    try { wait(list.isEmpty() ? 0 : list.get(0).when - now); } catch (InterruptedException e) { return null; }
+                    // Descriptors are polled.
+                    long due = list.isEmpty() ? 0 : list.get(0).when - now;
+                    try { wait(watched == 0 ? due : due == 0 ? 4 : Math.min(4, due)); } catch (InterruptedException e) { return null; }
                     continue;
                 }
             }

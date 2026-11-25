@@ -9,9 +9,13 @@ public final class NativeBridge {
     private NativeBridge() {}
     private static native String load0(String path);
     private static native long find0(String cls, String name, String sig);
+    private static native int pollLooper0();
     private static native long callJ0(long f, String sig, Object self, long[] p, Object[] r);
     private static native Object callL0(long f, String sig, Object self, long[] p, Object[] r);
 
+    private static volatile boolean loaded;
+    /** Runs native callbacks for descriptors that this thread's loop watches; returns how many it watches. */
+    public static int pollLooper() { return loaded ? pollLooper0() : 0; }
     public static void loadLibrary(String name) {
         load(new File(System.getProperty("droine.lib"), "lib" + name + ".so").getPath());
     }
@@ -20,6 +24,7 @@ public final class NativeBridge {
         File f = new File(path);
         if (!inside(f, System.getProperty("droine.data")) || !f.exists()) f = new File(System.getProperty("droine.lib"), f.getName());
         if (!f.exists()) throw new UnsatisfiedLinkError("library not found: " + f.getName());
+        loaded = true;
         String e = load0(f.getPath());
         if (e != null) throw new UnsatisfiedLinkError(e);
     }

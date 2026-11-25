@@ -124,15 +124,15 @@ pub fn note(s: &str) {
     crate::libc::rt_log(3, "droine-net", s);
 }
 fn connect(c: &mut Cpu) -> R {
-    if offline() {
-        return fail(c, 101);
-    }
     let Some(s) = sock(c) else {
         return fail(c, 9);
     };
     let Some(a) = addr_in(c.x[1], c.x[2]) else {
         return fail(c, 22);
     };
+    if offline() && !a.ip().is_loopback() {
+        return fail(c, 101);
+    }
     note(&format!("connect {} port {}", c.x[0], a.port()));
     match s.connect(&SockAddr::from(a)) {
         Ok(()) => ret(c, 0),

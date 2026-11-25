@@ -1,6 +1,8 @@
 # Changelog
 
 ## Unreleased
+- Added: `timerfd`, `ALooper` descriptors in message loops, `X509TrustManagerExtensions`; Cronet runs.
+- Fixed: reflection over framework classes that mention hidden types.
 - Added: `Layout`, `StaticLayout`, `BoringLayout`, `DynamicLayout`, `TextView.getLayout`, `AbsListView` with headers, footers and scroll events, `HorizontalScrollView`, date and time formatting, single-task activities, the whole menu and compiled-XML interfaces.
 - Fixed: `ViewPager` pages (adding in layout recursed), window tokens, rounded corners larger than the shape, `JsonReader`, the XML parser, `GestureDetector`, sticky broadcasts, apps overriding hidden final methods.
 - Fixed: activities send the Pre and Post lifecycle events, which androidx needs to deliver LiveData; per-activity callbacks; no second onStop. Dialogs hide with their activity; system calls that are missing fail with ENOSYS; content provider constants.
