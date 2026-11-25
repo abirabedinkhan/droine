@@ -122,7 +122,6 @@ public class Activity extends ContextThemeWrapper implements LayoutInflater.Fact
     public boolean isTaskRoot() { return ActivityStack.get().isRoot(this); }
     public boolean moveTaskToBack(boolean n) { return false; }
     public void recreate() { ActivityStack.get().recreate(this); }
-    public void overridePendingTransition(int a, int b) {}
     public void setRequestedOrientation(int o) {}
     public int getRequestedOrientation() { return -1; }
     public int getTaskId() { return 1; }
@@ -176,4 +175,11 @@ public class Activity extends ContextThemeWrapper implements LayoutInflater.Fact
     public void unregisterActivityLifecycleCallbacks(Application.ActivityLifecycleCallbacks c) { getApplication().unregisterActivityLifecycleCallbacks(c); }
     public void reportFullyDrawn() {}
     public void dump(String p, java.io.FileDescriptor f, java.io.PrintWriter w, String[] a) {}
+    int enterAnim = -1, exitAnim = -1;
+    /** Animations for the activity change being made; 0 means none. */
+    public void overridePendingTransition(int in, int out) { ActivityStack.get().override(in, out); }
+    public void overridePendingTransition(int in, int out, int color) { overridePendingTransition(in, out); }
+    public void overrideActivityTransition(int type, int in, int out) { if (type == 0) { enterAnim = in; exitAnim = out; } else { closeEnter = in; closeExit = out; } }
+    public void overrideActivityTransition(int type, int in, int out, int color) { overrideActivityTransition(type, in, out); }
+    int closeEnter = -1, closeExit = -1;
 }

@@ -19,7 +19,10 @@ public class LayerDrawable extends Drawable {
     @Override public boolean getPadding(Rect r) { for (Drawable d : l) if (d.getPadding(r)) return true; return super.getPadding(r); }
     @Override public void draw(Canvas c) { l.forEach(d -> d.draw(c)); }
     @Override public void setAlpha(int a) { l.forEach(d -> d.setAlpha(a)); }
-    @Override public void setColorFilter(ColorFilter f) {}
+    @Override public void setColorFilter(ColorFilter f) { l.forEach(d -> d.setColorFilter(f)); invalidateSelf(); }
+    @Override public void setTintList(android.content.res.ColorStateList c) { l.forEach(d -> d.setTintList(c)); }
+    @Override Drawable copy() { LayerDrawable n = new LayerDrawable(new Drawable[0]); copyInto(n); return n; }
+    final void copyInto(LayerDrawable n) { for (int i = 0; i < l.size(); i++) n.add(l.get(i).copy(), insets.get(i).clone()); n.ids.putAll(ids); }
     private final java.util.Map<Integer, Integer> ids = new java.util.HashMap<>();
     public void setId(int i, int id) { ids.put(i, id); }
     public int getId(int i) { return ids.getOrDefault(i, -1); }

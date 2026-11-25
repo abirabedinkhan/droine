@@ -21,7 +21,7 @@ import java.util.List;
 /** Composes window layers into frames and routes input. Main thread only. */
 public final class Screen {
     private static final Screen INSTANCE = new Screen();
-    private static final class Layer { View view; Activity activity; Dialog dialog; boolean toast; int x, y; }
+    private static final class Layer { View view; Activity activity; Dialog dialog; boolean toast, ghost; int x, y; }
     private final List<Layer> layers = new ArrayList<>();
     private final Handler handler = new Handler(Looper.getMainLooper());
     private boolean scheduled, layoutDirty = true;
@@ -41,6 +41,8 @@ public final class Screen {
     public void resize() { for (Layer l : layers) l.view.forceLayout(); requestLayout(); }
 
     private void add(Layer l) {
+        // An activity that returns while its exit animation runs.
+        layers.removeIf(x -> x.ghost && x.view == l.view);
         // Activities sit below dialogs, and dialogs below toasts.
         int at = layers.size();
         while (at > 0 && rank(layers.get(at - 1)) > rank(l)) at--;
@@ -48,15 +50,35 @@ public final class Screen {
         l.view.dispatchAttachedToWindow();
         requestLayout();
     }
+    /** Shows a removed activity's last content while it animates away. */
+    public void leave(View v, android.view.animation.Animation a, boolean above) {
+        Layer l = new Layer();
+        l.view = v;
+        l.ghost = true;
+        remove(v);
+        int at = 0;
+        for (int i = 0; i < layers.size(); i++) if (layers.get(i).activity != null) at = above ? i + 1 : i;
+        layers.add(at, l);
+        v.startAnimation(a);
+        Runnable done = () -> { if (layers.remove(l)) { v.clearAnimation(); invalidate(); } };
+        // The clock starts with the first frame, which may come late.
+        a.setAnimationListener(new android.view.animation.Animation.AnimationListener() {
+            public void onAnimationStart(android.view.animation.Animation x) {}
+            public void onAnimationRepeat(android.view.animation.Animation x) {}
+            public void onAnimationEnd(android.view.animation.Animation x) { done.run(); }
+        });
+        handler.postDelayed(done, a.computeDurationHint() + 3000);
+        invalidate();
+    }
     private static int rank(Layer l) { return l.toast ? 2 : l.dialog != null ? 1 : 0; }
     public void addActivity(Activity a) { Layer l = new Layer(); l.view = a.getWindow().getDecorView(); l.activity = a; add(l); }
     public void addDialog(Dialog d, View v) { Layer l = new Layer(); l.view = v; l.dialog = d; add(l); }
     public void addToast(View v, long ms) { Layer l = new Layer(); l.view = v; l.toast = true; add(l); handler.postDelayed(() -> remove(v), ms); }
     public void addOverlay(View v) { Layer l = new Layer(); l.view = v; l.toast = true; add(l); }
-    public boolean has(View v) { return layers.stream().anyMatch(l -> l.view == v); }
+    public boolean has(View v) { return layers.stream().anyMatch(l -> l.view == v && !l.ghost); }
     public void remove(View v) {
         for (Layer l : new ArrayList<>(layers))
-            if (l.view == v) {
+            if (l.view == v && !l.ghost) {
                 layers.remove(l);
                 if (touched == l) touched = null;
                 if (focused != null && focused.getRootView() == v) focused = null;
@@ -88,7 +110,7 @@ public final class Screen {
             if (l.dialog != null) c.drawColor(0x80000000);
             c.save();
             c.translate(l.x, l.y);
-            l.view.draw(c);
+            l.view.drawWindow(c);
             c.restore();
         }
         Native.submit(c.finish());
@@ -97,6 +119,7 @@ public final class Screen {
 
     private static void layout(Layer l, int w, int h) {
         View v = l.view;
+        if (l.ghost) return;
         if (l.activity != null) {
             v.measure(View.MeasureSpec.makeMeasureSpec(w, View.MeasureSpec.EXACTLY), View.MeasureSpec.makeMeasureSpec(h, View.MeasureSpec.EXACTLY));
             v.layout(0, 0, w, h);
@@ -114,7 +137,7 @@ public final class Screen {
     }
 
     private Layer target() {
-        for (int i = layers.size() - 1; i >= 0; i--) if (!layers.get(i).toast) return layers.get(i);
+        for (int i = layers.size() - 1; i >= 0; i--) if (!layers.get(i).toast && !layers.get(i).ghost) return layers.get(i);
         return null;
     }
 
@@ -135,6 +158,7 @@ public final class Screen {
         ViewGroup.LayoutParams p = v.getLayoutParams();
         String id = v.getId() > 0 ? Native.resName(v.getId()) : null;
         android.util.Log.i("tree", in + v.getClass().getName() + (id == null ? "" : " " + id.substring(id.indexOf('/') + 1)) + " [" + v.getLeft() + "," + v.getTop() + " " + v.getWidth() + "x" + v.getHeight() + "] lp=" + (p == null ? "-" : p.width + "x" + p.height + " " + p.getClass().getSimpleName())
+            + (v.getAlpha() == 1 ? "" : " alpha=" + v.getAlpha()) + (v.getAnimation() == null ? "" : " anim=" + v.getAnimation()) + (v.isEnabled() ? "" : " disabled") + (v.getBackground() == null ? "" : " bg=" + v.getBackground().getClass().getSimpleName() + "/" + v.getBackground().getAlpha() + " " + v.getBackground())
             + (v.getVisibility() == 0 ? "" : " vis=" + v.getVisibility()) + (v instanceof android.widget.TextView t ? " \"" + t.getText() + "\"" : ""));
         if (v instanceof ViewGroup g) for (int i = 0; i < g.getChildCount(); i++) dump(g.getChildAt(i), in + "  ");
     }

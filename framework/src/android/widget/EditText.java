@@ -6,14 +6,13 @@ import android.graphics.Canvas;
 import android.graphics.Paint;
 import android.graphics.drawable.Drawable;
 import android.text.Editable;
-import android.text.SpannableStringBuilder;
+import android.text.Selection;
 import android.util.AttributeSet;
 import android.view.KeyEvent;
 import android.view.MotionEvent;
 import dev.droine.host.Native;
 
 public class EditText extends TextView {
-    private int selA, selB;
     private boolean caretOn = true;
     private final int accent;
     private final Runnable blink = this::blink;
@@ -30,48 +29,47 @@ public class EditText extends TextView {
             setMinimumHeight((int) dp(45));
         }
         if (getTextSize() == dp(14)) setTextSize(18);
-        text = wrap(text.toString());
+        if (!(text instanceof Editable)) { text = editable(text); Selection.setSelection((Editable) text, 0); }
     }
-    @Override CharSequence wrap(String s) {
-        SpannableStringBuilder b = new SpannableStringBuilder(s);
-        // Edits made by the app through getText() re-enter as a text change.
-        b.setSpan(new android.text.TextWatcher() {
-            public void beforeTextChanged(CharSequence c, int x, int y, int z) {}
-            public void onTextChanged(CharSequence c, int x, int y, int z) {}
-            public void afterTextChanged(Editable e) { if (text == b) { String n = b.toString(); change(s, n, () -> { }); } }
-        }, 0, s.length(), android.text.Spanned.SPAN_INCLUSIVE_INCLUSIVE);
-        selA = Math.min(selA, s.length());
-        selB = Math.min(selB, s.length());
-        return b;
+    @Override CharSequence store(CharSequence t, BufferType b) {
+        int at = Math.min(t.length(), text instanceof Editable ? selB() : 0);
+        Editable e = editable(t);
+        Selection.setSelection(e, at);
+        return e;
     }
-    @Override public Editable getText() { return (Editable) (text instanceof Editable ? text : wrap(text.toString())); }
-    public int getSelectionStart() { return Math.min(selA, selB); }
-    public int getSelectionEnd() { return Math.max(selA, selB); }
-    @Override public boolean hasSelection() { return selA != selB; }
+    private int selA() { return Math.max(0, Selection.getSelectionStart(text)); }
+    private int selB() { return Math.max(0, Selection.getSelectionEnd(text)); }
+    private void sel(int a, int b) { Selection.setSelection(getText(), a, b); }
+    @Override public Editable getText() { if (!(text instanceof Editable)) text = editable(text); return (Editable) text; }
+    public int getSelectionStart() { return Math.min(selA(), selB()); }
+    public int getSelectionEnd() { return Math.max(selA(), selB()); }
+    @Override public boolean hasSelection() { return selA() != selB(); }
     public void setSelection(int i) { setSelection(i, i); }
-    public void setSelection(int a, int b) { if (a < 0 || b > length()) throw new IndexOutOfBoundsException("setSelection (" + a + " ... " + b + ") ends beyond length " + length()); selA = a; selB = b; invalidate(); }
+    public void setSelection(int a, int b) { if (a < 0 || b > length()) throw new IndexOutOfBoundsException("setSelection (" + a + " ... " + b + ") ends beyond length " + length()); sel(a, b); invalidate(); }
     public void selectAll() { setSelection(0, length()); }
 
     /** Host hook: inserts typed or pasted text over the selection. */
     public void commitText(String s) {
-        int a = getSelectionStart(), b = getSelectionEnd();
-        String t = text.toString();
-        int kind = getInputType() & 15;
+        int a = getSelectionStart(), b = getSelectionEnd(), kind = getInputType() & 15;
         if (kind == 2) s = s.replaceAll((getInputType() & 0x2000) != 0 ? "[^0-9.\\-]" : "[^0-9\\-]", "");
-        String n = t.substring(0, a) + s + t.substring(b);
-        int caret = a + s.length();
-        change(t, n, () -> selA = selB = Math.min(caret, n.length()));
+        else if (kind == 3) s = s.replaceAll("[^0-9*#+() /N,;.\\-]", "");
+        if (a == b && s.isEmpty()) return;
+        Editable e = getText();
+        // The cursor at the end of the replaced range moves behind the new text.
+        Selection.setSelection(e, b);
+        e.replace(a, b, s);
         caretOn = true;
+        invalidate();
     }
     @Override public boolean onKeyDown(int c, KeyEvent e) {
         int a = getSelectionStart(), b = getSelectionEnd(), n = length();
         String t = text.toString();
         boolean sh = e.isShiftPressed();
         switch (c) {
-            case KeyEvent.KEYCODE_DEL -> { if (a == b && a > 0) selA = t.offsetByCodePoints(a, -1); if (selA != selB) commitText(""); }
-            case KeyEvent.KEYCODE_FORWARD_DEL -> { if (a == b && a < n) selB = t.offsetByCodePoints(a, 1); if (selA != selB) commitText(""); }
-            case KeyEvent.KEYCODE_DPAD_LEFT -> move(sh, selB > 0 ? t.offsetByCodePoints(selB, -1) : 0);
-            case KeyEvent.KEYCODE_DPAD_RIGHT -> move(sh, selB < n ? t.offsetByCodePoints(selB, 1) : n);
+            case KeyEvent.KEYCODE_DEL -> { if (a == b && a > 0) sel(t.offsetByCodePoints(a, -1), b); if (hasSelection()) commitText(""); }
+            case KeyEvent.KEYCODE_FORWARD_DEL -> { if (a == b && a < n) sel(a, t.offsetByCodePoints(a, 1)); if (hasSelection()) commitText(""); }
+            case KeyEvent.KEYCODE_DPAD_LEFT -> move(sh, selB() > 0 ? t.offsetByCodePoints(selB(), -1) : 0);
+            case KeyEvent.KEYCODE_DPAD_RIGHT -> move(sh, selB() < n ? t.offsetByCodePoints(selB(), 1) : n);
             case KeyEvent.KEYCODE_MOVE_HOME -> move(sh, 0);
             case KeyEvent.KEYCODE_MOVE_END -> move(sh, n);
             case KeyEvent.KEYCODE_ENTER -> {
@@ -90,7 +88,7 @@ public class EditText extends TextView {
         return true;
     }
     @Override public boolean onKeyUp(int c, KeyEvent e) { return c != KeyEvent.KEYCODE_BACK && c != KeyEvent.KEYCODE_TAB; }
-    private void move(boolean keep, int to) { selB = to; if (!keep) selA = to; caretOn = true; }
+    private void move(boolean keep, int to) { sel(keep ? selA() : to, to); caretOn = true; }
     private void blink() { caretOn = !caretOn; invalidate(); if (isFocused() && isAttachedToWindow()) postDelayed(blink, 500); }
     @Override protected void onFocusChanged(boolean f, int d, android.graphics.Rect r) { removeCallbacks(blink); caretOn = true; if (f) postDelayed(blink, 500); }
     private int offsetAt(float x, float y) {
@@ -121,7 +119,7 @@ public class EditText extends TextView {
     @Override protected void onDraw(Canvas c) {
         Paint p = new Paint();
         boolean f = isFocused();
-        if (f && length() > 0 && selA != selB) {
+        if (f && length() > 0 && selA() != selB()) {
             p.setColor(accent & 0xffffff | 0x55000000);
             for (int i = 0; i < lines.size(); i++) {
                 Line l = lines.get(i);
@@ -131,8 +129,8 @@ public class EditText extends TextView {
         }
         super.onDraw(c);
         if (f && caretOn && !lines.isEmpty()) {
-            int i = length() == 0 ? 0 : lineOf(selB);
-            float x = xOf(lines.get(i), selB);
+            int i = length() == 0 ? 0 : lineOf(selB());
+            float x = xOf(lines.get(i), selB());
             p.setColor(accent);
             c.drawRect(x, lineTop(i), x + dp(2), lineTop(i) + getLineHeight(), p);
         }

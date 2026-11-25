@@ -20,7 +20,7 @@
 | Permissions | Implemented | Prompt per permission; headless runs deny |
 | System services | Partial | inflater, window, clipboard, input method (Stub); others log an error and return null |
 | `android.os.Handler`, `Looper`, `AsyncTask`, `HandlerThread` | Implemented | |
-| `android.graphics.Canvas`, `Paint`, `Path`, `Matrix` | Partial | Linear gradients; no blend modes, colour filters, layers, caps/joins |
+| `android.graphics.Canvas`, `Paint`, `Path`, `Matrix` | Partial | Linear gradients; blend modes except for text; colour filters for one colour; no caps/joins |
 | `Bitmap`, `BitmapFactory` | Partial | Decode PNG, JPEG, WebP, GIF, BMP; no encode |
 | Drawables | Partial | shape, vector, selector, layer-list, ripple (static), bitmap; inset, clip, rotate, frame animation, shapes; no nine-patch |
 | `View`, `ViewGroup` | Partial | Single pointer; `alpha` is not applied except when fully transparent; elevation, accessibility, RTL, hardware layers: Stub |
@@ -45,15 +45,18 @@ from implemented classes log once and answer with a default (Stub). `AlarmManage
 with a warning; network callbacks and content observers never fire (Stub). Native sockets use the
 host's network; `getaddrinfo` accepts numeric services, http and https only. Per-domain network security
 configuration is not read: an app that ships one may use cleartext (Stub). Window insets are always empty.
-Notifications are built and logged, not shown. Ripples are static and overscroll is not drawn.
+Notifications are built and logged, not shown. Overscroll is not
+drawn. `android.transition` settings are accepted, but scenes change at once (Stub). View opacity applies to
+each drawing operation rather than to the view as a whole.
 
 ## Apps
 
 imo 2026.10.1031 (450 307 methods, 49 native libraries) was run at the owner's request: every method
 translates, its C++ libraries load, and it starts, reaches `SignupActivity3`, draws it and reacts to taps.
 It stayed open for 150 seconds in a window. The help screen opens but shows its network error page, as web
-pages are not rendered. The language list scrolls, but its rows and title overlap. Some icons and buttons
-are drawn black. Signing up was not attempted and is untested; Firebase registration is rejected.
+pages are not rendered. The language list
+scrolls and shows press feedback; the country, code and Verify button react to typing. Submitting a number reached imo's server in a run by the owner,
+but the code screen that follows crashed and has not been run since the fix; Firebase registration is rejected.
 
 Built, not run (third-party code was not executed on the development machine):
 

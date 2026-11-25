@@ -7,13 +7,13 @@ import android.content.res.XmlResourceParser;
 import android.graphics.*;
 import android.util.TypedValue;
 
-public abstract class Drawable {
+public abstract class Drawable implements Cloneable {
     public interface Callback {
         void invalidateDrawable(Drawable d);
         void scheduleDrawable(Drawable d, Runnable r, long when);
         void unscheduleDrawable(Drawable d, Runnable r);
     }
-    private final Rect bounds = new Rect();
+    private Rect bounds = new Rect();
     private Callback callback;
     private int[] state = {};
     private int level;
@@ -22,8 +22,8 @@ public abstract class Drawable {
     public abstract void setAlpha(int a);
     public abstract void setColorFilter(ColorFilter f);
     public int getOpacity() { return -3; }
-    public void setColorFilter(int c, PorterDuff.Mode m) {}
-    public void clearColorFilter() {}
+    public void setColorFilter(int c, PorterDuff.Mode m) { setColorFilter(new PorterDuffColorFilter(c, m)); }
+    public void clearColorFilter() { setColorFilter(null); }
     public void setTint(int c) { setTintList(ColorStateList.valueOf(c)); }
     public void setTintList(ColorStateList c) {}
     public void setTintMode(PorterDuff.Mode m) {}
@@ -90,15 +90,23 @@ public abstract class Drawable {
                 return s;
             }
             case "ripple": case "layer-list": {
-                LayerDrawable l = new LayerDrawable(new Drawable[0]);
+                RippleDrawable ripple = null;
+                if (tag.equals("ripple")) {
+                    TypedArray x = t.obtainStyledAttributes(p, new int[] {android.R.attr.color, android.R.attr.radius}, 0, 0);
+                    ripple = new RippleDrawable(x.getColorStateList(0), null, null);
+                    if (x.hasValue(1)) ripple.setRadius(x.getDimensionPixelSize(1, -1));
+                }
+                LayerDrawable l = ripple != null ? ripple : new LayerDrawable(new Drawable[0]);
                 int depth = p.getDepth();
                 while (next(p, depth))
                     if (p.getName().equals("item")) {
                         TypedArray a = t.obtainStyledAttributes(p, SRC, 0, 0);
                         int[] in = {a.getDimensionPixelOffset(3, 0), a.getDimensionPixelOffset(4, 0), a.getDimensionPixelOffset(5, 0), a.getDimensionPixelOffset(6, 0)};
-                        boolean mask = p.getAttributeResourceValue(null, "id", 0) == android.R.id.mask;
+                        int id = p.getAttributeResourceValue(null, "id", 0);
                         Drawable d = child(r, p, t);
-                        if (!mask) l.add(d, in);
+                        if (id == android.R.id.mask && ripple != null) { ripple.setMask(d); continue; }
+                        l.add(d, in);
+                        if (id != 0) l.setId(l.getNumberOfLayers() - 1, id);
                     }
                 return l;
             }
@@ -146,11 +154,22 @@ public abstract class Drawable {
         public abstract int getChangingConfigurations();
         public boolean canApplyTheme() { return false; }
     }
-    /** Shares the instance: Droine's drawables are cheap and mutable state is rare. */
+    /** An independent drawable with the same content; itself if the kind cannot be copied. */
+    Drawable copy() { return this; }
+    final Drawable shallow() {
+        try {
+            Drawable d = (Drawable) clone();
+            d.callback = null;
+            d.bounds = new Rect();
+            return d;
+        } catch (CloneNotSupportedException e) {
+            throw new AssertionError(e);
+        }
+    }
     public ConstantState getConstantState() {
         Drawable me = this;
         return new ConstantState() {
-            public Drawable newDrawable() { return me; }
+            public Drawable newDrawable() { return me.copy(); }
             public int getChangingConfigurations() { return 0; }
         };
     }

@@ -69,6 +69,41 @@ public final class ActivityStack {
 
     private void each(Consumer<Application.ActivityLifecycleCallbacks> f) { new ArrayList<>(ContextImpl.app.callbacks).forEach(f); }
 
+    private int in = -1, out = -1;
+    private boolean closing;
+    /** Applies to the change that is queued or under way. */
+    void override(int a, int b) { in = a; out = b; }
+    private static android.view.animation.Animation load(Activity a, int id) {
+        if (id == 0) return null;
+        try {
+            return android.view.animation.AnimationUtils.loadAnimation(a, id);
+        } catch (RuntimeException e) {
+            Log.w("droine", "cannot load window animation: " + e);
+            return null;
+        }
+    }
+    /** The platform's usual change: a short slide with a fade. */
+    private static android.view.animation.Animation usual(boolean enter, boolean close) {
+        var s = new android.view.animation.AnimationSet(true);
+        s.addAnimation(enter ? new android.view.animation.AlphaAnimation(close ? 1 : 0, 1) : new android.view.animation.AlphaAnimation(1, close ? 0 : 1));
+        int rel = android.view.animation.Animation.RELATIVE_TO_SELF;
+        float from = enter == close ? 0 : enter ? .08f : 0, to = enter == close ? 0 : enter ? 0 : .08f;
+        s.addAnimation(new android.view.animation.TranslateAnimation(rel, from, rel, to, rel, 0, rel, 0));
+        s.setDuration(220);
+        s.setInterpolator(new android.view.animation.DecelerateInterpolator());
+        return s;
+    }
+    private void animateChange(Activity a, Activity old, boolean close) {
+        int i = in, o = out;
+        in = out = -1;
+        Activity rule = close ? old : a;
+        if (rule != null && i < 0) { i = close ? rule.closeEnter : rule.enterAnim; o = close ? rule.closeExit : rule.exitAnim; }
+        var x = i < 0 ? usual(true, close) : load(a, i);
+        var y = old == null ? null : o < 0 ? usual(false, close) : load(old, o);
+        if (x != null) a.window.getDecorView().startAnimation(x);
+        if (y != null) Screen.get().leave(old.window.getDecorView(), y, close);
+    }
+
     void start(Intent i, Activity caller, int req) {
         Intent it = new Intent(i);
         if (Intent.ACTION_CHOOSER.equals(it.getAction())) it = i.getParcelableExtra(Intent.EXTRA_INTENT);
@@ -96,7 +131,11 @@ public final class ActivityStack {
             a.attach(new ContextImpl(), go, c, themes.get(c.getClassName()));
             stack.add(a);
             create(a, null);
+            changing = top;
+            closing = false;
             settle();
+            changing = null;
+            in = out = -1;
             if (top != null && stack.contains(top) && !top.finished) stop(top);
         });
     }
@@ -160,6 +199,7 @@ public final class ActivityStack {
     }
 
     /** Brings the top activity to the resumed state, dropping finished ones. */
+    private Activity changing;
     private void settle() {
         Activity a;
         while ((a = top()) != null && a.finished) destroy(a);
@@ -172,6 +212,7 @@ public final class ActivityStack {
             if (!a.window.wasShown) { a.initBar(); a.invalidateOptionsMenu(); }
             a.window.wasShown = true;
             Screen.get().addActivity(a);
+            if (changing != null) animateChange(a, changing, closing);
         }
         front = a;
         a.onResume();
@@ -190,8 +231,12 @@ public final class ActivityStack {
             Activity c = a.caller;
             if (a == front) pause();
             if (c != null && a.requestCode >= 0 && stack.contains(c)) c.onActivityResult(a.requestCode, a.resultCode, a.resultData);
+            changing = a == top() && a.window.wasShown ? a : null;
+            closing = true;
             destroy(a);
             settle();
+            changing = null;
+            in = out = -1;
         });
     }
 

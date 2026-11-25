@@ -132,7 +132,12 @@ public class View implements Drawable.Callback, KeyEvent.Callback {
     public final ViewParent getParent() { return parent; }
     public View getRootView() { View v = this; while (v.parent != null) v = v.parent; return v; }
     public ViewGroup.LayoutParams getLayoutParams() { return lp; }
-    public void setLayoutParams(ViewGroup.LayoutParams p) { lp = p; requestLayout(); }
+    public void setLayoutParams(ViewGroup.LayoutParams p) {
+        if (p == null) throw new NullPointerException("Layout parameters cannot be null");
+        lp = p;
+        p.resolveLayoutDirection(getLayoutDirection());
+        requestLayout();
+    }
     public ViewTreeObserver getViewTreeObserver() { if (observer == null) observer = new ViewTreeObserver(); return observer; }
     public IBinder getWindowToken() { return null; }
     public Handler getHandler() { return HANDLER; }
@@ -151,7 +156,7 @@ public class View implements Drawable.Callback, KeyEvent.Callback {
     public void invalidateDrawable(Drawable d) { invalidate(); }
     public void scheduleDrawable(Drawable d, Runnable r, long when) { HANDLER.postAtTime(r, when); }
     public void unscheduleDrawable(Drawable d, Runnable r) { HANDLER.removeCallbacks(r); }
-    protected boolean verifyDrawable(Drawable d) { return d == bg; }
+    protected boolean verifyDrawable(Drawable d) { return d == bg || d == foreground; }
     public void requestLayout() {
         forced = true;
         if (parent != null) parent.requestLayout(); else Screen.get().requestLayout();
@@ -178,7 +183,12 @@ public class View implements Drawable.Callback, KeyEvent.Callback {
     public void setBackgroundColor(int c) { if (bg instanceof ColorDrawable d) d.setColor(c); else setBackground(new ColorDrawable(c)); }
     public void setBackgroundResource(int r) { setBackground(r == 0 ? null : mContext.getDrawable(r)); }
     public void setBackgroundTintList(ColorStateList c) { if (bg != null) { bg.setTintList(c); invalidate(); } }
-    public void setForeground(Drawable d) { foreground = d; invalidate(); }
+    public void setForeground(Drawable d) {
+        if (foreground != null) foreground.setCallback(null);
+        foreground = d;
+        if (d != null) { d.setCallback(this); d.setState(getDrawableState()); }
+        invalidate();
+    }
     public float getAlpha() { return alpha; }
     public void setAlpha(float a) { alpha = a; invalidate(); }
     public float getTranslationX() { return tx; }
@@ -246,7 +256,7 @@ public class View implements Drawable.Callback, KeyEvent.Callback {
     public void getHitRect(Rect r) { r.set(left, top, right, bottom); }
 
     // Layout.
-    public final void measure(int w, int h) { onMeasure(w, h); }
+    public final void measure(int w, int h) { if (lp != null && forced) lp.resolveLayoutDirection(getLayoutDirection()); onMeasure(w, h); }
     protected void onMeasure(int w, int h) { setMeasuredDimension(getDefaultSize(getSuggestedMinimumWidth(), w), getDefaultSize(getSuggestedMinimumHeight(), h)); }
     protected final void setMeasuredDimension(int w, int h) { mw = w; mh = h; }
     protected int getSuggestedMinimumWidth() { return bg == null ? minW : Math.max(minW, bg.getMinimumWidth()); }
@@ -297,8 +307,21 @@ public class View implements Drawable.Callback, KeyEvent.Callback {
     }
     protected void onDraw(Canvas c) {}
     protected void dispatchDraw(Canvas c) {}
-    public void onDrawForeground(Canvas c) {}
+    public void onDrawForeground(Canvas c) {
+        if (foreground == null) return;
+        foreground.setBounds(sx, sy, sx + getWidth(), sy + getHeight());
+        foreground.draw(c);
+    }
     /** Position, transform and clip set up by the parent. Alpha below 0.004 hides the view. */
+    /** Host hook: draws a window with its animation. */
+    public void drawWindow(Canvas c) {
+        android.view.animation.Transformation t = stepAnimation();
+        c.save();
+        if (t != null) c.concat(t.getMatrix());
+        c.opacity(t == null ? alpha : alpha * t.getAlpha());
+        draw(c);
+        c.restore();
+    }
     void drawIn(Canvas c, boolean clip) {
         if (visibility != VISIBLE) return;
         android.view.animation.Transformation anim = stepAnimation();
@@ -311,6 +334,7 @@ public class View implements Drawable.Callback, KeyEvent.Callback {
         c.save();
         c.translate(left + tx, top + ty);
         if (anim != null) c.concat(anim.getMatrix());
+        c.opacity(alpha);
         if (scx != 1 || scy != 1 || rot != 0) {
             float px = Float.isNaN(pivotX) ? getWidth() / 2f : pivotX, py = Float.isNaN(pivotY) ? getHeight() / 2f : pivotY;
             c.translate(px, py);
@@ -340,16 +364,36 @@ public class View implements Drawable.Callback, KeyEvent.Callback {
     }
     /** Extra states contributed by widgets. */
     protected int[] extraState() { return new int[0]; }
-    protected void drawableStateChanged() { if (bg != null && bg.isStateful()) bg.setState(getDrawableState()); invalidate(); }
+    protected void drawableStateChanged() { if (bg != null && bg.isStateful()) bg.setState(getDrawableState());
+        if (foreground != null && foreground.isStateful()) foreground.setState(getDrawableState());
+        if (stateAnimator != null) stateAnimator.setState(getDrawableState());
+        invalidate();
+    }
+    private android.animation.StateListAnimator stateAnimator;
+    public android.animation.StateListAnimator getStateListAnimator() { return stateAnimator; }
+    public void setStateListAnimator(android.animation.StateListAnimator a) {
+        if (stateAnimator != null) stateAnimator.setTarget(null);
+        stateAnimator = a;
+        if (a != null) { a.setTarget(this); a.setState(getDrawableState()); }
+    }
+    public void drawableHotspotChanged(float x, float y) {
+        if (bg != null) bg.setHotspot(x, y);
+        if (foreground != null) foreground.setHotspot(x, y);
+        dispatchDrawableHotspotChanged(x, y);
+    }
+    public void dispatchDrawableHotspotChanged(float x, float y) {}
     public void refreshDrawableState() { drawableStateChanged(); }
     public boolean isEnabled() { return enabled; }
     public void setEnabled(boolean b) { enabled = b; refreshDrawableState(); }
     public boolean isPressed() { return pressed; }
-    public void setPressed(boolean b) { if (pressed != b) { pressed = b; refreshDrawableState(); } }
+    public void setPressed(boolean b) { if (pressed != b) { pressed = b; refreshDrawableState(); } dispatchSetPressed(b); }
+    protected void dispatchSetPressed(boolean b) {}
+    protected void dispatchSetSelected(boolean b) {}
+    protected void dispatchSetActivated(boolean b) {}
     public boolean isSelected() { return selected; }
-    public void setSelected(boolean b) { selected = b; refreshDrawableState(); }
+    public void setSelected(boolean b) { if (selected != b) { selected = b; refreshDrawableState(); dispatchSetSelected(b); } }
     public boolean isActivated() { return activated; }
-    public void setActivated(boolean b) { activated = b; refreshDrawableState(); }
+    public void setActivated(boolean b) { if (activated != b) { activated = b; refreshDrawableState(); dispatchSetActivated(b); } }
     public boolean isClickable() { return clickable; }
     public void setClickable(boolean b) { clickable = b; }
     public boolean isLongClickable() { return longClickable; }
@@ -404,6 +448,7 @@ public class View implements Drawable.Callback, KeyEvent.Callback {
                 downX = e.getX();
                 downY = e.getY();
                 longFired = false;
+                drawableHotspotChanged(e.getX(), e.getY());
                 setPressed(true);
                 if (longClickable) HANDLER.postDelayed(longPress, 500);
             }

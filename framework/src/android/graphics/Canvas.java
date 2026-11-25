@@ -50,7 +50,7 @@ public class Canvas {
     private ByteBuffer rect(int o, float l, float t, float r, float m, int extra) { return op(o, 64 + extra).putFloat(l).putFloat(t).putFloat(r).putFloat(m); }
     private static int extra(Paint p) { return p.getShader() instanceof LinearGradient g ? 24 + g.colors.length * 8 : 0; }
     private void paint(Paint p) {
-        b.putInt(p.getColor()).put((byte) p.getStyle().ordinal()).putFloat(p.getStrokeWidth());
+        b.putInt(p.filtered()).put((byte) p.getStyle().ordinal()).put(p.mode()).putFloat(p.getStrokeWidth());
         if (p.getShader() instanceof LinearGradient g) {
             b.put((byte) 1).putFloat(g.x0).putFloat(g.y0).putFloat(g.x1).putFloat(g.y1).putInt(g.colors.length);
             for (int i = 0; i < g.colors.length; i++) b.putInt(g.colors[i]).putFloat(g.pos[i]);
@@ -61,8 +61,15 @@ public class Canvas {
     public boolean isHardwareAccelerated() { return false; }
     public int getSaveCount() { return saves + 1; }
     public int save() { op(1, 0); stack.push(new Object[] {new Matrix(m), new RectF(clip)}); return ++saves; }
-    public int saveLayer(RectF r, Paint p) { return save(); }
-    public int saveLayerAlpha(float l, float t, float r, float bt, int a) { return save(); }
+    public int saveLayer(RectF r, Paint p) { return layer(p); }
+    private int layer(Paint p) {
+        op(16, 5).putFloat(p == null ? 1 : p.getAlpha() / 255f).put(p == null ? (byte) 3 : p.mode());
+        stack.push(new Object[] {new Matrix(m), new RectF(clip)});
+        return ++saves;
+    }
+    /** Host hook: scales the opacity of what follows, until the matching restore. */
+    public void opacity(float a) { if (a < 1) op(14, 4).putFloat(a); }
+    public int saveLayerAlpha(float l, float t, float r, float bt, int a) { int n = save(); opacity(a / 255f); return n; }
     public void restore() {
         if (saves == 0) throw new IllegalStateException("Underflow in restore - more restores than saves");
         op(2, 0);
@@ -140,12 +147,12 @@ public class Canvas {
     }
     public void drawLines(float[] v, Paint p) { for (int i = 0; i + 3 < v.length; i += 4) drawLine(v[i], v[i + 1], v[i + 2], v[i + 3], p); }
     public void drawPoint(float x, float y, Paint p) { float r = Math.max(1, p.getStrokeWidth()) / 2; Paint f = new Paint(p); f.setStyle(Paint.Style.FILL); drawRect(x - r, y - r, x + r, y + r, f); }
-    public void drawPath(Path q, Paint p) { byte[] d = q.data(); op(9, d.length + 64 + extra(p)).put(d); paint(p); }
+    public void drawPath(Path q, Paint p) { byte[] d = q.data(); op(q.evenOdd() ? 15 : 9, d.length + 64 + extra(p)).put(d); paint(p); }
     public void drawText(String s, float x, float y, Paint p) {
         if (s.isEmpty()) return;
         if (p.getTextAlign() != Paint.Align.LEFT) x -= p.measureText(s) / (p.getTextAlign() == Paint.Align.CENTER ? 2 : 1);
         byte[] u = s.getBytes(StandardCharsets.UTF_8);
-        op(10, u.length + 32).putFloat(x).putFloat(y).putFloat(p.getTextSize()).putInt(p.fontFlags()).putInt(p.getColor()).putInt(u.length).put(u);
+        op(10, u.length + 32).putFloat(x).putFloat(y).putFloat(p.getTextSize()).putInt(p.fontFlags()).putInt(p.filtered()).putInt(u.length).put(u);
     }
     public void drawText(String s, int b0, int e, float x, float y, Paint p) { drawText(s.substring(b0, e), x, y, p); }
     public void drawText(CharSequence s, int b0, int e, float x, float y, Paint p) { drawText(s.subSequence(b0, e).toString(), x, y, p); }
@@ -157,7 +164,7 @@ public class Canvas {
         op(11, 64).putInt(id);
         if (s == null) b.putFloat(0).putFloat(0).putFloat(i.getWidth()).putFloat(i.getHeight());
         else b.putFloat(s.left).putFloat(s.top).putFloat(s.right).putFloat(s.bottom);
-        b.putFloat(d.left).putFloat(d.top).putFloat(d.right).putFloat(d.bottom).putFloat(p == null ? 1 : p.getAlpha() / 255f);
+        b.putFloat(d.left).putFloat(d.top).putFloat(d.right).putFloat(d.bottom).putFloat(p == null ? 1 : p.getAlpha() / 255f).putInt(p != null && p.getColorFilter() instanceof PorterDuffColorFilter f && f.covers() ? f.getColor() : 0).put(p == null ? (byte) 3 : p.mode());
     }
     public void drawBitmap(Bitmap i, Matrix x, Paint p) { save(); concat(x); drawBitmap(i, 0, 0, p); restore(); }
     public int getDensity() { return 160; }
@@ -168,13 +175,20 @@ public class Canvas {
     public void setMatrix(Matrix x) { Matrix inv = new Matrix(); if (m.invert(inv)) concat(inv); if (x != null) concat(x); }
     public boolean quickReject(RectF r) { return quickReject(r.left, r.top, r.right, r.bottom); }
     public boolean quickReject(Path p) { return false; }
-    public int saveLayer(float l, float t, float r, float b, Paint p) { return save(); }
-    public int saveLayer(float l, float t, float r, float b, Paint p, int f) { return save(); }
-    public int saveLayer(RectF r, Paint p, int f) { return save(); }
-    public int saveLayerAlpha(RectF r, int a) { return save(); }
-    public int saveLayerAlpha(RectF r, int a, int f) { return save(); }
-    public int saveLayerAlpha(float l, float t, float r, float b, int a, int f) { return save(); }
-    public void drawColor(int c, PorterDuff.Mode mode) { if (mode == PorterDuff.Mode.CLEAR) op(12, 4).putInt(0); else if (mode == PorterDuff.Mode.SRC) op(12, 4).putInt(c); else drawColor(c); }
+    public int saveLayer(float l, float t, float r, float b, Paint p) { return layer(p); }
+    public int saveLayer(float l, float t, float r, float b, Paint p, int f) { return layer(p); }
+    public int saveLayer(RectF r, Paint p, int f) { return layer(p); }
+    public int saveLayerAlpha(RectF r, int a) { return saveLayerAlpha(0, 0, 0, 0, a); }
+    public int saveLayerAlpha(RectF r, int a, int f) { return saveLayerAlpha(0, 0, 0, 0, a); }
+    public int saveLayerAlpha(float l, float t, float r, float b, int a, int f) { return saveLayerAlpha(0, 0, 0, 0, a); }
+    public void drawColor(int c, PorterDuff.Mode mode) {
+        if (mode == PorterDuff.Mode.SRC_OVER) { drawColor(c); return; }
+        Paint p = new Paint();
+        p.setColor(c);
+        p.setXfermode(new PorterDuffXfermode(mode));
+        Rect r = getClipBounds();
+        if (!r.isEmpty()) drawRect(r, p);
+    }
     public void drawPoints(float[] v, Paint p) { for (int i = 0; i + 1 < v.length; i += 2) drawPoint(v[i], v[i + 1], p); }
     public void drawLines(float[] v, int off, int n, Paint p) { for (int i = off; i + 3 < off + n; i += 4) drawLine(v[i], v[i + 1], v[i + 2], v[i + 3], p); }
     public void drawTextRun(CharSequence s, int b0, int e, int cs, int ce, float x, float y, boolean rtl, Paint p) { drawText(s, b0, e, x, y, p); }

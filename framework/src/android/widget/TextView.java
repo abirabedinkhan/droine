@@ -27,7 +27,7 @@ public class TextView extends View {
     CharSequence text = "";
     private CharSequence hint;
     private ColorStateList color, hintColor;
-    private int gravity = Gravity.TOP | Gravity.LEFT, maxLines = Integer.MAX_VALUE, minLines = 1, inputType, maxLength = Integer.MAX_VALUE, drawPad, imeOptions;
+    private int gravity = Gravity.TOP | Gravity.LEFT, maxLines = Integer.MAX_VALUE, minLines = 1, inputType, drawPad, imeOptions;
     private boolean caps, single;
     private TextUtils.TruncateAt ellipsize;
     private float spAdd, spMul = 1;
@@ -74,7 +74,8 @@ public class TextView extends View {
         left = a.getDrawable(18) != null ? a.getDrawable(18) : a.getDrawable(17);
         top = a.getDrawable(25);
         drawPad = a.getDimensionPixelSize(19, 0);
-        maxLength = a.getInt(22, maxLength);
+        int maxLength = a.getInt(22, -1);
+        if (maxLength >= 0) setFilters(new InputFilter[] {new InputFilter.LengthFilter(maxLength)});
         imeOptions = a.getInt(24, 0);
         if (inputType != 0 && (inputType & InputType.TYPE_TEXT_FLAG_MULTI_LINE) == 0 && this instanceof EditText) single = true;
         if (a.getText(0) != null) setText(a.getText(0));
@@ -87,24 +88,50 @@ public class TextView extends View {
     public void setText(CharSequence t, BufferType b) {
         if (t == null) t = "";
         for (InputFilter f : filters) { CharSequence r = f.filter(t, 0, t.length(), new SpannableStringBuilder(""), 0, 0); if (r != null) t = r; }
-        if (t.length() > maxLength) t = t.subSequence(0, maxLength);
         CharSequence old = text;
-        change(old, t.toString(), () -> { });
+        int n = t.length();
+        for (TextWatcher w : new ArrayList<>(watchers)) w.beforeTextChanged(old, 0, old.length(), n);
+        text = store(t, b);
+        relayout();
+        onTextChanged(text, 0, old.length(), n);
+        for (TextWatcher w : new ArrayList<>(watchers)) w.onTextChanged(text, 0, old.length(), n);
+        if (!watchers.isEmpty()) sendAfter(text instanceof Editable e ? e : new SpannableStringBuilder(text));
     }
     public final void setText(int id) { setText(getContext().getText(id)); }
     public final void setText(char[] c, int off, int n) { setText(new String(c, off, n)); }
-    public final void append(CharSequence t) { setText(text.toString() + t); }
-    /** Stores new text and notifies watchers. */
-    void change(CharSequence old, String now, Runnable after) {
-        for (TextWatcher w : new ArrayList<>(watchers)) w.beforeTextChanged(old, 0, old.length(), now.length());
-        text = wrap(now);
-        after.run();
-        relayout();
-        onTextChanged(text, 0, old.length(), now.length());
-        for (TextWatcher w : new ArrayList<>(watchers)) w.onTextChanged(text, 0, old.length(), now.length());
-        for (TextWatcher w : new ArrayList<>(watchers)) w.afterTextChanged(text instanceof Editable e ? e : new SpannableStringBuilder(text));
+    public final void append(CharSequence t) { append(t, 0, t.length()); }
+    public void append(CharSequence t, int a, int b) {
+        if (text instanceof Editable e) e.append(t, a, b);
+        else setText(TextUtils.concat(text, t.subSequence(a, b)), BufferType.EDITABLE);
     }
-    CharSequence wrap(String s) { return s; }
+    /** The kind of text kept: editable, spannable, or an immutable copy. */
+    CharSequence store(CharSequence t, BufferType b) {
+        if (b == BufferType.EDITABLE) return editable(t);
+        if (b == BufferType.SPANNABLE || movement != null) return new SpannableString(t);
+        return t instanceof Spanned ? new SpannedString(t) : t.toString();
+    }
+    /** Text whose edits, by the user or the app, reach the watchers with their exact position. */
+    final Editable editable(CharSequence t) {
+        SpannableStringBuilder e = new SpannableStringBuilder(t);
+        for (Changes c : e.getSpans(0, e.length(), Changes.class)) e.removeSpan(c);
+        e.setFilters(filters);
+        e.setSpan(new Changes(), 0, e.length(), Spanned.SPAN_INCLUSIVE_INCLUSIVE);
+        return e;
+    }
+    private final class Changes implements TextWatcher, SpanWatcher {
+        public void beforeTextChanged(CharSequence s, int a, int n, int m) { if (s == text) for (TextWatcher w : new ArrayList<>(watchers)) w.beforeTextChanged(s, a, n, m); }
+        public void onTextChanged(CharSequence s, int a, int n, int m) {
+            if (s != text) return;
+            relayout();
+            TextView.this.onTextChanged(s, a, n, m);
+            for (TextWatcher w : new ArrayList<>(watchers)) w.onTextChanged(s, a, n, m);
+        }
+        public void afterTextChanged(Editable e) { if (e == text) sendAfter(e); }
+        public void onSpanAdded(Spannable t, Object o, int a, int b) { if (t == text) invalidate(); }
+        public void onSpanRemoved(Spannable t, Object o, int a, int b) { if (t == text) invalidate(); }
+        public void onSpanChanged(Spannable t, Object o, int a, int b, int c, int d) { if (t == text) invalidate(); }
+    }
+    private void sendAfter(Editable e) { for (TextWatcher w : new ArrayList<>(watchers)) w.afterTextChanged(e); }
     protected void onTextChanged(CharSequence s, int b, int before, int n) {}
     public int length() { return text.length(); }
     public void addTextChangedListener(TextWatcher w) { watchers.add(w); }
@@ -273,7 +300,7 @@ public class TextView extends View {
     public Editable getEditableText() { return text instanceof Editable e ? e : null; }
     public TextUtils.TruncateAt getEllipsize() { return ellipsize; }
     public InputFilter[] getFilters() { return filters; }
-    public void setFilters(InputFilter[] f) { if (f == null) throw new IllegalArgumentException(); filters = f; }
+    public void setFilters(InputFilter[] f) { if (f == null) throw new IllegalArgumentException(); filters = f; if (text instanceof Editable e) e.setFilters(f); }
     public boolean getIncludeFontPadding() { return true; }
     public float getLineSpacingExtra() { return spAdd; }
     public float getLineSpacingMultiplier() { return spMul; }

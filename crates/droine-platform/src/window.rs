@@ -253,6 +253,8 @@ pub fn run_headless(script: &str, ready: impl FnOnce()) -> Result<(), String> {
                 h.send(Event::touch(1, g(0), g(1), 0.0, 0.0));
                 nap(400);
             }
+            "down" => h.send(Event::touch(0, g(0), g(1), 0.0, 0.0)),
+            "up" => h.send(Event::touch(1, g(0), g(1), 0.0, 0.0)),
             "drag" => {
                 h.send(Event::touch(0, g(0), g(1), 0.0, 0.0));
                 for i in 1..=10 {

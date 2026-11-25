@@ -69,9 +69,11 @@ impl ExecutionBackend for JvmBackend {
             .map_or_else(|| s.home.join("droine-framework.jar"), PathBuf::from);
         let sep = if cfg!(windows) { ';' } else { ':' };
         let cp = format!(
-            "-Djava.class.path={}{sep}{}",
+            "-Djava.class.path={}{sep}{}{sep}{}",
             framework.display(),
-            s.app.join("app.jar").display()
+            s.app.join("app.jar").display(),
+            // Files that libraries read with Class.getResource.
+            s.app.join("base.apk").display()
         );
         let m = &s.meta;
         let acts: Vec<String> = m

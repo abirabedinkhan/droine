@@ -1,6 +1,8 @@
 # Changelog
 
 ## Unreleased
+- AOSP animators, animated activity changes, ripples, state list animators, view opacity, layers, blend modes, colour filters and even-odd fills.
+- Fixed: resources read through Class.getResource, start/end layout rules, attributes known only by id, exact positions in text watchers, pressed state of nested views.
 - Translation uses a quarter of the CPU threads (`DROINE_THREADS` overrides), and `droine run` reuses it until the app or Droine changes.
 - Native TCP/UDP sockets and name lookup; Android cipher names; bitmap canvas; more drawables; view animations; notification objects; window insets; velocity tracking. imo stays open on its sign-up screen, and its help and language screens open.
 - Fixed: `WindowManager` and `XmlResourceParser` are interfaces, as apps expect.

@@ -25,5 +25,8 @@ public class StateListDrawable extends Drawable {
     @Override public boolean getPadding(Rect r) { return items.isEmpty() ? super.getPadding(r) : items.get(0).getPadding(r); }
     @Override public void draw(Canvas c) { if (cur != null) cur.draw(c); }
     @Override public void setAlpha(int a) { items.forEach(d -> d.setAlpha(a)); }
-    @Override public void setColorFilter(ColorFilter f) {}
+    @Override public void setColorFilter(ColorFilter f) { items.forEach(d -> d.setColorFilter(f)); invalidateSelf(); }
+    @Override public void setTintList(ColorStateList c) { items.forEach(d -> d.setTintList(c)); }
+    @Override Drawable copy() { StateListDrawable n = new StateListDrawable(); for (int i = 0; i < items.size(); i++) n.addState(specs.get(i), items.get(i).copy()); return n; }
+    @Override public String toString() { StringBuilder b = new StringBuilder("states" + java.util.Arrays.toString(getState())); for (int i = 0; i < items.size(); i++) b.append(items.get(i) == cur ? " *" : " ").append(java.util.Arrays.toString(specs.get(i))).append(items.get(i)); return b.toString(); }
 }

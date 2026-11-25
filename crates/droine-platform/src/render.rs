@@ -5,8 +5,8 @@
 use crate::text;
 use std::collections::HashMap;
 use tiny_skia::{
-    Color, FillRule, GradientStop, LinearGradient, Mask, Paint, Path, PathBuilder, Pattern, Pixmap,
-    PixmapPaint, PixmapRef, Point, Rect, SpreadMode, Stroke, Transform,
+    BlendMode, Color, FillRule, GradientStop, LinearGradient, Mask, Paint, Path, PathBuilder,
+    Pattern, Pixmap, PixmapPaint, PixmapRef, Point, Rect, SpreadMode, Stroke, Transform,
 };
 
 struct Cur<'a>(&'a [u8]);
@@ -39,7 +39,20 @@ struct State {
     ts: Transform,
     clip: [f32; 4],
     path: Option<Mask>,
+    /// Multiplies the opacity of everything drawn.
+    alpha: f32,
 }
+
+/// Pixels below an open layer, to be restored at a state depth.
+struct Layer {
+    depth: usize,
+    below: Pixmap,
+    alpha: f32,
+    mode: BlendMode,
+}
+
+/// Deeper layers are drawn directly, which bounds memory.
+const MAX_LAYERS: usize = 8;
 
 /// Images uploaded by the app, keyed by id.
 pub type Images = HashMap<i32, Pixmap>;
@@ -106,6 +119,32 @@ fn round_rect([l, t, r, b]: [f32; 4], rx: f32, ry: f32) -> Option<Path> {
     p.finish()
 }
 
+/// Blend mode of an `android.graphics.PorterDuff.Mode` ordinal.
+fn blend(m: u8) -> BlendMode {
+    use BlendMode::*;
+    const MODES: [BlendMode; 18] = [
+        Clear,
+        Source,
+        Destination,
+        SourceOver,
+        DestinationOver,
+        SourceIn,
+        DestinationIn,
+        SourceOut,
+        DestinationOut,
+        SourceAtop,
+        DestinationAtop,
+        Xor,
+        Darken,
+        Lighten,
+        Multiply,
+        Screen,
+        Plus,
+        Overlay,
+    ];
+    MODES.get(m as usize).copied().unwrap_or(SourceOver)
+}
+
 fn read_paint<'a>(c: &mut Cur) -> Option<(Paint<'a>, Style)> {
     let mut p = Paint {
         anti_alias: true,
@@ -114,6 +153,7 @@ fn read_paint<'a>(c: &mut Cur) -> Option<(Paint<'a>, Style)> {
     let argb = c.i32()?;
     p.set_color(color(argb));
     let kind = c.u8()?;
+    p.blend_mode = blend(c.u8()?);
     let w = c.f32()?;
     if c.u8()? == 1 {
         let [x0, y0, x1, y1] = c.f()?;
@@ -148,23 +188,38 @@ impl Renderer {
             ts: Transform::identity(),
             clip: full,
             path: None,
+            alpha: 1.0,
         }];
         let mut c = Cur(list);
+        let mut layers = vec![];
         while !c.0.is_empty() {
-            if self.op(&mut c, pm, &mut st).is_none() {
+            if self.op(&mut c, pm, &mut st, &mut layers).is_none() {
                 tracing::warn!("malformed display list");
-                return;
+                break;
             }
+        }
+        while let Some(l) = layers.pop() {
+            close_layer(pm, l, None);
         }
     }
 
-    fn op(&self, c: &mut Cur, pm: &mut Pixmap, st: &mut Vec<State>) -> Option<()> {
+    fn op(
+        &self,
+        c: &mut Cur,
+        pm: &mut Pixmap,
+        st: &mut Vec<State>,
+        layers: &mut Vec<Layer>,
+    ) -> Option<()> {
         let top = st.len() - 1;
         match c.u8()? {
             1 => st.push(st[top].clone()),
             2 => {
                 if top > 0 {
                     st.pop();
+                    if layers.last().is_some_and(|l| l.depth == top) {
+                        let l = layers.pop()?;
+                        close_layer(pm, l, st.last());
+                    }
                 }
             }
             3 => {
@@ -206,10 +261,15 @@ impl Renderer {
                 let path = Rect::from_ltrb(l, t, r, b).and_then(PathBuilder::from_oval);
                 draw(pm, &st[top], path, p, s);
             }
-            9 => {
+            o @ (9 | 15) => {
                 let path = read_path(c)?;
                 let (p, s) = read_paint(c)?;
-                draw(pm, &st[top], path, p, s);
+                let rule = if o == 15 {
+                    FillRule::EvenOdd
+                } else {
+                    FillRule::Winding
+                };
+                draw_rule(pm, &st[top], path, p, s, rule);
             }
             10 => {
                 let [x, y, size] = c.f()?;
@@ -222,13 +282,32 @@ impl Renderer {
                 let src = c.f()?;
                 let dst = c.f()?;
                 let [alpha] = c.f()?;
+                let tint = c.i32()?;
+                let mode = blend(c.u8()?);
                 if let Some(i) = self.images.get(&id) {
-                    draw_image(pm, &st[top], i.as_ref(), src, dst, alpha);
+                    let alpha = alpha * st[top].alpha;
+                    if tint == 0 {
+                        draw_image(pm, &st[top], i.as_ref(), src, dst, (alpha, mode));
+                    } else {
+                        let i = tinted(i, tint);
+                        draw_image(pm, &st[top], i.as_ref(), src, dst, (alpha, mode));
+                    }
                 }
             }
             12 => {
                 let k = color(c.i32()?);
-                pm.fill(k);
+                if st[top].alpha < 1.0 {
+                    let mut p = Paint::default();
+                    p.set_color(k);
+                    let full = Rect::from_xywh(0.0, 0.0, pm.width() as f32, pm.height() as f32);
+                    let s = State {
+                        ts: Transform::identity(),
+                        ..st[top].clone()
+                    };
+                    draw(pm, &s, full.map(PathBuilder::from_rect), p, Style::Fill);
+                } else {
+                    pm.fill(k);
+                }
             }
             13 => {
                 let path = read_path(c)?;
@@ -246,6 +325,26 @@ impl Renderer {
                     None => m.clear(),
                 }
                 s.path = Some(m);
+            }
+            16 => {
+                let [alpha] = c.f()?;
+                let mode = blend(c.u8()?);
+                st.push(st[top].clone());
+                if layers.len() < MAX_LAYERS {
+                    if let Some(p) = Pixmap::new(pm.width(), pm.height()) {
+                        layers.push(Layer {
+                            depth: top + 1,
+                            below: std::mem::replace(pm, p),
+                            alpha: alpha * st[top].alpha,
+                            mode,
+                        });
+                        st[top + 1].alpha = 1.0;
+                    }
+                }
+            }
+            14 => {
+                let [a] = c.f()?;
+                st[top].alpha *= a.clamp(0.0, 1.0);
             }
             _ => return None,
         }
@@ -302,8 +401,41 @@ fn bounds(r: Rect, ts: Transform, pad: f32) -> [f32; 4] {
     }
 }
 
+/// The image's shape in one colour.
+fn tinted(i: &Pixmap, argb: i32) -> Pixmap {
+    let mut o = i.clone();
+    let k = color(argb).premultiply().to_color_u8();
+    for p in o.pixels_mut() {
+        let a = p.alpha() as u16;
+        let m = |v: u8| (v as u16 * a / 255) as u8;
+        if let Some(q) = tiny_skia::PremultipliedColorU8::from_rgba(
+            m(k.red()),
+            m(k.green()),
+            m(k.blue()),
+            m(k.alpha()),
+        ) {
+            *p = q;
+        }
+    }
+    o
+}
+
 fn draw(pm: &mut Pixmap, s: &State, path: Option<Path>, p: Paint, style: Style) {
+    draw_rule(pm, s, path, p, style, FillRule::Winding);
+}
+
+fn draw_rule(
+    pm: &mut Pixmap,
+    s: &State,
+    path: Option<Path>,
+    mut p: Paint,
+    style: Style,
+    rule: FillRule,
+) {
     let Some(path) = path else { return };
+    if s.alpha < 1.0 {
+        p.shader.apply_opacity(s.alpha);
+    }
     let (fill, stroke) = match style {
         Style::Fill => (true, None),
         Style::Stroke(w) => (false, Some(w)),
@@ -317,7 +449,7 @@ fn draw(pm: &mut Pixmap, s: &State, path: Option<Path>, p: Paint, style: Style) 
         Clip::Mask(m) => Some(m),
     };
     if fill {
-        pm.fill_path(&path, &p, FillRule::Winding, s.ts, mask.as_ref());
+        pm.fill_path(&path, &p, rule, s.ts, mask.as_ref());
     }
     if let Some(w) = stroke {
         let st = Stroke {
@@ -328,7 +460,30 @@ fn draw(pm: &mut Pixmap, s: &State, path: Option<Path>, p: Paint, style: Style) 
     }
 }
 
-fn draw_image(pm: &mut Pixmap, s: &State, i: PixmapRef, src: [f32; 4], dst: [f32; 4], a: f32) {
+/// Draws a finished layer over the pixels below it.
+fn close_layer(pm: &mut Pixmap, l: Layer, s: Option<&State>) {
+    let top = std::mem::replace(pm, l.below);
+    let mask = match s.map(|s| clip(pm, s, [0.0, 0.0, pm.width() as f32, pm.height() as f32])) {
+        Some(Clip::Skip) => return,
+        Some(Clip::Mask(m)) => Some(m),
+        _ => None,
+    };
+    let p = PixmapPaint {
+        opacity: l.alpha,
+        blend_mode: l.mode,
+        ..PixmapPaint::default()
+    };
+    pm.draw_pixmap(0, 0, top.as_ref(), &p, Transform::identity(), mask.as_ref());
+}
+
+fn draw_image(
+    pm: &mut Pixmap,
+    s: &State,
+    i: PixmapRef,
+    src: [f32; 4],
+    dst: [f32; 4],
+    (a, blend_mode): (f32, BlendMode),
+) {
     let (sw, sh) = (src[2] - src[0], src[3] - src[1]);
     let Some(d) = Rect::from_ltrb(dst[0], dst[1], dst[2], dst[3]) else {
         return;
@@ -347,8 +502,8 @@ fn draw_image(pm: &mut Pixmap, s: &State, i: PixmapRef, src: [f32; 4], dst: [f32
     if whole {
         let p = PixmapPaint {
             opacity: a,
+            blend_mode,
             quality,
-            ..PixmapPaint::default()
         };
         pm.draw_pixmap(0, 0, i, &p, s.ts.pre_concat(ts), mask.as_ref());
     } else {
@@ -360,6 +515,7 @@ fn draw_image(pm: &mut Pixmap, s: &State, i: PixmapRef, src: [f32; 4], dst: [f32
                 a,
                 ts.pre_translate(-src[0], -src[1]),
             ),
+            blend_mode,
             ..Paint::default()
         };
         pm.fill_rect(d, &p, s.ts, mask.as_ref());
@@ -375,6 +531,9 @@ fn draw_text(
     flags: i32,
     argb: i32,
 ) {
+    let [a, rgb @ ..] = (argb as u32).to_be_bytes();
+    let a = (a as f32 * s.alpha).round() as u8;
+    let argb = u32::from_be_bytes([a, rgb[0], rgb[1], rgb[2]]) as i32;
     let mut o = [Point::from_xy(x, y)];
     s.ts.map_points(&mut o);
     // Text honours translation and scale; rotation only moves the origin.
@@ -427,6 +586,7 @@ mod tests {
         }
         v.extend(argb.to_le_bytes());
         v.push(0);
+        v.push(3);
         v.extend(0f32.to_le_bytes());
         v.push(0);
         v
@@ -443,6 +603,36 @@ mod tests {
         Renderer::default().render(&v, &mut pm);
         assert_eq!(pm.pixel(4, 5).unwrap().red(), 255);
         assert_eq!(pm.pixel(6, 5).unwrap().alpha(), 0);
+    }
+
+    #[test]
+    fn layers_blend_and_clear() {
+        let mut v = rect(0.0, 0.0, 10.0, 10.0, 0xff00_ff00);
+        v.push(16);
+        v.extend(1f32.to_le_bytes());
+        v.push(3);
+        v.extend(rect(0.0, 0.0, 10.0, 10.0, 0xffff_0000));
+        let mut hole = rect(5.0, 0.0, 10.0, 10.0, 0xff00_0000);
+        hole[22] = 0; // CLEAR
+        v.extend(hole);
+        v.push(2);
+        let mut pm = Pixmap::new(10, 10).unwrap();
+        Renderer::default().render(&v, &mut pm);
+        assert_eq!(pm.pixel(2, 5).unwrap().red(), 255);
+        assert_eq!(pm.pixel(7, 5).unwrap().green(), 255);
+    }
+
+    #[test]
+    fn alpha_is_scoped() {
+        let mut v = vec![1, 14];
+        v.extend(0.5f32.to_le_bytes());
+        v.extend(rect(0.0, 0.0, 5.0, 10.0, 0xffff_0000));
+        v.push(2);
+        v.extend(rect(5.0, 0.0, 10.0, 10.0, 0xffff_0000));
+        let mut pm = Pixmap::new(10, 10).unwrap();
+        Renderer::default().render(&v, &mut pm);
+        assert!((126..=129).contains(&pm.pixel(2, 5).unwrap().alpha()));
+        assert_eq!(pm.pixel(7, 5).unwrap().alpha(), 255);
     }
 
     #[test]

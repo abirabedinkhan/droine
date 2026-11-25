@@ -12,7 +12,7 @@ public class VectorDrawable extends Drawable {
     private int w, h, tint, alpha = 255;
     private float vw, vh;
     private static final int[] V = {android.R.attr.width, android.R.attr.height, android.R.attr.viewportWidth, android.R.attr.viewportHeight, android.R.attr.tint};
-    private static final int[] P = {android.R.attr.pathData, android.R.attr.fillColor, android.R.attr.strokeColor, android.R.attr.strokeWidth, android.R.attr.fillAlpha};
+    private static final int[] P = {android.R.attr.pathData, android.R.attr.fillColor, android.R.attr.strokeColor, android.R.attr.strokeWidth, android.R.attr.fillAlpha, android.R.attr.fillType, android.R.attr.strokeAlpha};
     private static final int[] G = {android.R.attr.translateX, android.R.attr.translateY, android.R.attr.scaleX, android.R.attr.scaleY, android.R.attr.rotation, android.R.attr.pivotX, android.R.attr.pivotY};
     static VectorDrawable inflate(Resources r, XmlResourceParser p, Resources.Theme t) {
         VectorDrawable v = new VectorDrawable();
@@ -43,17 +43,24 @@ public class VectorDrawable extends Drawable {
                 if (d == null) continue;
                 Path path = parse(d);
                 path.transform(m);
+                if (a.getInt(5, 0) == 1) path.setFillType(Path.FillType.EVEN_ODD);
                 if (a.hasValue(1)) { Paint f = new Paint(); f.setColor(a.getColor(1, 0)); f.setAlpha((int) (f.getAlpha() * a.getFloat(4, 1))); items.add(new Item(path, f, false)); }
-                if (a.hasValue(2)) { Paint s = new Paint(); s.setColor(a.getColor(2, 0)); s.setStyle(Paint.Style.STROKE); s.setStrokeWidth(a.getFloat(3, 0)); items.add(new Item(path, s, true)); }
+                if (a.hasValue(2)) { Paint s = new Paint(); s.setColor(a.getColor(2, 0)); s.setStyle(Paint.Style.STROKE); s.setStrokeWidth(a.getFloat(3, 0)); s.setAlpha((int) (s.getAlpha() * a.getFloat(6, 1))); items.add(new Item(path, s, true)); }
             }
         }
     }
     @Override public int getIntrinsicWidth() { return w; }
     @Override public int getIntrinsicHeight() { return h; }
-    @Override public void setTintList(ColorStateList c) { tint = c == null ? 0 : c.getDefaultColor(); }
-    @Override public void setAlpha(int a) { alpha = a; }
-    @Override public void setColorFilter(ColorFilter f) {}
-    @Override public void setColorFilter(int c, PorterDuff.Mode m) { tint = c; }
+    @Override public void setTintList(ColorStateList c) { tints = c; tint = c == null ? 0 : c.getColorForState(getState(), c.getDefaultColor()); invalidateSelf(); }
+    @Override public void setAlpha(int a) { alpha = a; invalidateSelf(); }
+    private ColorFilter filter;
+    @Override public void setColorFilter(ColorFilter f) { filter = f; invalidateSelf(); }
+    @Override public ColorFilter getColorFilter() { return filter; }
+    @Override public int getAlpha() { return alpha; }
+    @Override Drawable copy() { return shallow(); }
+    private ColorStateList tints;
+    @Override public boolean isStateful() { return tints != null && tints.isStateful(); }
+    @Override protected boolean onStateChange(int[] s) { if (!isStateful()) return false; tint = tints.getColorForState(s, tints.getDefaultColor()); return true; }
     @Override public void draw(Canvas c) {
         Rect b = getBounds();
         c.save();
@@ -61,7 +68,7 @@ public class VectorDrawable extends Drawable {
         c.scale(b.width() / vw, b.height() / vh);
         for (Item i : items) {
             Paint p = new Paint(i.paint);
-            if (tint != 0) p.setColor(tint);
+            p.setColorFilter(filter != null || tint == 0 ? filter : new PorterDuffColorFilter(tint, PorterDuff.Mode.SRC_IN));
             p.setAlpha(p.getAlpha() * alpha / 255);
             if (p.getAlpha() > 0) c.drawPath(i.path, p);
         }

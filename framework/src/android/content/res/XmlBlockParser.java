@@ -9,6 +9,14 @@ import java.util.List;
 
 /** Pull parser over the event stream produced by the host. */
 final class XmlBlockParser implements XmlResourceParser {
+    private static final java.util.Map<Integer, String> NAMES = new java.util.HashMap<>();
+    static {
+        try {
+            for (var f : android.R.attr.class.getFields()) if (f.getType() == int.class) NAMES.put(f.getInt(null), f.getName());
+        } catch (IllegalAccessException e) {
+            throw new AssertionError(e);
+        }
+    }
     private record At(String ns, String name, int id, TypedValue v) {}
     private final ByteBuffer b;
     private final Resources res;
@@ -30,6 +38,8 @@ final class XmlBlockParser implements XmlResourceParser {
                     int id = b.getInt();
                     TypedValue v = Resources.value(b);
                     if (v.type == TypedValue.TYPE_REFERENCE) v.resourceId = v.data;
+                    // Optimised apps keep only the ids of attributes.
+                    if (id >>> 24 == 1 && (nm == null || nm.isEmpty())) nm = NAMES.getOrDefault(id, "");
                     l.add(new At(ns, nm, id, v));
                 }
                 attrs = l;

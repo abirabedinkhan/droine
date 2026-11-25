@@ -31,12 +31,27 @@ public class GradientDrawable extends Drawable {
     @Override public int getIntrinsicWidth() { return w; }
     @Override public int getIntrinsicHeight() { return h; }
     @Override public boolean getPadding(Rect r) { if (pad == null) return super.getPadding(r); r.set(pad); return true; }
-    @Override public void setAlpha(int a) { alpha = a; }
-    @Override public void setColorFilter(ColorFilter f) {}
+    @Override public void setAlpha(int a) { alpha = a; invalidateSelf(); }
+    private ColorFilter filter;
+    @Override public void setColorFilter(ColorFilter f) { filter = f; invalidateSelf(); }
+    @Override public int getAlpha() { return alpha; }
+    @Override Drawable copy() { return shallow(); }
+    /** Outline for ripples; null means the bounds. */
+    Path outline() {
+        RectF r = new RectF(getBounds());
+        if (r.isEmpty()) return null;
+        Path p = new Path();
+        if (shape == OVAL) p.addOval(r, Path.Direction.CW);
+        else if (radii != null) p.addRoundRect(r, radii, Path.Direction.CW);
+        else if (radius > 0) { float k = Math.min(radius, Math.min(r.width(), r.height()) / 2); p.addRoundRect(r, k, k, Path.Direction.CW); }
+        else return null;
+        return p;
+    }
     @Override public void draw(Canvas c) {
         RectF r = new RectF(getBounds());
         if (r.isEmpty()) return;
         Paint p = new Paint();
+        p.setColorFilter(filter);
         if (grad != null && grad.length > 1) {
             boolean hor = dir == Orientation.LEFT_RIGHT || dir == Orientation.RIGHT_LEFT, ver = dir == Orientation.TOP_BOTTOM || dir == Orientation.BOTTOM_TOP;
             boolean fx = dir == Orientation.RIGHT_LEFT || dir == Orientation.TR_BL || dir == Orientation.BR_TL, fy = dir == Orientation.BOTTOM_TOP || dir == Orientation.BL_TR || dir == Orientation.BR_TL;
@@ -56,7 +71,7 @@ public class GradientDrawable extends Drawable {
     private void shape(Canvas c, RectF r, Paint p) {
         if (shape == OVAL) c.drawOval(r, p);
         else if (shape == LINE) c.drawLine(r.left, r.centerY(), r.right, r.centerY(), p);
-        else if (radii != null) c.drawRoundRect(r, radii[0], radii[1], p);
+        else if (radii != null) { Path q = new Path(); q.addRoundRect(r, radii, Path.Direction.CW); c.drawPath(q, p); }
         else if (radius > 0) c.drawRoundRect(r, radius, radius, p);
         else c.drawRect(r, p);
     }
@@ -84,4 +99,5 @@ public class GradientDrawable extends Drawable {
         }
         return g;
     }
+    @Override public String toString() { return "shape" + shape + " #" + Integer.toHexString(color.getDefaultColor()) + " alpha " + alpha + " radius " + radius; }
 }

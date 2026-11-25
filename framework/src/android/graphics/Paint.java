@@ -20,7 +20,7 @@ public class Paint {
     public Paint() {}
     public Paint(int f) { flags = f; }
     public Paint(Paint p) { set(p); }
-    public void set(Paint p) { color = p.color; flags = p.flags; style = p.style; align = p.align; width = p.width; size = p.size; face = p.face; shader = p.shader; fakeBold = p.fakeBold; }
+    public void set(Paint p) { color = p.color; flags = p.flags; style = p.style; align = p.align; width = p.width; size = p.size; face = p.face; shader = p.shader; fakeBold = p.fakeBold; filter = p.filter; xfer = p.xfer; }
     public void reset() { set(new Paint()); }
     public int getFlags() { return flags; }
     public void setFlags(int f) { flags = f; }
@@ -41,7 +41,8 @@ public class Paint {
     public void setStrokeJoin(Join j) {}
     public Shader getShader() { return shader; }
     public Shader setShader(Shader s) { return shader = s; }
-    public ColorFilter setColorFilter(ColorFilter f) { return f; }
+    public ColorFilter setColorFilter(ColorFilter f) { return filter = f; }
+    int filtered() { return filter instanceof PorterDuffColorFilter f ? f.apply(color) : color; }
     public Align getTextAlign() { return align; }
     public void setTextAlign(Align a) { align = a; }
     public float getTextSize() { return size; }
@@ -79,8 +80,11 @@ public class Paint {
     public float getTextScaleX() { return 1; }
     public float getTextSkewX() { return 0; }
     public float getLetterSpacing() { return 0; }
-    public Xfermode getXfermode() { return null; }
-    public Xfermode setXfermode(Xfermode x) { return x; }
+    private Xfermode xfer;
+    public Xfermode getXfermode() { return xfer; }
+    public Xfermode setXfermode(Xfermode x) { return xfer = x; }
+    /** Ordinal of the Porter-Duff mode. */
+    byte mode() { return (byte) (xfer instanceof PorterDuffXfermode p ? p.mode : PorterDuff.Mode.SRC_OVER).ordinal(); }
     public PathEffect setPathEffect(PathEffect e) { return e; }
     public boolean isFilterBitmap() { return true; }
     public boolean isFakeBoldText() { return fakeBold; }

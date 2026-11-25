@@ -15,6 +15,8 @@ public abstract class ViewGroup extends View implements ViewParent, ViewManager 
     public static class LayoutParams {
         public static final int MATCH_PARENT = -1, FILL_PARENT = -1, WRAP_CONTENT = -2;
         public int width, height;
+        /** Subclasses turn start and end into left and right here. */
+        public void resolveLayoutDirection(int d) {}
         public LayoutParams(int w, int h) { width = w; height = h; }
         public LayoutParams(LayoutParams p) { width = p.width; height = p.height; }
         public LayoutParams(Context c, AttributeSet s) {
@@ -37,6 +39,9 @@ public abstract class ViewGroup extends View implements ViewParent, ViewManager 
         public void setMargins(int l, int t, int r, int b) { leftMargin = l; topMargin = t; rightMargin = r; bottomMargin = b; }
         public void setMarginStart(int m) { leftMargin = m; }
         public void setMarginEnd(int m) { rightMargin = m; }
+        public int getLayoutDirection() { return 0; }
+        public void setLayoutDirection(int d) {}
+        public boolean isMarginRelative() { return false; }
         public int getMarginStart() { return leftMargin; }
         public int getMarginEnd() { return rightMargin; }
     }
@@ -209,4 +214,9 @@ public abstract class ViewGroup extends View implements ViewParent, ViewManager 
     @Override protected void dispatchRestoreInstanceState(android.util.SparseArray<android.os.Parcelable> c) { super.dispatchRestoreInstanceState(c); for (View v : kids) v.dispatchRestoreInstanceState(c); }
     protected void dispatchFreezeSelfOnly(android.util.SparseArray<android.os.Parcelable> c) { super.dispatchSaveInstanceState(c); }
     protected void dispatchThawSelfOnly(android.util.SparseArray<android.os.Parcelable> c) { super.dispatchRestoreInstanceState(c); }
+    /** Children that are not clickable themselves show the group's press. */
+    @Override protected void dispatchSetPressed(boolean b) { for (View v : new ArrayList<>(kids)) if (!b || !v.isClickable() && !v.isLongClickable()) v.setPressed(b); }
+    @Override protected void dispatchSetSelected(boolean b) { for (View v : new ArrayList<>(kids)) v.setSelected(b); }
+    @Override protected void dispatchSetActivated(boolean b) { for (View v : new ArrayList<>(kids)) v.setActivated(b); }
+    @Override public void dispatchDrawableHotspotChanged(float x, float y) { for (View v : new ArrayList<>(kids)) if (!v.isClickable() && !v.isLongClickable()) v.drawableHotspotChanged(x - v.getLeft(), y - v.getTop()); }
 }

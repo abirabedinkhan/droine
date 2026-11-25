@@ -15,12 +15,15 @@ slow window drops frames instead of queueing them. Display list, little-endian:
 | 3 | concat a b c d e f |
 | 4 | clipRect l t r b |
 | 5, 6, 7 | rect / round rect (rx ry) / oval, then paint |
-| 9, 13 | path then paint / clipPath |
+| 9, 15 | path then paint, non-zero / even-odd fill |
+| 13 | clipPath |
 | 10 | text x y size flags argb length utf8 |
-| 11 | image id src dst alpha |
+| 11 | image id src dst alpha tint mode |
 | 12 | clear argb |
+| 14 | scale opacity until restore |
+| 16 | save a layer: alpha mode |
 
-Paint: argb, style, stroke width, shader (0, or 1 with x0 y0 x1 y1 n (argb, position)*). Masks are
+Paint: argb, style, Porter-Duff mode, stroke width, shader (0, or 1 with x0 y0 x1 y1 n (argb, position)*). Masks are
 built only if a draw crosses the clip. Roboto is embedded; system fonts are the fallback.
 
 **Public API.** `install`, `quit`, `window::{run, run_headless}`, `bridge::register`.

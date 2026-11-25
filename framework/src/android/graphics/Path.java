@@ -19,7 +19,8 @@ public class Path {
     public void reset() { b.clear(); count = 0; open = false; box.set(0, 0, 0, 0); x = y = 0; }
     public void rewind() { reset(); }
     public boolean isEmpty() { return count == 0; }
-    public void setFillType(FillType t) {}
+    public void setFillType(FillType t) { fillType = t; }
+    boolean evenOdd() { return fillType == FillType.EVEN_ODD; }
     byte[] data() { byte[] r = new byte[b.position() + 4]; ByteBuffer o = ByteBuffer.wrap(r).order(ByteOrder.LITTLE_ENDIAN); o.putInt(count); o.put(b.array(), 0, b.position()); return r; }
     private void verb(int v, float... f) {
         if (b.remaining() < 32) { ByteBuffer n = ByteBuffer.allocate(b.capacity() * 2).order(ByteOrder.LITTLE_ENDIAN); b.flip(); n.put(b); b = n; }

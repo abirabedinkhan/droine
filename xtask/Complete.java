@@ -25,10 +25,10 @@ public class Complete {
         "android/util/TimingLogger", "android/util/CloseGuard", "com/android/internal/util/ArrayUtils", "com/android/internal/util/GrowingArrayUtils", "com/android/internal/util/Preconditions", "com/android/internal/util/FastMath",
         "libcore/util/", "android/database/SQLException", "android/database/sqlite/SQLite", "android/database/ContentObserver", "android/database/DataSetObservable", "android/database/Observable", "android/database/ContentObservable",
         "android/database/Cursor", "android/database/CrossProcessCursor", "android/database/CharArrayBuffer", "android/database/StaleDataException", "android/database/AbstractCursor", "android/database/MatrixCursor", "android/database/MergeCursor",
-        "android/content/ContentValues", "android/content/UriMatcher", "android/content/ContentUris", "android/text/Spannable", "android/text/Spanned", "android/text/SpanSet", "android/text/SpanWatcher", "android/text/Editable", "android/text/Selection", "android/text/InputFilter", "android/text/TextWatcher", "android/text/style/", "android/text/LoginFilter", "android/text/AlteredCharSequence", "android/text/util/Rfc822", "android/text/format/DateUtils", "android/text/format/Formatter", "android/text/method/BaseKeyListener", "android/text/method/DigitsKeyListener", "android/text/method/NumberKeyListener", "android/text/method/PasswordTransformationMethod", "android/text/method/ReplacementTransformationMethod", "android/text/method/SingleLineTransformationMethod", "android/text/method/AllCapsTransformationMethod", "android/view/animation/", "android/animation/ArgbEvaluator", "android/animation/FloatEvaluator", "android/animation/IntEvaluator", "android/animation/TypeEvaluator", "android/graphics/PathEffect", "android/graphics/Insets", "android/util/ArrayMap", "android/text/NoCopySpan", "android/text/GetChars", "android/text/ParcelableSpan", "android/os/CancellationSignal", "android/os/OperationCanceledException",
+        "android/content/ContentValues", "android/content/UriMatcher", "android/content/ContentUris", "android/text/Spannable", "android/text/Spanned", "android/text/SpanSet", "android/text/SpanWatcher", "android/text/Editable", "android/text/Selection", "android/text/InputFilter", "android/text/TextWatcher", "android/text/style/", "android/text/LoginFilter", "android/text/AlteredCharSequence", "android/text/util/Rfc822", "android/text/format/DateUtils", "android/text/format/Formatter", "android/text/method/BaseKeyListener", "android/text/method/DigitsKeyListener", "android/text/method/NumberKeyListener", "android/text/method/PasswordTransformationMethod", "android/text/method/ReplacementTransformationMethod", "android/text/method/SingleLineTransformationMethod", "android/text/method/AllCapsTransformationMethod", "android/view/animation/", "android/animation/", "android/graphics/PathEffect", "android/graphics/Insets", "android/util/ArrayMap", "android/text/NoCopySpan", "android/text/GetChars", "android/text/ParcelableSpan", "android/os/CancellationSignal", "android/os/OperationCanceledException",
         "android/os/LocaleList", "android/os/PatternMatcher", "android/os/RemoteException", "android/os/DeadObjectException", "android/os/TransactionTooLargeException", "android/annotation/");
     /** Real classes in COPY prefixes that need native code and stay stubs. */
-    static final List<String> NOT = List.of("android/database/CursorWindow", "android/database/sqlite/SQLiteConnection", "android/database/sqlite/SQLiteSession", "android/database/sqlite/SQLiteGlobal", "android/database/sqlite/SQLiteDebug", "android/database/sqlite/SQLiteDirect", "android/database/sqlite/SQLiteRaw");
+    static final List<String> NOT = List.of("android/animation/LayoutTransition", "android/animation/RevealAnimator", "android/animation/AnimatorInflater", "android/database/CursorWindow", "android/database/sqlite/SQLiteConnection", "android/database/sqlite/SQLiteSession", "android/database/sqlite/SQLiteGlobal", "android/database/sqlite/SQLiteDebug", "android/database/sqlite/SQLiteDirect", "android/database/sqlite/SQLiteRaw");
     static final List<String> SCOPE = List.of("android/", "org/json/", "android/widget/OverScroller", "android/widget/Scroller", "org/xmlpull/", "dalvik/system/", "javax/microedition/");
 
     static ClassNode read(byte[] b, int flags) { ClassNode n = new ClassNode(API); new ClassReader(b).accept(n, flags); return n; }
@@ -52,7 +52,7 @@ public class Complete {
     /** Logs once and answers with nothing: 0, false, null, or an empty list or array. */
     static void lenient(ClassNode c, MethodNode m, boolean manager) {
         InsnList l = m.instructions;
-        if ((m.access & Opcodes.ACC_STATIC) == 0 && c.name.endsWith("Builder") && m.desc.endsWith(")L" + c.name + ";")) {
+        if ((m.access & Opcodes.ACC_STATIC) == 0 && (c.name.endsWith("Builder") && m.desc.endsWith(")L" + c.name + ";") || c.name.startsWith("android/transition/") && (m.desc.endsWith(")L" + c.name + ";") || m.desc.endsWith(")Landroid/transition/Transition;") && m.name.matches("(set|add|remove|exclude|clone).*")))) {
             // A setting without effect.
             l.add(new VarInsnNode(Opcodes.ALOAD, 0));
             l.add(new InsnNode(Opcodes.ARETURN));
@@ -113,6 +113,7 @@ public class Complete {
             m.maxStack = 1;
             return;
         }
+        if (c.name.startsWith("android/transition/") && !m.name.equals("<init>")) { lenient(c, m, false); return; }
         if (LENIENT.contains(c.name) || c.name.matches("android/.*[A-Za-z]Manager")) { lenient(c, m, true); return; }
         if (callback && m.desc.endsWith(")V")) {
             m.instructions.add(new InsnNode(Opcodes.RETURN));
@@ -123,6 +124,16 @@ public class Complete {
         m.instructions.add(new MethodInsnNode(Opcodes.INVOKESTATIC, "dev/droine/rt/UnsupportedError", "stub", "(Ljava/lang/String;)Ldev/droine/rt/UnsupportedError;", false));
         m.instructions.add(new InsnNode(Opcodes.ATHROW));
         m.maxStack = 1;
+    }
+    /** Makes a native method throw NoSuchMethodError. */
+    static void noMethod(MethodNode m) {
+        m.access &= ~Opcodes.ACC_NATIVE;
+        m.instructions.add(new TypeInsnNode(Opcodes.NEW, "java/lang/NoSuchMethodError"));
+        m.instructions.add(new InsnNode(Opcodes.DUP));
+        m.instructions.add(new MethodInsnNode(Opcodes.INVOKESPECIAL, "java/lang/NoSuchMethodError", "<init>", "()V", false));
+        m.instructions.add(new InsnNode(Opcodes.ATHROW));
+        m.maxStack = 2;
+        m.maxLocals = Type.getArgumentsAndReturnSizes(m.desc) >> 2;
     }
     static boolean isCallback(ClassNode c, MethodNode m) {
         return m.name.matches("on[A-Z].*|drawableHotspotChanged|dispatch(Restore|Save|Thaw|Freeze).*") && (m.access & (Opcodes.ACC_STATIC | Opcodes.ACC_FINAL)) == 0 && (c.access & Opcodes.ACC_FINAL) == 0;
@@ -154,7 +165,14 @@ public class Complete {
         for (var e : aosp.entrySet()) {
             String n = e.getKey();
             if (mine.containsKey(n)) continue;
-            if (starts(COPY, n) && !starts(NOT, n)) { out.put(n, write(read(e.getValue(), 0))); copied++; continue; }
+            if (starts(COPY, n) && !starts(NOT, n)) {
+                ClassNode k = read(e.getValue(), 0);
+                // Its native lookups are a fast path with reflection as the fallback.
+                if (n.equals("android/animation/PropertyValuesHolder")) for (MethodNode m : k.methods) if ((m.access & Opcodes.ACC_NATIVE) != 0) noMethod(m);
+                out.put(n, write(k));
+                copied++;
+                continue;
+            }
             if (!starts(SCOPE, n) || n.matches(".*/V[0-9].*") || n.startsWith("android/R$") || n.equals("android/R")) continue;
             // Nested classes of Droine's own classes follow their visibility too.
             ClassNode c = read(e.getValue(), ClassReader.SKIP_CODE);

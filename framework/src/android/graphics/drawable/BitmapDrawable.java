@@ -15,5 +15,15 @@ public class BitmapDrawable extends Drawable {
     @Override public int getIntrinsicHeight() { return Math.round(b.getHeight() * k); }
     @Override public void draw(Canvas c) { c.drawBitmap(b, null, getBounds(), p); }
     @Override public void setAlpha(int a) { p.setAlpha(a); }
-    @Override public void setColorFilter(ColorFilter f) {}
+    @Override public void setColorFilter(ColorFilter f) { filter = f; mix(); }
+    private ColorFilter filter;
+    private android.content.res.ColorStateList tint;
+    private void mix() { p.setColorFilter(filter != null || tint == null ? filter : new PorterDuffColorFilter(tint.getColorForState(getState(), tint.getDefaultColor()), PorterDuff.Mode.SRC_IN)); invalidateSelf(); }
+    @Override public ColorFilter getColorFilter() { return filter; }
+    @Override public void setTintList(android.content.res.ColorStateList c) { tint = c; mix(); }
+    @Override public boolean isStateful() { return tint != null && tint.isStateful(); }
+    @Override protected boolean onStateChange(int[] s) { if (!isStateful()) return false; mix(); return true; }
+    @Override public int getAlpha() { return p.getAlpha(); }
+    private BitmapDrawable(BitmapDrawable o) { this(o.b, o.k); p.setAlpha(o.p.getAlpha()); filter = o.filter; tint = o.tint; mix(); }
+    @Override Drawable copy() { return new BitmapDrawable(this); }
 }
