@@ -13,13 +13,53 @@ type R = Result<(), Trap>;
 /// Descriptors from here on belong to this module.
 pub const FIRST: i32 = 10_000;
 
+/// Linux event bits.
+const IN: u32 = 1;
+const OUT: u32 = 4;
+const ERR: u32 = 8;
+const HUP: u32 = 16;
+const RDHUP: u32 = 0x2000;
+const ONESHOT: u32 = 1 << 30;
+const EDGE: u32 = 1 << 31;
+
+/// One descriptor in an epoll set.
+struct Watch {
+    want: u32,
+    data: u64,
+    /// Edge-triggered events already reported and not consumed since.
+    seen: u32,
+}
+impl Watch {
+    /// Events to report now, given what is ready.
+    fn report(&mut self, ready: u32) -> u32 {
+        if self.want == ONESHOT {
+            return 0;
+        }
+        let r = ready & (self.want | ERR | HUP) & !(EDGE | ONESHOT);
+        let mut new = r;
+        if self.want & EDGE != 0 {
+            // A condition that went away counts as new when it returns.
+            self.seen &= r;
+            if r & !self.seen == 0 {
+                return 0;
+            }
+            self.seen = r;
+            new = r;
+        }
+        if new != 0 && self.want & ONESHOT != 0 {
+            self.want = ONESHOT;
+        }
+        new
+    }
+}
+
 enum Kind {
     Event(u64, bool),
     /// Read end: queued bytes and whether the writer is open.
     Read(VecDeque<u8>),
     /// Write end of the pipe whose read end is this descriptor.
     Write(i32),
-    Epoll(HashMap<i32, (u32, u64)>),
+    Epoll(HashMap<i32, Watch>),
     /// `/dev/urandom` (true) or `/dev/null`.
     Device(bool),
     Sock(socket2::Socket),
@@ -65,9 +105,13 @@ impl State {
             Some(Kind::Pair(q, o)) => {
                 (!q.is_empty()) as u32 | if self.fds.contains_key(o) { 4 } else { 17 }
             }
-            Some(Kind::Epoll(m)) => m.iter().any(|(k, v)| self.ready(*k) & v.0 != 0) as u32,
-            // Ordinary files are always ready.
-            None => 5,
+            Some(Kind::Epoll(m)) => m
+                .iter()
+                .any(|(k, v)| self.ready(*k) & v.want & !v.seen & (IN | OUT) != 0)
+                as u32,
+            // Ordinary files are always ready; closed descriptors never are.
+            None if fd < FIRST => IN | OUT,
+            None => 0,
         }
     }
 }
@@ -105,10 +149,24 @@ fn poll_socket(s: &socket2::Socket, want: u32) -> u32 {
     // SAFETY: one valid descriptor structure, zero timeout.
     unsafe { w::WSAPoll(&mut p, 1, 0) };
     let has = |f: i16| p.revents & f != 0;
-    has(w::POLLRDNORM) as u32
-        | (has(w::POLLWRNORM) as u32) << 2
-        | (has(w::POLLERR) as u32) << 3
-        | (has(w::POLLHUP) as u32) << 4
+    linux_events(
+        has(w::POLLRDNORM),
+        has(w::POLLWRNORM),
+        has(w::POLLERR),
+        has(w::POLLHUP),
+    )
+}
+/// Windows reports a connection closed by the peer as a hang-up. Linux reports it as readable, and the
+/// read then returns nothing, which is how programs notice.
+fn linux_events(rd: bool, wr: bool, err: bool, hup: bool) -> u32 {
+    let mut r = if rd { IN } else { 0 } | if wr { OUT } else { 0 };
+    if hup {
+        r |= IN | RDHUP;
+    }
+    if err {
+        r |= ERR | HUP | IN | OUT;
+    }
+    r
 }
 /// Only Windows hosts run apps; elsewhere sockets count as ready.
 #[cfg(not(windows))]
@@ -127,8 +185,24 @@ fn nap() {
     std::thread::sleep(Duration::from_millis(2));
 }
 
+/// Edge-triggered sets report these events again once they hold after an operation.
+fn consumed(fd: i32, bits: u32) {
+    for f in st().fds.values_mut() {
+        if let Kind::Epoll(m) = &mut f.kind {
+            if let Some(w) = m.get_mut(&fd) {
+                w.seen &= !bits;
+            }
+        }
+    }
+}
+/// Notes that a socket was read.
+pub fn was_read(fd: i32) {
+    consumed(fd, IN | RDHUP);
+}
+
 /// Reads from an event or pipe descriptor.
 pub fn read_fd(fd: i32, n: usize) -> Result<Vec<u8>, i32> {
+    was_read(fd);
     if let Some(s) = socket(fd) {
         let mut b = vec![0; n];
         let k = std::io::Read::read(&mut &s, &mut b).map_err(|e| crate::net::code(&e))?;
@@ -169,6 +243,7 @@ pub fn read_fd(fd: i32, n: usize) -> Result<Vec<u8>, i32> {
 }
 /// Writes to an event or pipe descriptor.
 pub fn write_fd(fd: i32, b: &[u8]) -> Result<usize, i32> {
+    consumed(fd, OUT);
     if let Some(s) = socket(fd) {
         return s.send(b).map_err(|e| crate::net::code(&e));
     }
@@ -187,6 +262,9 @@ pub fn write_fd(fd: i32, b: &[u8]) -> Result<usize, i32> {
     match s.fds.get_mut(&to).map(|f| &mut f.kind) {
         Some(Kind::Read(q) | Kind::Pair(q, _)) => {
             q.extend(b);
+            drop(s);
+            // More data is a new edge for the reader.
+            consumed(to, IN);
             Ok(b.len())
         }
         _ => Err(32),
@@ -203,7 +281,13 @@ pub fn device(path: &str) -> Option<i32> {
 }
 /// Closes a descriptor; false if it is not ours.
 pub fn close(fd: i32) -> bool {
-    st().fds.remove(&fd).is_some()
+    let mut s = st();
+    for f in s.fds.values_mut() {
+        if let Kind::Epoll(m) = &mut f.kind {
+            m.remove(&fd);
+        }
+    }
+    s.fds.remove(&fd).is_some()
 }
 /// F_GETFL and F_SETFL; other commands succeed without effect.
 pub fn fcntl(c: &mut Cpu) -> R {
@@ -259,7 +343,12 @@ fn epoll_ctl(c: &mut Cpu) -> R {
         m.remove(&fd);
     } else {
         // struct epoll_event is 16 bytes on arm64.
-        m.insert(fd, (read(ev), read(ev + 8)));
+        let w = Watch {
+            want: read(ev),
+            data: read(ev + 8),
+            seen: 0,
+        };
+        m.insert(fd, w);
     }
     ret(c, 0)
 }
@@ -274,16 +363,24 @@ fn epoll_wait(c: &mut Cpu) -> R {
     let end = deadline(c.x[3] as i32);
     loop {
         {
-            let s = st();
+            let mut s = st();
             let Some(Kind::Epoll(m)) = s.fds.get(&ep).map(|f| &f.kind) else {
                 return fail(c, 9);
             };
+            let ready: Vec<(i32, u32)> = m.keys().map(|fd| (*fd, s.ready(*fd))).collect();
+            let Some(Kind::Epoll(m)) = s.fds.get_mut(&ep).map(|f| &mut f.kind) else {
+                return fail(c, 9);
+            };
             let mut n = 0;
-            for (fd, (want, data)) in m {
-                let r = s.ready(*fd) & (want | 24);
-                if r != 0 && n < max {
+            for (fd, r) in ready {
+                let Some(w) = m.get_mut(&fd) else { continue };
+                if n == max {
+                    break;
+                }
+                let r = w.report(r);
+                if r != 0 {
                     write(out + 16 * n as u64, &r.to_le_bytes());
-                    write(out + 16 * n as u64 + 8, &data.to_le_bytes());
+                    write(out + 16 * n as u64 + 8, &w.data.to_le_bytes());
                     n += 1;
                 }
             }
@@ -306,6 +403,8 @@ fn poll(c: &mut Cpu) -> R {
                 let (fd, want): (i32, u16) = (read(a), read(a + 4));
                 let r = if fd < 0 {
                     0
+                } else if fd >= FIRST && !s.fds.contains_key(&fd) {
+                    32
                 } else {
                     s.ready(fd) as u16 & (want | 24)
                 };
@@ -374,3 +473,71 @@ pub const TABLE: &[Entry] = &[
     ("__FD_ISSET_chk", |c| { let (fd, p) = (c.x[0], c.x[1]); let r = read::<u64>(p + fd / 64 * 8) >> (fd % 64) & 1; ret(c, r as i64) }),
     ("statfs", enosys), ("statfs64", enosys), ("fstatfs", enosys), ("statvfs", enosys), ("fstatvfs", enosys), ("link", enosys), ("symlink", enosys), ("mremap", enosys), ("inotify_init", enosys), ("inotify_init1", enosys), ("inotify_add_watch", enosys), ("inotify_rm_watch", enosys), ("sendfile", enosys), ("pwrite64", enosys), ("pwrite", enosys), ("truncate", enosys), ("utime", enosys), ("utimensat", enosys), ("fchown", enosys), ("chown", enosys), ("fchmodat", enosys), ("chdir", enosys), ("mkstemp", enosys), ("dup2", enosys), ("unlinkat", enosys), ("times", enosys), ("timerfd_create", enosys), ("pathconf", enosys), ("sendmmsg", enosys), ("sched_setscheduler", enosys), ("scandir", enosys), ("fdopendir", enosys), ("readdir_r", enosys), ("fnmatch", enosys), ("regcomp", enosys), ("regexec", enosys), ("res_search", enosys), ("getservbyname", enosys), ("getpwuid", enosys), ("getline", enosys), ("__fgets_chk", enosys), ("setgroups", enosys), ("setregid", enosys), ("setresgid", enosys), ("setresuid", enosys), ("setreuid", enosys), ("mallinfo", enosys), ("tmpfile", enosys), ("swprintf", enosys), ("getwc", enosys), ("ungetwc", enosys), ("fputwc", enosys), ("getchar", enosys), ("execlp", enosys), ("pclose", enosys), ("sched_getparam", enosys), ("__cmsg_nxthdr", enosys), ("regfree", |_| Ok(())),
 ];
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn pair() -> (i32, std::net::TcpStream) {
+        let l = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
+        let s = std::net::TcpStream::connect(l.local_addr().unwrap()).unwrap();
+        let (peer, _) = l.accept().unwrap();
+        let s = socket2::Socket::from(s);
+        s.set_nonblocking(true).unwrap();
+        (add_socket(s, true), peer)
+    }
+    fn wait(fd: i32, bit: u32) -> bool {
+        (0..500).any(|_| {
+            std::thread::sleep(Duration::from_millis(2));
+            st().ready(fd) & bit != 0
+        })
+    }
+
+    #[test]
+    fn peer_close_is_readable_end_of_file() {
+        let (fd, peer) = pair();
+        assert_eq!(st().ready(fd) & (IN | HUP), 0);
+        drop(peer);
+        assert!(wait(fd, IN));
+        assert_eq!(read_fd(fd, 16), Ok(vec![]));
+        assert!(close(fd));
+        assert_eq!(st().ready(fd), 0);
+    }
+
+    #[test]
+    fn edges_report_once_until_consumed() {
+        let mut w = Watch {
+            want: IN | OUT | EDGE,
+            data: 0,
+            seen: 0,
+        };
+        assert_eq!(w.report(OUT), OUT);
+        assert_eq!(w.report(OUT), 0);
+        assert_eq!(w.report(IN | OUT), IN | OUT);
+        assert_eq!(w.report(IN | OUT), 0);
+        w.seen &= !IN;
+        assert_eq!(w.report(IN | OUT), IN | OUT);
+        assert_eq!(w.report(OUT), 0);
+        assert_eq!(w.report(IN | OUT), IN | OUT);
+    }
+
+    #[test]
+    fn one_shot_stops() {
+        let mut w = Watch {
+            want: IN | ONESHOT,
+            data: 0,
+            seen: 0,
+        };
+        assert_eq!(w.report(IN), IN);
+        assert_eq!(w.report(IN), 0);
+    }
+
+    #[test]
+    fn errors_wake_every_waiter() {
+        assert_eq!(
+            linux_events(false, false, true, true) & (IN | OUT | ERR),
+            IN | OUT | ERR
+        );
+        assert_eq!(linux_events(false, true, false, true), IN | OUT | RDHUP);
+    }
+}

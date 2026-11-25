@@ -209,6 +209,7 @@ fn receive(s: &Socket, n: usize, flags: u64) -> std::io::Result<(Vec<u8>, Option
     Ok((v, a))
 }
 fn recv(c: &mut Cpu) -> R {
+    events::was_read(c.x[0] as i32);
     let (p, n, f) = (c.x[1], c.x[2] as usize, c.x[3]);
     let r = match sock(c) {
         Some(s) => receive(&s, n, f).map(|x| x.0),
@@ -224,6 +225,7 @@ fn recv(c: &mut Cpu) -> R {
     done(c, r)
 }
 fn recvfrom(c: &mut Cpu) -> R {
+    events::was_read(c.x[0] as i32);
     let Some(s) = sock(c) else {
         return recv(c);
     };
@@ -256,6 +258,7 @@ fn sendmsg(c: &mut Cpu) -> R {
     done(c, r)
 }
 fn recvmsg(c: &mut Cpu) -> R {
+    events::was_read(c.x[0] as i32);
     let (m, f) = (c.x[1], c.x[2]);
     let Some(s) = sock(c) else {
         return fail(c, 9);
