@@ -58,7 +58,7 @@ fn fail(env: &mut JNIEnv, t: Trap) {
 }
 
 /// Message of a trap, with the library and offset of its address.
-fn describe(t: &Trap) -> String {
+pub fn describe(t: &Trap) -> String {
     let pc = match t {
         Trap::Undefined(_, p) | Trap::Null(_, p) => *p,
         _ => return t.to_string(),

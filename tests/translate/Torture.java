@@ -12,6 +12,7 @@ public class Torture {
     static abstract class Base { final int k; Base(int k) { this.k = k; init(); } abstract void init(); protected int get() { return k; } }
     static class Derived extends Base { int z = 5; Derived(boolean b) { super(b ? 3 : 4); } void init() { z = 9; } @Override protected int get() { return super.get() + z; } }
     @Tag(n = {4}) class Inner<T extends Comparable<T>> { T t; Inner(T t) { this.t = t; } int hash() { return t.hashCode() + base; } }
+    interface Api { void call(long a, @Tag("second") String b, Object c); }
     int base = 100;
     static long counter; static final long BIG = 0x123456789abcdefL; static volatile double dd = 1e300;
 
@@ -62,6 +63,7 @@ public class Torture {
         int cap = 5; Function<Integer, Function<Integer, Integer>> add = a -> b -> a + b + cap; System.out.println(add.apply(1).apply(2));
         List<String> l = new ArrayList<>(List.of("z", "a", "a", "m")); l.sort(Comparator.reverseOrder()); l.removeIf(String::isEmpty); Supplier<List<String>> mk = ArrayList::new; System.out.println(l + " " + loopNull(l) + mk.get() + join(true) + join(false));
         System.out.println(l.stream().map(s -> s + "!").filter(s -> s.compareTo("b") > 0).reduce("", String::concat));
+        Annotation[][] pa = Api.class.getDeclaredMethods()[0].getParameterAnnotations(); System.out.println(pa.length + ((Tag) pa[1][0]).value() + pa[0].length + pa[2].length);
         Tag tag = Inner.class.getAnnotation(Tag.class); System.out.println(tag.value() + tag.n()[0] + tag.c().getSimpleName() + Inner.class.getTypeParameters()[0].getBounds()[0] + Inner.class.getSimpleName() + new Object() {}.getClass().getEnclosingMethod().getName());
         MethodHandle mh = MethodHandles.lookup().findStatic(Torture.class, "sw", MethodType.methodType(String.class, String.class, int.class)); System.out.println((String) mh.invokeExact("a", 1));
         try { Object o = "s"; Integer i = (Integer) o; System.out.println(i); } catch (ClassCastException e) { System.out.println("cce"); }

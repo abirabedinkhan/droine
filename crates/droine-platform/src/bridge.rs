@@ -2,8 +2,8 @@
 
 use crate::{host, lock, text, Wake};
 use droine_apk::{arsc::Entry, axml, Value};
-use jni::objects::{JByteArray, JClass, JIntArray, JObject, JString};
-use jni::sys::{jbyteArray, jfloatArray, jint, jintArray, jstring};
+use jni::objects::{JByteArray, JClass, JFloatArray, JIntArray, JObject, JString};
+use jni::sys::{jboolean, jbyteArray, jfloatArray, jint, jintArray, jstring};
 use jni::{JNIEnv, NativeMethod};
 use std::ffi::c_void;
 use std::io::Write;
@@ -26,6 +26,8 @@ pub fn register(env: &mut JNIEnv) -> jni::errors::Result<()> {
         "rasterize" "([BII[I)V" rasterize,
         "freeImage" "(I)V" free_image,
         "decodeImage" "([B)[I" decode_image,
+        "encodeImage" "(II[III)[B" encode_image,
+        "pathOp" "([F[IZ[F[IZI)[F" path_op,
         "advances" "(Ljava/lang/String;FI)[F" advances,
         "resValue" "(I)[B" res_value,
         "resName" "(I)Ljava/lang/String;" res_name,
@@ -159,6 +161,137 @@ extern "system" fn decode_image(env: JNIEnv, _: JClass, data: JByteArray) -> jin
         Ok(a) if env.set_int_array_region(&a, 0, &v).is_ok() => a.into_raw(),
         _ => std::ptr::null_mut(),
     }
+}
+
+/// Combines two flattened paths. Each is its points and the number of points of every contour; the
+/// result is a list of contours, each a count followed by its points.
+#[allow(clippy::too_many_arguments)]
+extern "system" fn path_op(
+    env: JNIEnv,
+    _: JClass,
+    a: JFloatArray,
+    na: JIntArray,
+    even_a: jboolean,
+    b: JFloatArray,
+    nb: JIntArray,
+    even_b: jboolean,
+    op: jint,
+) -> jfloatArray {
+    let (Some(a), Some(b)) = (contours(&env, &a, &na), contours(&env, &b, &nb)) else {
+        return std::ptr::null_mut();
+    };
+    let v = combine(a, even_a != 0, b, even_b != 0, op);
+    match env.new_float_array(v.len() as i32) {
+        Ok(a) if env.set_float_array_region(&a, 0, &v).is_ok() => a.into_raw(),
+        _ => std::ptr::null_mut(),
+    }
+}
+fn contours(env: &JNIEnv, p: &JFloatArray, n: &JIntArray) -> Option<Vec<Vec<[f64; 2]>>> {
+    let mut v = vec![0f32; env.get_array_length(p).ok()? as usize];
+    let mut c = vec![0i32; env.get_array_length(n).ok()? as usize];
+    env.get_float_array_region(p, 0, &mut v).ok()?;
+    env.get_int_array_region(n, 0, &mut c).ok()?;
+    let mut points = v
+        .as_chunks::<2>()
+        .0
+        .iter()
+        .map(|p| [p[0] as f64, p[1] as f64]);
+    Some(
+        c.iter()
+            .map(|n| points.by_ref().take((*n).max(0) as usize).collect())
+            .collect(),
+    )
+}
+fn combine(
+    a: Vec<Vec<[f64; 2]>>,
+    even_a: bool,
+    b: Vec<Vec<[f64; 2]>>,
+    even_b: bool,
+    op: i32,
+) -> Vec<f32> {
+    use i_overlay::core::{fill_rule::FillRule, overlay_rule::OverlayRule as O};
+    use i_overlay::float::{simplify::SimplifyShape, single::SingleFloatOverlay};
+    let plain = |p: Vec<Vec<[f64; 2]>>, even: bool| {
+        let rule = if even {
+            FillRule::EvenOdd
+        } else {
+            FillRule::NonZero
+        };
+        p.simplify_shape(rule)
+    };
+    // The order of android.graphics.Path.Op.
+    let rule = match op {
+        0 => O::Difference,
+        1 => O::Intersect,
+        2 => O::Union,
+        3 => O::Xor,
+        _ => O::InverseDifference,
+    };
+    let r = plain(a, even_a).overlay(&plain(b, even_b), rule, FillRule::NonZero);
+    let mut out = vec![];
+    for c in r.iter().flatten() {
+        out.push(c.len() as f32);
+        out.extend(c.iter().flatten().map(|v| *v as f32));
+    }
+    out
+}
+
+/// Writes ARGB pixels as JPEG (0), PNG (1) or lossless WebP (2); null if that fails.
+extern "system" fn encode_image(
+    env: JNIEnv,
+    _: JClass,
+    w: jint,
+    h: jint,
+    px: JIntArray,
+    format: jint,
+    quality: jint,
+) -> jbyteArray {
+    let mut v = vec![0; w.max(0) as usize * h.max(0) as usize];
+    if env.get_int_array_region(&px, 0, &mut v).is_err() {
+        return std::ptr::null_mut();
+    }
+    match encode(w as u32, h as u32, &v, format, quality) {
+        Some(b) => env
+            .byte_array_from_slice(&b)
+            .map_or(std::ptr::null_mut(), |a| a.into_raw()),
+        None => std::ptr::null_mut(),
+    }
+}
+fn encode(w: u32, h: u32, px: &[i32], format: i32, quality: i32) -> Option<Vec<u8>> {
+    use image::codecs::{jpeg::JpegEncoder, png::PngEncoder, webp::WebPEncoder};
+    use image::{ExtendedColorType as C, ImageEncoder};
+    let mut out = vec![];
+    if format == 0 {
+        // JPEG has no transparency: Android shows black behind it.
+        let rgb: Vec<u8> = px
+            .iter()
+            .flat_map(|p| {
+                let [a, r, g, b] = p.to_be_bytes();
+                [r, g, b].map(|c| (c as u32 * a as u32 / 255) as u8)
+            })
+            .collect();
+        JpegEncoder::new_with_quality(&mut out, quality.clamp(1, 100) as u8)
+            .write_image(&rgb, w, h, C::Rgb8)
+            .ok()?;
+        return Some(out);
+    }
+    let rgba: Vec<u8> = px
+        .iter()
+        .flat_map(|p| {
+            let [a, r, g, b] = p.to_be_bytes();
+            [r, g, b, a]
+        })
+        .collect();
+    if format == 1 {
+        PngEncoder::new(&mut out)
+            .write_image(&rgba, w, h, C::Rgba8)
+            .ok()?;
+    } else {
+        WebPEncoder::new_lossless(&mut out)
+            .write_image(&rgba, w, h, C::Rgba8)
+            .ok()?;
+    }
+    Some(out)
 }
 
 extern "system" fn advances(

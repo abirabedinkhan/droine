@@ -89,4 +89,6 @@ public class Window {
     public boolean isFloating() { return floating; }
     public int getVolumeControlStream() { return -1; }
     public void setDimAmount(float d) { lp.dimAmount = d; }
+    private final WindowInsetsController insets = new WindowInsetsController.None();
+    public WindowInsetsController getInsetsController() { return insets; }
 }

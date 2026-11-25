@@ -161,4 +161,57 @@ public class Path {
         else r[r.length - 3] = 1;
         return r;
     }
+    public enum Op { DIFFERENCE, INTERSECT, UNION, XOR, REVERSE_DIFFERENCE }
+    /** Straight pieces of every contour: the points, and how many each contour has. */
+    private Object[] flat() {
+        java.util.ArrayList<Float> pts = new java.util.ArrayList<>();
+        java.util.ArrayList<Integer> counts = new java.util.ArrayList<>();
+        ByteBuffer s = ByteBuffer.wrap(b.array(), 0, b.position()).order(ByteOrder.LITTLE_ENDIAN);
+        float px = 0, py = 0, sx = 0, sy = 0;
+        int n = 0;
+        while (s.hasRemaining()) {
+            int v = s.get();
+            float[] f = new float[new int[] {2, 2, 4, 6, 0}[v]];
+            for (int i = 0; i < f.length; i++) f[i] = s.getFloat();
+            if (v == 0 || v == 4) {
+                if (n > 2) counts.add(n); else pts.subList(pts.size() - 2 * n, pts.size()).clear();
+                n = 0;
+                if (v == 0) { sx = f[0]; sy = f[1]; }
+                px = sx;
+                py = sy;
+                continue;
+            }
+            if (n == 0) { pts.add(px); pts.add(py); n = 1; }
+            int steps = v == 1 ? 1 : 16;
+            for (int i = 1; i <= steps; i++) {
+                float t = i / (float) steps, u = 1 - t, x = f[0], y = f[1];
+                if (v == 2) { x = u * u * px + 2 * u * t * f[0] + t * t * f[2]; y = u * u * py + 2 * u * t * f[1] + t * t * f[3]; }
+                if (v == 3) { x = u * u * u * px + 3 * u * u * t * f[0] + 3 * u * t * t * f[2] + t * t * t * f[4]; y = u * u * u * py + 3 * u * u * t * f[1] + 3 * u * t * t * f[3] + t * t * t * f[5]; }
+                pts.add(x);
+                pts.add(y);
+                n++;
+            }
+            px = f[f.length - 2];
+            py = f[f.length - 1];
+        }
+        if (n > 2) counts.add(n); else pts.subList(pts.size() - 2 * n, pts.size()).clear();
+        float[] p = new float[pts.size()];
+        for (int i = 0; i < p.length; i++) p[i] = pts.get(i);
+        return new Object[] {p, counts.stream().mapToInt(Integer::intValue).toArray()};
+    }
+    public boolean op(Path o, Op op) { return op(this, o, op); }
+    /** Becomes the combination of two paths; curves become short lines. */
+    public boolean op(Path x, Path y, Op op) {
+        Object[] p = x.flat(), q = y.flat();
+        float[] r = dev.droine.host.Native.pathOp((float[]) p[0], (int[]) p[1], x.evenOdd(), (float[]) q[0], (int[]) q[1], y.evenOdd(), op.ordinal());
+        if (r == null) return false;
+        reset();
+        fillType = FillType.EVEN_ODD;
+        for (int i = 0; i < r.length; ) {
+            int n = (int) r[i++];
+            for (int k = 0; k < n; k++, i += 2) { if (k == 0) moveTo(r[i], r[i + 1]); else lineTo(r[i], r[i + 1]); }
+            close();
+        }
+        return true;
+    }
 }

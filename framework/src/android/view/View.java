@@ -161,7 +161,9 @@ public class View implements Drawable.Callback, KeyEvent.Callback {
     protected boolean verifyDrawable(Drawable d) { return d == bg || d == foreground; }
     public void requestLayout() {
         forced = true;
-        if (parent != null) parent.requestLayout(); else Screen.get().requestLayout();
+        // A parent that already waits for layout is not told again: containers react by asking others.
+        if (parent != null && !parent.isLayoutRequested()) parent.requestLayout();
+        else Screen.get().requestLayout();
     }
     public void forceLayout() { forced = true; }
     public boolean isLayoutRequested() { return forced; }
@@ -295,7 +297,15 @@ public class View implements Drawable.Callback, KeyEvent.Callback {
     /** Host hook. */
     public void dispatchAttachedToWindow() { if (attached) return; attached = true; onAttachedToWindow(); if (attachListeners != null) for (var l : new java.util.ArrayList<>(attachListeners)) l.onViewAttachedToWindow(this); }
     /** Host hook. */
-    public void dispatchDetachedFromWindow() { if (!attached) return; attached = false; onDetachedFromWindow(); if (attachListeners != null) for (var l : new java.util.ArrayList<>(attachListeners)) l.onViewDetachedFromWindow(this); }
+    public void dispatchDetachedFromWindow() {
+        if (!attached || detaching) return;
+        // Views still count as attached while they are told.
+        detaching = true;
+        onDetachedFromWindow();
+        if (attachListeners != null) for (var l : new java.util.ArrayList<>(attachListeners)) l.onViewDetachedFromWindow(this);
+        detaching = attached = false;
+    }
+    private boolean detaching;
 
     // Drawing.
     public void draw(Canvas c) {
@@ -694,4 +704,16 @@ public class View implements Drawable.Callback, KeyEvent.Callback {
     private int labelFor = NO_ID;
     public int getLabelFor() { return labelFor; }
     public void setLabelFor(int id) { labelFor = id; }
+    private WindowInsetsController insets;
+    public WindowInsetsController getWindowInsetsController() {
+        if (insets == null && isAttachedToWindow()) insets = new WindowInsetsController.None();
+        return insets;
+    }
+    private android.view.autofill.AutofillId autofill;
+    private static int autofillIds = 1 << 30;
+    public android.view.autofill.AutofillId getAutofillId() { if (autofill == null) autofill = new android.view.autofill.AutofillId(autofillIds++); return autofill; }
+    public void setAutofillId(android.view.autofill.AutofillId a) { autofill = a; }
+    /** Positions only; scaled and rotated parents are not considered. */
+    public void transformMatrixToGlobal(android.graphics.Matrix m) { int[] p = new int[2]; getLocationOnScreen(p); m.preTranslate(p[0], p[1]); }
+    public void transformMatrixToLocal(android.graphics.Matrix m) { int[] p = new int[2]; getLocationOnScreen(p); m.postTranslate(-p[0], -p[1]); }
 }

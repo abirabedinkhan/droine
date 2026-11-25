@@ -11,6 +11,7 @@ public class BoringLayout extends Layout implements TextUtils.EllipsizeCallback 
         if (cut != null) flow(1, cut, cutWidth);
         else lines(new int[] {0, t.length()}, new float[] {m == null ? p.measureText(t.toString()) : m.width}, 0, 0, w);
     }
+    public BoringLayout(CharSequence t, TextPaint p, int w, Alignment a, float mul, float add, Metrics m, boolean pad, TextUtils.TruncateAt cut, int cutWidth, boolean fallback) { this(t, p, w, a, mul, add, m, pad, cut, cutWidth); }
     public static BoringLayout make(CharSequence t, TextPaint p, int w, Alignment a, float mul, float add, Metrics m, boolean pad) { return new BoringLayout(t, p, w, a, mul, add, m, pad); }
     public static BoringLayout make(CharSequence t, TextPaint p, int w, Alignment a, float mul, float add, Metrics m, boolean pad, TextUtils.TruncateAt cut, int cutWidth) { return new BoringLayout(t, p, w, a, mul, add, m, pad, cut, cutWidth); }
     public static BoringLayout make(CharSequence t, TextPaint p, int w, Alignment a, Metrics m, boolean pad, TextUtils.TruncateAt cut, int cutWidth, boolean fallback) { return new BoringLayout(t, p, w, a, 1, 0, m, pad, cut, cutWidth); }

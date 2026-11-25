@@ -42,6 +42,16 @@ public class Canvas {
     public void begin(int w, int h) { this.w = w; this.h = h; clip.set(0, 0, w, h); drawColor(0xff000000); }
     /** Host hook: returns the recorded list. */
     public byte[] finish() { byte[] r = new byte[b.position()]; System.arraycopy(b.array(), 0, r, 0, r.length); return r; }
+    final void size(int w, int h) { this.w = w; this.h = h; clip.set(0, 0, w, h); }
+    /** Adds operations recorded elsewhere. */
+    final void append(byte[] l, int from, int n) {
+        if (n <= 0) return;
+        // Parts between nested nodes are only balanced together, so they go in as they are.
+        if (target != null) target.drawnBy(this);
+        if (b.remaining() < n + 80) { ByteBuffer x = ByteBuffer.allocate(b.capacity() * 2 + n).order(ByteOrder.LITTLE_ENDIAN); b.flip(); x.put(b); b = x; }
+        b.put(l, from, n);
+    }
+    public void drawRenderNode(RenderNode n) { n.draw(this); }
     private ByteBuffer op(int o, int room) {
         if (target != null) target.drawnBy(this);
         if (b.remaining() < room + 80) { ByteBuffer n = ByteBuffer.allocate(b.capacity() * 2 + room).order(ByteOrder.LITTLE_ENDIAN); b.flip(); n.put(b); b = n; }

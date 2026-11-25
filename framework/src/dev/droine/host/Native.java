@@ -13,6 +13,8 @@ public final class Native {
     public static native void rasterize(byte[] list, int w, int h, int[] argb);
     public static native void freeImage(int id);
     public static native int[] decodeImage(byte[] data);
+    public static native float[] pathOp(float[] a, int[] na, boolean evenA, float[] b, int[] nb, boolean evenB, int op);
+    public static native byte[] encodeImage(int w, int h, int[] px, int format, int quality);
     public static native float[] advances(String text, float size, int flags);
     public static native byte[] resValue(int id);
     public static native String resName(int id);

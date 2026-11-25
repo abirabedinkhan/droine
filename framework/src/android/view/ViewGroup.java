@@ -91,8 +91,8 @@ public abstract class ViewGroup extends View implements ViewParent, ViewManager 
         View v = kids.remove(i);
         if (target == v) target = null;
         if (v.hasFocus()) dev.droine.host.Screen.get().focus(null);
-        v.parent = null;
         v.dispatchDetachedFromWindow();
+        v.parent = null;
         onViewRemoved(v);
         if (hierarchy != null) hierarchy.onChildViewRemoved(this, v);
     }

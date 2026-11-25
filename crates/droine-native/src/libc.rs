@@ -689,6 +689,10 @@ fn raw_syscall(c: &mut Cpu, n: u64, x: [u64; 6]) -> R {
             c.x[1] = x[1];
             clock_gettime(c)
         }
+        57 => {
+            let f = crate::files::TABLE.iter().find(|e| e.0 == "close");
+            f.map_or(Ok(()), |e| (e.1)(c))
+        }
         19 => crate::events::eventfd(c),
         85 => crate::events::timerfd_create(c),
         86 => crate::events::timerfd_settime(c),
@@ -697,7 +701,27 @@ fn raw_syscall(c: &mut Cpu, n: u64, x: [u64; 6]) -> R {
             std::thread::yield_now();
             reti(c, 0)
         }
-        _ => fail(c, ENOSYS),
+        // Runtimes report fatal errors with write(2, ...).
+        64 if x[0] <= 2 => {
+            let t: Vec<u8> = (0..x[2].min(4096)).map(|i| read::<u8>(x[1] + i)).collect();
+            let t = String::from_utf8_lossy(&t);
+            rt_log(6, "stderr", t.trim_end());
+            ret(c, x[2])
+        }
+        _ => {
+            static SEEN: Mutex<Vec<u64>> = Mutex::new(Vec::new());
+            let mut l = SEEN.lock().unwrap_or_else(|e| e.into_inner());
+            if !l.contains(&n) {
+                l.push(n);
+                rt_log(
+                    5,
+                    "droine-native",
+                    &format!("system call {n}: not implemented"),
+                );
+            }
+            drop(l);
+            fail(c, ENOSYS)
+        }
     }
 }
 fn clock_gettime(c: &mut Cpu) -> R {
@@ -1339,7 +1363,11 @@ fn pthread_create(c: &mut Cpu) -> R {
                     0
                 }
                 Err(e) => {
-                    rt_log(7, "droine-native", &format!("thread ended: {e}"));
+                    rt_log(
+                        7,
+                        "droine-native",
+                        &format!("thread ended: {}", crate::bridge::describe(&e)),
+                    );
                     std::process::exit(1)
                 }
             };

@@ -17,7 +17,7 @@ public class Complete {
     static final int API = Opcodes.ASM8, PUB = Opcodes.ACC_PUBLIC, PROT = Opcodes.ACC_PROTECTED;
     /** Copied as they are, unless Droine has the class. */
     static final List<String> COPY = List.of(
-        "org/json/", "android/widget/GridLayout", "android/widget/ViewAnimator", "android/widget/ViewFlipper", "android/widget/ViewSwitcher", "android/widget/TextSwitcher", "android/widget/ImageSwitcher", "com/android/internal/util/StringPool", "com/android/internal/util/XmlUtils", "com/android/internal/util/function/LongObjPredicate", "com/android/net/module/util/Inet4AddressUtils", "com/google/android/collect/Sets", "libcore/internal/StringPool", "android/media/AudioFocusRequest", "android/media/PlaybackParams", "android/media/MediaDescription", "android/media/session/PlaybackState", "android/audio/policy/configuration/V7_0/AudioUsage", "android/database/DatabaseUtils", "android/database/CursorJoiner", "android/database/CursorIndexOutOfBoundsException", "android/database/DefaultDatabaseErrorHandler", "android/database/DatabaseErrorHandler", "android/provider/ContactsContract", "android/provider/MediaStore", "android/provider/CalendarContract", "android/provider/CallLog", "android/provider/Telephony", "android/provider/BaseColumns", "android/provider/OpenableColumns", "android/provider/DocumentsContract", "android/provider/UserDictionary", "android/provider/Browser", "android/provider/AlarmClock", "android/provider/BlockedNumberContract", "android/provider/VoicemailContract", "android/provider/SyncStateContract", "android/os/VibrationEffect", "android/os/vibrator/", "android/view/InputEventConsistencyVerifier", "org/apache/http/", "android/system/StructStat", "android/system/StructUtsname", "android/system/ErrnoException", "android/system/StructTimespec", "android/os/ConditionVariable", "android/os/CountDownTimer", "android/util/Half", "android/util/Spline", "android/util/ExceptionUtils", "android/os/ParcelUuid", "android/os/TokenWatcher", "android/net/UrlQuerySanitizer", "android/net/MailTo", "android/net/ParseException", "android/view/GestureDetector", "android/view/ScaleGestureDetector", "android/widget/Filter", "android/widget/SimpleAdapter", "android/widget/HeaderViewListAdapter", "android/widget/CursorAdapter", "android/widget/ResourceCursorAdapter", "android/widget/SimpleCursorAdapter", "android/widget/CursorFilter", "android/media/MediaFormat", "android/media/AudioFormat", "android/media/AudioAttributes", "android/content/SyncResult", "android/content/SyncStats", "android/accounts/Account", "android/view/TouchDelegate", "android/view/Gravity", "android/graphics/Rect", "android/graphics/RectF", "android/widget/OverScroller", "android/widget/Scroller", "com/android/internal/R$styleable", "android/util/XmlPullAttributes", "org/xmlpull/", "com/android/org/kxml2/", "android/util/SparseArray", "android/util/SparseIntArray", "android/util/SparseBooleanArray", "android/util/SparseLongArray",
+        "org/json/", "android/graphics/ColorSpace", "android/graphics/text/LineBreakConfig", "android/view/autofill/AutofillId", "android/widget/GridLayout", "android/widget/ViewAnimator", "android/widget/ViewFlipper", "android/widget/ViewSwitcher", "android/widget/TextSwitcher", "android/widget/ImageSwitcher", "com/android/internal/util/StringPool", "com/android/internal/util/XmlUtils", "com/android/internal/util/function/LongObjPredicate", "com/android/net/module/util/Inet4AddressUtils", "com/google/android/collect/Sets", "libcore/internal/StringPool", "android/media/AudioFocusRequest", "android/media/PlaybackParams", "android/media/MediaDescription", "android/media/session/PlaybackState", "android/audio/policy/configuration/V7_0/AudioUsage", "android/database/DatabaseUtils", "android/database/CursorJoiner", "android/database/CursorIndexOutOfBoundsException", "android/database/DefaultDatabaseErrorHandler", "android/database/DatabaseErrorHandler", "android/provider/ContactsContract", "android/provider/MediaStore", "android/provider/CalendarContract", "android/provider/CallLog", "android/provider/Telephony", "android/provider/BaseColumns", "android/provider/OpenableColumns", "android/provider/DocumentsContract", "android/provider/UserDictionary", "android/provider/Browser", "android/provider/AlarmClock", "android/provider/BlockedNumberContract", "android/provider/VoicemailContract", "android/provider/SyncStateContract", "android/os/VibrationEffect", "android/os/vibrator/", "android/view/InputEventConsistencyVerifier", "org/apache/http/", "android/system/StructStat", "android/system/StructUtsname", "android/system/ErrnoException", "android/system/StructTimespec", "android/os/ConditionVariable", "android/os/CountDownTimer", "android/util/Half", "android/util/Spline", "android/util/ExceptionUtils", "android/os/ParcelUuid", "android/os/TokenWatcher", "android/net/UrlQuerySanitizer", "android/net/MailTo", "android/net/ParseException", "android/view/GestureDetector", "android/view/ScaleGestureDetector", "android/widget/Filter", "android/widget/SimpleAdapter", "android/widget/HeaderViewListAdapter", "android/widget/CursorAdapter", "android/widget/ResourceCursorAdapter", "android/widget/SimpleCursorAdapter", "android/widget/CursorFilter", "android/media/MediaFormat", "android/media/AudioFormat", "android/media/AudioAttributes", "android/content/SyncResult", "android/content/SyncStats", "android/accounts/Account", "android/view/TouchDelegate", "android/view/Gravity", "android/graphics/Rect", "android/graphics/RectF", "android/widget/OverScroller", "android/widget/Scroller", "com/android/internal/R$styleable", "android/util/XmlPullAttributes", "org/xmlpull/", "com/android/org/kxml2/", "android/util/SparseArray", "android/util/SparseIntArray", "android/util/SparseBooleanArray", "android/util/SparseLongArray",
         "android/util/LongSparse", "android/util/ArrayMap", "android/util/ArraySet", "android/util/MapCollections", "android/util/ContainerHelpers", "android/util/Base64",
         "android/util/Json", "android/util/MalformedJson", "android/util/Pair", "android/util/Size", "android/util/Rational", "android/util/Range", "android/util/Patterns",
         "android/util/Property", "android/util/ReflectiveProperty", "android/util/IntProperty", "android/util/FloatProperty", "android/util/MathUtils", "android/util/AndroidRuntimeException", "android/util/AndroidException",
@@ -49,7 +49,7 @@ public class Complete {
 
     /** Superclasses with a usable no-argument constructor. */
     static final Set<String> OPEN = new HashSet<>(Set.of("java/lang/Object"));
-    static final Set<String> LENIENT = Set.of("android/view/PointerIcon", "android/graphics/SurfaceTexture", "android/view/Surface", "android/app/job/JobInfo", "android/app/job/JobInfo$Builder", "android/os/Debug$MemoryInfo", "android/telephony/cdma/CdmaCellLocation", "android/webkit/WebSettings", "android/webkit/WebStorage", "android/webkit/WebViewDatabase", "android/webkit/GeolocationPermissions", "android/os/Trace", "android/net/TrafficStats", "android/os/Debug", "android/os/Vibrator", "android/os/VibratorManager", "android/view/Display", "android/util/EventLog", "android/app/job/JobScheduler");
+    static final Set<String> LENIENT = Set.of("android/view/PointerIcon", "android/media/ExifInterface", "android/graphics/SurfaceTexture", "android/view/Surface", "android/app/job/JobInfo", "android/app/job/JobInfo$Builder", "android/os/Debug$MemoryInfo", "android/telephony/cdma/CdmaCellLocation", "android/webkit/WebSettings", "android/webkit/WebStorage", "android/webkit/WebViewDatabase", "android/webkit/GeolocationPermissions", "android/os/Trace", "android/net/TrafficStats", "android/os/Debug", "android/os/Vibrator", "android/os/VibratorManager", "android/view/Display", "android/util/EventLog", "android/app/job/JobScheduler");
     /** Logs once and answers with nothing: 0, false, null, or an empty list or array. */
     static void lenient(ClassNode c, MethodNode m, boolean manager) {
         InsnList l = m.instructions;
@@ -187,10 +187,18 @@ public class Complete {
         for (var e : aosp.entrySet()) {
             String n = e.getKey();
             if (mine.containsKey(n)) continue;
-            if (starts(COPY, n) && !starts(NOT, n)) {
+            if (starts(COPY, n) && !starts(NOT, n) || starts(SCOPE, n) && isEnum(n, aosp)) {
                 ClassNode k = read(e.getValue(), 0);
                 // Its native lookups are a fast path with reflection as the fallback.
                 if (n.equals("android/animation/PropertyValuesHolder")) for (MethodNode m : k.methods) if ((m.access & Opcodes.ACC_NATIVE) != 0) noMethod(m);
+                // Its native twin is only for drawing.
+                if (n.startsWith("android/graphics/ColorSpace")) for (MethodNode m : k.methods) if ((m.access & Opcodes.ACC_NATIVE) != 0) {
+                    m.access &= ~Opcodes.ACC_NATIVE;
+                    m.instructions.add(new InsnNode(Opcodes.LCONST_0));
+                    m.instructions.add(new InsnNode(Opcodes.LRETURN));
+                    m.maxStack = 2;
+                    m.maxLocals = Type.getArgumentsAndReturnSizes(m.desc) >> 2;
+                }
                 out.put(n, write(k));
                 copied++;
                 continue;
@@ -255,6 +263,16 @@ public class Complete {
         System.out.println(mine.size() + " own classes, " + copied + " copied, " + stubs + " stub classes, " + members + " stub members");
     }
     /** Reflection over a class fails if one of its members mentions a type that does not exist. */
+    /** Enums, and constants of them with bodies, work as they are. */
+    static boolean isEnum(String n, Map<String, byte[]> aosp) {
+        ClassReader r = new ClassReader(aosp.get(n));
+        if ("java/lang/Enum".equals(r.getSuperName())) return true;
+        byte[] up = r.getSuperName() == null ? null : aosp.get(r.getSuperName());
+        // Their anonymous helpers too.
+        byte[] outer = n.matches(".*[$][0-9]+") ? aosp.get(n.substring(0, n.lastIndexOf('$'))) : null;
+        if (outer != null && "java/lang/Enum".equals(new ClassReader(outer).getSuperName())) return true;
+        return up != null && "java/lang/Enum".equals(new ClassReader(up).getSuperName());
+    }
     static void placeholders(Map<String, byte[]> out, Map<String, byte[]> aosp) {
         Set<String> need = new TreeSet<>();
         for (byte[] b : out.values()) {

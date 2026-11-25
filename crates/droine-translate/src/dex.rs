@@ -220,6 +220,8 @@ pub struct Method {
     pub code: Option<Code>,
     /// Annotations.
     pub annotations: Vec<Annotation>,
+    /// Annotations of the parameters; empty if there are none.
+    pub parameters: Vec<Vec<Annotation>>,
 }
 
 /// Class definition.
@@ -625,6 +627,7 @@ impl Parser<'_> {
                         access,
                         code: (off != 0).then(|| self.code(off)).transpose()?,
                         annotations: vec![],
+                        parameters: vec![],
                     });
                 }
             }
@@ -638,7 +641,7 @@ impl Parser<'_> {
         if ann != 0 {
             let mut r = self.rd(ann as usize);
             let cls = r.u32()? as usize;
-            let (nf, nm, _np) = (r.u32()?, r.u32()?, r.u32()?);
+            let (nf, nm, np) = (r.u32()?, r.u32()?, r.u32()?);
             c.annotations = self.annotation_set(cls)?;
             for _ in 0..nf {
                 let (i, off) = (r.u32()?, r.u32()? as usize);
@@ -650,6 +653,17 @@ impl Parser<'_> {
                 let (i, off) = (r.u32()?, r.u32()? as usize);
                 if let Some(m) = c.methods.iter_mut().find(|m| m.idx == i) {
                     m.annotations = self.annotation_set(off)?;
+                }
+            }
+            for _ in 0..np {
+                let (i, off) = (r.u32()?, r.u32()? as usize);
+                if let Some(m) = c.methods.iter_mut().find(|m| m.idx == i) {
+                    let mut l = self.rd(off);
+                    // Methods have at most 255 parameters.
+                    let n = l.u32()?.min(255);
+                    m.parameters = (0..n)
+                        .map(|_| self.annotation_set(l.u32()? as usize))
+                        .collect::<R<_>>()?;
                 }
             }
         }

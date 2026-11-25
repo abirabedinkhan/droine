@@ -75,7 +75,7 @@ final class ContextImpl extends Context {
     /** A generated manager. Its methods log and answer with nothing. */
     private static Object generated(String n) {
         String cls = NAMES.get(n);
-        if (cls == null || n.equals("autofill") || n.equals("fingerprint")) { Log.w("droine", "getSystemService(\"" + n + "\"): not available"); return null; }
+        if (cls == null || n.equals("fingerprint")) { Log.w("droine", "getSystemService(\"" + n + "\"): not available"); return null; }
         try {
             return dev.droine.rt.UnsupportedError.instance(Class.forName(cls));
         } catch (ClassNotFoundException e) {

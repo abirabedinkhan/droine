@@ -7,15 +7,16 @@ import java.util.concurrent.atomic.AtomicInteger;
 /** ARGB bitmap. Pixels live in Java and are uploaded to the renderer when drawn. */
 public final class Bitmap {
     public enum Config { ALPHA_8, RGB_565, ARGB_4444, ARGB_8888, RGBA_F16, HARDWARE }
-    public enum CompressFormat { JPEG, PNG, WEBP }
+    public enum CompressFormat { JPEG, PNG, WEBP, WEBP_LOSSY, WEBP_LOSSLESS }
     private static final AtomicInteger IDS = new AtomicInteger(1);
     private static final java.lang.ref.Cleaner CLEANER = java.lang.ref.Cleaner.create();
-    private final int w, h, id = IDS.getAndIncrement();
-    private final int[] px;
+    private final int id = IDS.getAndIncrement();
+    private int w, h, capacity;
+    private int[] px;
     private boolean dirty = true, recycled;
     private Bitmap(int w, int h, int[] p) {
         if (w <= 0 || h <= 0) throw new IllegalArgumentException("width and height must be > 0");
-        this.w = w; this.h = h; px = p;
+        this.w = w; this.h = h; px = p; capacity = p.length * 4;
         int n = id;
         CLEANER.register(this, () -> Native.freeImage(n));
     }
@@ -63,7 +64,18 @@ public final class Bitmap {
     public Bitmap copy(Config c, boolean m) { sync(); return new Bitmap(w, h, px.clone()); }
     public void recycle() { recycled = true; }
     public boolean isRecycled() { return recycled; }
-    public boolean compress(CompressFormat f, int q, OutputStream o) { throw new dev.droine.rt.UnsupportedError("Bitmap.compress", "no encoder"); }
+    public boolean compress(CompressFormat f, int q, OutputStream o) {
+        if (q < 0 || q > 100) throw new IllegalArgumentException("quality must be 0..100");
+        sync();
+        byte[] b = Native.encodeImage(w, h, px, Math.min(2, f.ordinal()), q);
+        if (b == null) return false;
+        try {
+            o.write(b);
+            return true;
+        } catch (java.io.IOException e) {
+            return false;
+        }
+    }
     public static Bitmap createBitmap(int w, int h, Config c, boolean alpha) { return createBitmap(w, h, c); }
     public static Bitmap createBitmap(android.util.DisplayMetrics m, int w, int h, Config c) { return createBitmap(w, h, c); }
     public static Bitmap createBitmap(int[] p, int off, int stride, int w, int h, Config c) { int[] o = new int[w * h]; for (int j = 0; j < h; j++) System.arraycopy(p, off + j * stride, o, j * w, w); return new Bitmap(w, h, o); }
@@ -72,10 +84,34 @@ public final class Bitmap {
         Bitmap b = x == 0 && y == 0 && w == s.w && h == s.h ? s : createBitmap(s, x, y, w, h);
         return m == null || m.isIdentity() ? b : createScaledBitmap(b, Math.max(1, Math.round(w * Math.abs(m.a == 0 ? 1 : m.a))), Math.max(1, Math.round(h * Math.abs(m.d == 0 ? 1 : m.d))), f);
     }
-    public int getAllocationByteCount() { return getByteCount(); }
+    public int getAllocationByteCount() { return capacity; }
+    /** Changes the size; the pixels are undefined afterwards, as on Android. */
+    public void reconfigure(int nw, int nh, Config c) { take(nw, nh, new int[nw * nh]); }
+    public void setWidth(int n) { reconfigure(n, h, null); }
+    public void setHeight(int n) { reconfigure(w, n, null); }
+    public void setConfig(Config c) {}
+    /** Host hook: becomes another bitmap's content. */
+    Bitmap take(int nw, int nh, int[] p) {
+        if (nw <= 0 || nh <= 0) throw new IllegalArgumentException("width and height must be > 0");
+        sync();
+        w = nw;
+        h = nh;
+        px = p;
+        capacity = Math.max(capacity, p.length * 4);
+        dirty = true;
+        return this;
+    }
+    Bitmap into(Bitmap o) { sync(); return o.take(w, h, px); }
     public int getRowBytes() { return w * 4; }
     public void setDensity(int d) {}
     public void setHasAlpha(boolean b) {}
+    public static Bitmap createBitmap(int w, int h, Config c, boolean alpha, ColorSpace s) { return createBitmap(w, h, c); }
+    public static Bitmap createBitmap(android.util.DisplayMetrics m, int w, int h, Config c, boolean alpha, ColorSpace s) { return createBitmap(w, h, c); }
+    public static Bitmap createBitmap(android.util.DisplayMetrics m, int[] p, int w, int h, Config c) { return createBitmap(p, w, h, c); }
+    public static Bitmap createBitmap(android.util.DisplayMetrics m, int[] p, int off, int stride, int w, int h, Config c) { return createBitmap(p, off, stride, w, h, c); }
+    public Bitmap asShared() { return this; }
+    public ColorSpace getColorSpace() { return ColorSpace.get(ColorSpace.Named.SRGB); }
+    public void setColorSpace(ColorSpace s) {}
     public void prepareToDraw() {}
     public boolean isPremultiplied() { return true; }
     public int getGenerationId() { return id; }

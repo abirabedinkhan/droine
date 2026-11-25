@@ -81,6 +81,13 @@ public class Paint {
     public float getTextSkewX() { return 0; }
     public float getLetterSpacing() { return 0; }
     private Xfermode xfer;
+    private BlendMode blend;
+    public void setBlendMode(BlendMode m) { blend = m; xfer = m == null ? null : m.getXfermode(); }
+    public BlendMode getBlendMode() {
+        if (blend != null && xfer == blend.getXfermode()) return blend;
+        for (BlendMode m : BlendMode.values()) if (xfer instanceof PorterDuffXfermode p && BlendMode.blendModeToPorterDuffMode(m) == p.mode) return m;
+        return null;
+    }
     public Xfermode getXfermode() { return xfer; }
     public Xfermode setXfermode(Xfermode x) { return xfer = x; }
     /** Ordinal of the Porter-Duff mode. */

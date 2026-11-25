@@ -104,6 +104,7 @@ final class FrameworkRes {
     static boolean isDark(int id) { return style(id).startsWith("Theme") && !style(id).contains("Light") && !style(id).contains("DayNight"); }
     static boolean hasBar(int id) { String s = style(id); return !s.contains("NoActionBar") && !s.contains("NoTitleBar") && !s.contains("Dialog") && !s.contains("Panel"); }
     private static TypedValue color(int c) { return new TypedValue(TypedValue.TYPE_INT_COLOR_ARGB8, c, null); }
+    private static TypedValue dp(int n) { return new TypedValue(TypedValue.TYPE_DIMENSION, n << 8 | TypedValue.COMPLEX_UNIT_DIP, null); }
     static TypedValue themeAttr(int a, boolean dark) {
         if (a == android.R.attr.colorPrimary) return color(0xff2b5f75);
         if (a == android.R.attr.colorPrimaryDark) return color(0xff1d4352);
@@ -113,6 +114,12 @@ final class FrameworkRes {
         if (a == android.R.attr.textColorSecondary) return color(dark ? 0xffb8c0c4 : 0xff5b656a);
         if (a == android.R.attr.textColorHint) return color(0xff8a9499);
         if (a == android.R.attr.windowBackground || a == android.R.attr.colorBackground) return color(dark ? 0xff15191b : 0xfffafbfb);
+        if (a == android.R.attr.listPreferredItemHeight) return dp(64);
+        if (a == android.R.attr.listPreferredItemHeightSmall) return dp(48);
+        if (a == android.R.attr.listPreferredItemHeightLarge) return dp(80);
+        if (a == android.R.attr.listPreferredItemPaddingLeft || a == android.R.attr.listPreferredItemPaddingRight || a == android.R.attr.listPreferredItemPaddingStart || a == android.R.attr.listPreferredItemPaddingEnd) return dp(16);
+        if (a == android.R.attr.actionBarSize) return dp(56);
+        if (a == android.R.attr.disabledAlpha) return new TypedValue(TypedValue.TYPE_FLOAT, Float.floatToIntBits(.3f), null);
         return null;
     }
 }

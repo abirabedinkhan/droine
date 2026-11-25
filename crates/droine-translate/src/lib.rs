@@ -402,6 +402,21 @@ fn class(
             a.add(&mut cw.pool, "Code", &body)?;
         }
         common(d, &mut cw, &mut a, &m.annotations)?;
+        if m.parameters.iter().flatten().any(|x| x.visibility == 1) {
+            // Reflection expects an entry for every parameter.
+            let n = r.proto.params.len().min(255);
+            let mut b = Buf::default();
+            b.u1(n as u8);
+            for i in 0..n {
+                let l = m.parameters.get(i).map_or(&[][..], |x| x);
+                let l: Vec<_> = l.iter().filter(|x| x.visibility == 1).collect();
+                b.u2(l.len() as u16);
+                for x in l {
+                    annotation(d, &mut cw, &mut b, x)?;
+                }
+            }
+            a.add(&mut cw.pool, "RuntimeVisibleParameterAnnotations", &b.0)?;
+        }
         if let Some(Enc::Array(v)) =
             system(d, &m.annotations, "Throws;").and_then(|x| elem(d, x, "value"))
         {
