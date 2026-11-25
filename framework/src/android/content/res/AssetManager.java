@@ -15,6 +15,11 @@ public final class AssetManager {
         if (b == null) throw new FileNotFoundException(path);
         return new ByteArrayInputStream(b);
     }
+    public AssetFileDescriptor openFd(String path) throws IOException {
+        byte[] b = Native.readEntry("assets/" + norm(path));
+        if (b == null) throw new FileNotFoundException(path);
+        return AssetFileDescriptor.of("assets/" + norm(path), b);
+    }
     public InputStream open(String path, int mode) throws IOException { return open(path); }
     public String[] list(String path) throws IOException {
         String s = Native.listEntries(path.isEmpty() ? "assets/" : "assets/" + norm(path) + "/");

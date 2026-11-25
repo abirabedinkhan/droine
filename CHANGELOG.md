@@ -1,6 +1,8 @@
 # Changelog
 
 ## Unreleased
+- Added: `TableLayout`, `GridLayout`, `GridView`, `Chronometer`, `AutoCompleteTextView`, view switchers, file and asset descriptors; surface, texture and OpenGL views take their place but stay empty.
+- Fixed: preferences keep control characters and unpaired surrogates, and files with them can be read.
 - Added: `timerfd`, `ALooper` descriptors in message loops, `X509TrustManagerExtensions`; Cronet runs.
 - Fixed: reflection over framework classes that mention hidden types.
 - Added: `Layout`, `StaticLayout`, `BoringLayout`, `DynamicLayout`, `TextView.getLayout`, `AbsListView` with headers, footers and scroll events, `HorizontalScrollView`, date and time formatting, single-task activities, the whole menu and compiled-XML interfaces.

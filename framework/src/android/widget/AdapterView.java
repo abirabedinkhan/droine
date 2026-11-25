@@ -15,6 +15,8 @@ public abstract class AdapterView<T extends Adapter> extends ViewGroup {
     OnItemClickListener itemClick;
     OnItemLongClickListener itemLong;
     OnItemSelectedListener itemSelected;
+    public AdapterView(Context c) { super(c); }
+    public AdapterView(Context c, AttributeSet a) { super(c, a); }
     public AdapterView(Context c, AttributeSet a, int d) { super(c, a, d); }
     public abstract T getAdapter();
     public abstract void setAdapter(T a);

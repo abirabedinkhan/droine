@@ -154,6 +154,16 @@ public class Resources {
         if (b == null) throw new NotFoundException("File " + path);
         return new XmlBlockParser(b, this);
     }
+    public AssetFileDescriptor openRawResourceFd(int id) {
+        String path = resolve(id, null).string.toString();
+        byte[] b = Native.readEntry(path);
+        if (b == null) throw missing(id);
+        try {
+            return AssetFileDescriptor.of(path, b);
+        } catch (java.io.IOException e) {
+            throw (NotFoundException) new NotFoundException("File " + path).initCause(e);
+        }
+    }
     public InputStream openRawResource(int id) {
         byte[] b = Native.readEntry(resolve(id, null).string.toString());
         if (b == null) throw missing(id);

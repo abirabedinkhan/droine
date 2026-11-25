@@ -8,8 +8,6 @@ import java.io.File;
 import java.nio.file.Files;
 import java.nio.file.StandardCopyOption;
 import java.util.*;
-import javax.xml.parsers.DocumentBuilderFactory;
-import org.w3c.dom.*;
 
 /** Preferences stored in Android's XML map format. */
 final class SharedPreferencesImpl implements SharedPreferences {
@@ -24,31 +22,82 @@ final class SharedPreferencesImpl implements SharedPreferences {
         file = f;
         if (!f.exists()) return;
         try {
-            DocumentBuilderFactory dbf = DocumentBuilderFactory.newInstance();
-            dbf.setFeature("http://apache.org/xml/features/disallow-doctype-decl", true);
-            NodeList l = dbf.newDocumentBuilder().parse(f).getDocumentElement().getChildNodes();
-            for (int i = 0; i < l.getLength(); i++) {
-                if (!(l.item(i) instanceof Element e)) continue;
-                String v = e.getAttribute("value");
-                map.put(e.getAttribute("name"), switch (e.getTagName()) {
-                    case "int" -> Integer.valueOf(v);
-                    case "long" -> Long.valueOf(v);
-                    case "float" -> Float.valueOf(v);
-                    case "boolean" -> Boolean.valueOf(v);
-                    case "set" -> {
-                        Set<String> s = new LinkedHashSet<>();
-                        NodeList c = e.getElementsByTagName("string");
-                        for (int k = 0; k < c.getLength(); k++) s.add(c.item(k).getTextContent());
-                        yield s;
-                    }
-                    default -> e.getTextContent();
-                });
-            }
+            parse(new String(Files.readAllBytes(f.toPath()), java.nio.charset.StandardCharsets.UTF_8));
         } catch (Exception e) {
             Log.e("SharedPreferences", "cannot read " + f, e);
         }
     }
-    private static String esc(Object o) { return o.toString().replace("&", "&amp;").replace("<", "&lt;").replace(">", "&gt;").replace("\"", "&quot;").replace("\n", "&#10;").replace("\r", "&#13;"); }
+    /** Reads the map. Unlike XML parsers it takes every character, because apps store binary text. */
+    private void parse(String s) {
+        String name = null;
+        Set<String> set = null;
+        for (int i = s.indexOf('<'); i >= 0; ) {
+            int end = s.indexOf('>', i);
+            if (end < 0) throw new IllegalStateException("cut off");
+            String tag = s.substring(i + 1, end);
+            boolean empty = tag.endsWith("/");
+            int next = s.indexOf('<', end);
+            String kind = tag.split("[ /]", 2)[0];
+            switch (kind) {
+                case "string" -> {
+                    String t = empty ? "" : unesc(s.substring(end + 1, next));
+                    if (set != null) set.add(t); else map.put(attr(tag, "name"), t);
+                }
+                case "set" -> {
+                    name = attr(tag, "name");
+                    map.put(name, set = new LinkedHashSet<>());
+                    if (empty) set = null;
+                }
+                case "int" -> map.put(attr(tag, "name"), Integer.valueOf(attr(tag, "value")));
+                case "long" -> map.put(attr(tag, "name"), Long.valueOf(attr(tag, "value")));
+                case "float" -> map.put(attr(tag, "name"), Float.valueOf(attr(tag, "value")));
+                case "boolean" -> map.put(attr(tag, "name"), Boolean.valueOf(attr(tag, "value")));
+                default -> { if (tag.equals("/set")) set = null; }
+            }
+            i = next;
+        }
+    }
+    private static String attr(String tag, String n) {
+        int i = tag.indexOf(" " + n + "=\"");
+        if (i < 0) throw new IllegalStateException("no " + n);
+        i += n.length() + 3;
+        return unesc(tag.substring(i, tag.indexOf('"', i)));
+    }
+    private static String unesc(String s) {
+        if (s.indexOf('&') < 0) return s;
+        StringBuilder o = new StringBuilder();
+        for (int i = 0; i < s.length(); i++) {
+            int e = s.charAt(i) == '&' ? s.indexOf(';', i) : -1;
+            if (e < 0) { o.append(s.charAt(i)); continue; }
+            String n = s.substring(i + 1, e);
+            switch (n) {
+                case "amp" -> o.append('&');
+                case "lt" -> o.append('<');
+                case "gt" -> o.append('>');
+                case "quot" -> o.append('"');
+                case "apos" -> o.append('\'');
+                default -> o.appendCodePoint(n.startsWith("#x") ? Integer.parseInt(n.substring(2), 16) : Integer.parseInt(n.substring(1)));
+            }
+            i = e;
+        }
+        return o.toString();
+    }
+    private static String esc(Object v) {
+        String s = v.toString();
+        StringBuilder o = new StringBuilder();
+        for (int i = 0; i < s.length(); i++) {
+            char c = s.charAt(i);
+            boolean pair = Character.isHighSurrogate(c) && i + 1 < s.length() && Character.isLowSurrogate(s.charAt(i + 1));
+            if (c == '&') o.append("&amp;");
+            else if (c == '<') o.append("&lt;");
+            else if (c == '>') o.append("&gt;");
+            else if (c == '"') o.append("&quot;");
+            else if (pair) o.append(c).append(s.charAt(++i));
+            else if (c < ' ' || Character.isSurrogate(c) || c >= 0xfffe) o.append("&#").append((int) c).append(';');
+            else o.append(c);
+        }
+        return o.toString();
+    }
     private synchronized boolean save() {
         StringBuilder s = new StringBuilder("<?xml version='1.0' encoding='utf-8' standalone='yes' ?>\n<map>\n");
         map.forEach((k, v) -> {

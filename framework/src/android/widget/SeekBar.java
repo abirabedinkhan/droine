@@ -5,7 +5,7 @@ import android.graphics.*;
 import android.util.AttributeSet;
 import android.view.MotionEvent;
 
-public class SeekBar extends ProgressBar {
+public class SeekBar extends AbsSeekBar {
     public interface OnSeekBarChangeListener {
         void onProgressChanged(SeekBar s, int p, boolean user);
         void onStartTrackingTouch(SeekBar s);

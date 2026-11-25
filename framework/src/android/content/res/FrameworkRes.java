@@ -81,6 +81,8 @@ final class FrameworkRes {
         return java.util.Arrays.copyOf(b.array(), b.position());
     }
     static Object value(int id) {
+        // The gap between cells of a GridLayout.
+        if (id == 0x1050120) return new TypedValue(TypedValue.TYPE_DIMENSION, 8 << 8 | 1, null);
         if (id == android.R.integer.config_shortAnimTime) return new TypedValue(TypedValue.TYPE_INT_DEC, 200, null);
         if (id == android.R.integer.config_mediumAnimTime) return new TypedValue(TypedValue.TYPE_INT_DEC, 400, null);
         if (id == android.R.integer.config_longAnimTime) return new TypedValue(TypedValue.TYPE_INT_DEC, 500, null);
