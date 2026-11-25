@@ -41,6 +41,8 @@ pub struct Module {
     pub syms: HashMap<String, u64>,
     /// TLS template: address, file size, memory size.
     pub tls: Option<(u64, u64, u64)>,
+    /// Names of the libraries it depends on.
+    pub needed: Vec<String>,
 }
 
 #[derive(Default)]
@@ -70,6 +72,23 @@ pub fn modules() -> Vec<Arc<Module>> {
 /// Finds an exported symbol in any loaded module.
 pub fn find(name: &str) -> Option<u64> {
     lock().list.iter().find_map(|m| m.syms.get(name).copied())
+}
+/// A module and what it depends on, nearest first.
+fn scope(m: &Arc<Module>) -> Vec<Arc<Module>> {
+    let l = lock();
+    let mut v = vec![m.clone()];
+    let mut i = 0;
+    while i < v.len() {
+        for n in v[i].needed.clone() {
+            if let Some(d) = l.list.iter().find(|m| m.name == n) {
+                if !v.iter().any(|x| Arc::ptr_eq(x, d)) {
+                    v.push(d.clone());
+                }
+            }
+        }
+        i += 1;
+    }
+    v
 }
 /// Module containing an address.
 pub fn module_at(a: u64) -> Option<Arc<Module>> {
@@ -278,6 +297,10 @@ pub fn load(path: &Path) -> R<Arc<Module>> {
         }
     }
     let tls = ph.iter().find(|p| p.0 == 7).map(|p| (base + p.2, p.3, p.4));
+    let needed: Vec<String> = needed
+        .into_iter()
+        .map(|n| img.str(strtab + n).ok_or_else(|| bad(t)))
+        .collect::<R<_>>()?;
     let m = Arc::new(Module {
         name: name.clone(),
         base,
@@ -285,6 +308,7 @@ pub fn load(path: &Path) -> R<Arc<Module>> {
         phdr: (base + pho as u64, phn as u16),
         syms,
         tls,
+        needed: needed.clone(),
     });
     // TLS descriptors identify modules by position, counted from 1.
     let module = {
@@ -293,7 +317,6 @@ pub fn load(path: &Path) -> R<Arc<Module>> {
         l.list.len() as u64
     };
     for n in needed {
-        let n = img.str(strtab + n).ok_or_else(|| bad(t))?;
         let file = in_dir(&n);
         if file.exists() {
             load(&file)?;
@@ -301,6 +324,8 @@ pub fn load(path: &Path) -> R<Arc<Module>> {
             return Err(LoadError::Dependency(name.clone(), n));
         }
     }
+    // Unrelated libraries do not provide symbols: an app may hold several C++ runtimes.
+    let scope = scope(&m);
     let resolve = |i: u64| -> Option<u64> {
         let s = symtab + i * 24;
         let (info, shndx, val) = (img.r8(s + 4)?, img.r16(s + 6)?, img.r64(s + 8)?);
@@ -311,11 +336,18 @@ pub fn load(path: &Path) -> R<Arc<Module>> {
             return Some(0);
         }
         let n = sym_name(i)?;
-        Some(match find(&n).or_else(|| libc::symbol(&n)) {
-            Some(a) => a,
-            None if info >> 4 == 2 => 0,
-            None => libc::missing_symbol(&n),
-        })
+        Some(
+            match scope
+                .iter()
+                .find_map(|m| m.syms.get(&n).copied())
+                .or_else(|| libc::symbol(&n))
+                .or_else(|| find(&n))
+            {
+                Some(a) => a,
+                None if info >> 4 == 2 => 0,
+                None => libc::missing_symbol(&n),
+            },
+        )
     };
     let reloc = |off: u64, info: u64, add: u64| -> R<()> {
         let sym = info >> 32;
