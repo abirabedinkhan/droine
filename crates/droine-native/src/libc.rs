@@ -689,6 +689,67 @@ pub fn syscall(c: &mut Cpu) -> R {
     }
     Ok(())
 }
+/// System calls that take the arguments of a library function.
+const RAW: &[(u64, &str)] = &[
+    (17, "getcwd"),
+    (20, "epoll_create1"),
+    (21, "epoll_ctl"),
+    (22, "epoll_wait"),
+    (23, "dup"),
+    (24, "dup3"),
+    (25, "fcntl"),
+    (29, "ioctl"),
+    (34, "mkdirat"),
+    (35, "unlinkat"),
+    (46, "ftruncate"),
+    (48, "faccessat"),
+    (56, "openat"),
+    (59, "pipe2"),
+    (61, "getdents64"),
+    (62, "lseek"),
+    (63, "read"),
+    (64, "write"),
+    (65, "readv"),
+    (66, "writev"),
+    (67, "pread64"),
+    (68, "pwrite64"),
+    (73, "ppoll"),
+    (78, "readlinkat"),
+    (79, "fstatat"),
+    (80, "fstat"),
+    (82, "fsync"),
+    (115, "clock_nanosleep"),
+    (160, "uname"),
+    (163, "getrlimit"),
+    (169, "gettimeofday"),
+    (173, "getppid"),
+    (174, "getuid"),
+    (175, "geteuid"),
+    (176, "getgid"),
+    (177, "getegid"),
+    (198, "socket"),
+    (199, "socketpair"),
+    (200, "bind"),
+    (201, "listen"),
+    (202, "accept"),
+    (203, "connect"),
+    (204, "getsockname"),
+    (205, "getpeername"),
+    (206, "sendto"),
+    (207, "recvfrom"),
+    (208, "setsockopt"),
+    (209, "getsockopt"),
+    (210, "shutdown"),
+    (211, "sendmsg"),
+    (212, "recvmsg"),
+    (215, "munmap"),
+    (216, "mremap"),
+    (222, "mmap"),
+    (226, "mprotect"),
+    (227, "msync"),
+    (242, "accept4"),
+    (261, "prlimit64"),
+];
 fn named(c: &mut Cpu, n: &str) -> R {
     match table().by_name.get(n) {
         Some(i) => (table().list[*i].1)(c),
@@ -779,6 +840,29 @@ fn raw_syscall(c: &mut Cpu, n: u64, x: [u64; 6]) -> R {
             let t = String::from_utf8_lossy(&t);
             rt_log(6, "stderr", t.trim_end());
             ret(c, x[2])
+        }
+        // Signals never arrive, so handlers and their stacks only need to be accepted.
+        132 => {
+            if x[1] != 0 {
+                fill(x[1], 0, 24);
+                write(x[1] + 8, &2u32.to_le_bytes());
+            }
+            ret(c, 0)
+        }
+        134 => {
+            if x[2] != 0 {
+                fill(x[2], 0, 32);
+            }
+            ret(c, 0)
+        }
+        93 => Err(Trap::ThreadExit(0)),
+        129..=131 => ret(c, 0),
+        _ if RAW
+            .iter()
+            .any(|r| r.0 == n && table().by_name.contains_key(r.1)) =>
+        {
+            let name = RAW.iter().find(|r| r.0 == n).map_or("", |r| r.1);
+            named(c, name)
         }
         _ => {
             static SEEN: Mutex<Vec<u64>> = Mutex::new(Vec::new());
