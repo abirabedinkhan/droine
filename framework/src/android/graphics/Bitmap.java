@@ -14,18 +14,23 @@ public final class Bitmap {
     private int w, h, capacity;
     private int[] px;
     private boolean dirty = true, recycled;
+    private static int[] room(int w, int h) {
+        if ((long) w * h * 4 > Integer.MAX_VALUE) throw new OutOfMemoryError("bitmap of " + w + " by " + h);
+        return new int[w * h];
+    }
     private Config config = Config.ARGB_8888;
     private int generation = id;
     /** Other formats than a mask are kept in full colour. */
     private Bitmap as(Config c) { if (c == Config.ALPHA_8) config = c; return this; }
     private Bitmap(int w, int h, int[] p) {
         if (w <= 0 || h <= 0) throw new IllegalArgumentException("width and height must be > 0");
+        if (p.length < (long) w * h) throw new ArrayIndexOutOfBoundsException();
         this.w = w; this.h = h; px = p; capacity = p.length * 4;
         int n = id;
         CLEANER.register(this, () -> Native.freeImage(n));
     }
     static Bitmap of(int[] d) { return new Bitmap(d[0], d[1], java.util.Arrays.copyOfRange(d, 2, d.length)); }
-    public static Bitmap createBitmap(int w, int h, Config c) { if (w <= 0 || h <= 0) throw new IllegalArgumentException("width and height must be > 0"); return new Bitmap(w, h, new int[w * h]).as(c); }
+    public static Bitmap createBitmap(int w, int h, Config c) { if (w <= 0 || h <= 0) throw new IllegalArgumentException("width and height must be > 0"); return new Bitmap(w, h, room(w, h)).as(c); }
     public static Bitmap createBitmap(int[] p, int w, int h, Config c) { return new Bitmap(w, h, p.clone()); }
     public static Bitmap createBitmap(Bitmap s) { return s; }
     public static Bitmap createBitmap(Bitmap s, int x, int y, int w, int h) {

@@ -55,6 +55,15 @@ pub fn register(env: &mut JNIEnv) -> jni::errors::Result<()> {
     env.register_native_methods(c, &list)
 }
 
+/// Number of pixels; 0 for sizes no image can have.
+fn pixels(w: jint, h: jint) -> usize {
+    let n = w.max(0) as usize * h.max(0) as usize;
+    if n > 1 << 29 {
+        0
+    } else {
+        n
+    }
+}
 fn st(env: &mut JNIEnv, s: &JString) -> String {
     env.get_string(s).map(Into::into).unwrap_or_default()
 }
@@ -106,7 +115,7 @@ extern "system" fn quit(_: JNIEnv, _: JClass) {
 }
 
 extern "system" fn put_image(env: JNIEnv, _: JClass, id: jint, w: jint, h: jint, px: JIntArray) {
-    let mut v = vec![0; (w.max(0) as usize) * (h.max(0) as usize)];
+    let mut v = vec![0; pixels(w, h)];
     if env.get_int_array_region(&px, 0, &mut v).is_err() {
         return;
     }
@@ -128,7 +137,7 @@ extern "system" fn rasterize(
     h: jint,
     px: JIntArray,
 ) {
-    let mut v = vec![0; (w.max(0) as usize) * (h.max(0) as usize)];
+    let mut v = vec![0; pixels(w, h)];
     let (Ok(list), Ok(()), Some(mut pm)) = (
         env.convert_byte_array(&list),
         env.get_int_array_region(&px, 0, &mut v),
@@ -255,7 +264,7 @@ extern "system" fn encode_image(
     format: jint,
     quality: jint,
 ) -> jbyteArray {
-    let mut v = vec![0; w.max(0) as usize * h.max(0) as usize];
+    let mut v = vec![0; pixels(w, h)];
     if env.get_int_array_region(&px, 0, &mut v).is_err() {
         return std::ptr::null_mut();
     }
@@ -269,6 +278,9 @@ extern "system" fn encode_image(
 fn encode(w: u32, h: u32, px: &[i32], format: i32, quality: i32) -> Option<Vec<u8>> {
     use image::codecs::{jpeg::JpegEncoder, png::PngEncoder, webp::WebPEncoder};
     use image::{ExtendedColorType as C, ImageEncoder};
+    if px.is_empty() || px.len() != w as usize * h as usize {
+        return None;
+    }
     let mut out = vec![];
     if format == 0 {
         // JPEG has no transparency: Android shows black behind it.

@@ -89,7 +89,7 @@ public abstract class ViewGroup extends View implements ViewParent, ViewManager 
     public void removeViewAt(int i) { take(i); requestLayout(); }
     private void take(int i) {
         View v = kids.remove(i);
-        if (target == v) target = null;
+        cancelTouch(v);
         if (v.hasFocus()) dev.droine.host.Screen.get().focus(null);
         v.dispatchDetachedFromWindow();
         v.parent = null;
@@ -185,8 +185,15 @@ public abstract class ViewGroup extends View implements ViewParent, ViewManager 
     protected boolean addViewInLayout(View v, int i, LayoutParams p, boolean noLayout) { insert(v, i, p); if (!noLayout) v.forceLayout(); return true; }
     protected void attachViewToParent(View v, int i, LayoutParams p) { v.parent = this; v.setLayoutParams(p); kids.add(i < 0 ? kids.size() : i, v); invalidate(); }
     protected void detachViewFromParent(View v) { int i = kids.indexOf(v); if (i >= 0) detachViewFromParent(i); }
-    protected void detachViewFromParent(int i) { View v = kids.remove(i); if (target == v) target = null; v.parent = null; }
-    protected void removeDetachedView(View v, boolean anim) { if (v.hasFocus()) dev.droine.host.Screen.get().focus(null); v.parent = null; v.dispatchDetachedFromWindow(); onViewRemoved(v); }
+    /** A press continues if the view comes back, as it does when a list is laid out again. */
+    protected void detachViewFromParent(int i) { View v = kids.remove(i); v.parent = null; }
+    private void cancelTouch(View v) {
+        if (target != v) return;
+        target = null;
+        MotionEvent e = MotionEvent.obtain(0, 0, MotionEvent.ACTION_CANCEL, 0, 0, 0);
+        v.dispatchTouchEvent(e);
+    }
+    protected void removeDetachedView(View v, boolean anim) { cancelTouch(v); if (v.hasFocus()) dev.droine.host.Screen.get().focus(null); v.parent = null; v.dispatchDetachedFromWindow(); onViewRemoved(v); }
     protected void cleanupLayoutState(View v) {}
     public void removeViewInLayout(View v) { int i = kids.indexOf(v); if (i >= 0) take(i); }
     public void removeViewsInLayout(int s, int n) { for (int i = 0; i < n; i++) take(s); }

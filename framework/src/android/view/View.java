@@ -239,8 +239,8 @@ public class View implements Drawable.Callback, KeyEvent.Callback {
     public final int getBottom() { return bottom; }
     public final int getWidth() { return right - left; }
     public final int getHeight() { return bottom - top; }
-    public final int getMeasuredWidth() { return mw; }
-    public final int getMeasuredHeight() { return mh; }
+    public final int getMeasuredWidth() { return mw & 0xffffff; }
+    public final int getMeasuredHeight() { return mh & 0xffffff; }
     public final int getScrollX() { return sx; }
     public final int getScrollY() { return sy; }
     public void scrollTo(int x, int y) { if (x != sx || y != sy) { int ox = sx, oy = sy; sx = x; sy = y; onScrollChanged(x, y, ox, oy); invalidate(); } }
@@ -269,7 +269,11 @@ public class View implements Drawable.Callback, KeyEvent.Callback {
     public static int resolveSize(int size, int spec) {
         return switch (MeasureSpec.getMode(spec)) { case MeasureSpec.EXACTLY -> MeasureSpec.getSize(spec); case MeasureSpec.AT_MOST -> Math.min(size, MeasureSpec.getSize(spec)); default -> size; };
     }
-    public static int resolveSizeAndState(int size, int spec, int state) { return resolveSize(size, spec); }
+    public static int resolveSizeAndState(int size, int spec, int state) {
+        int n = MeasureSpec.getSize(spec), mode = MeasureSpec.getMode(spec);
+        int r = mode == MeasureSpec.EXACTLY ? n : mode == MeasureSpec.AT_MOST && n < size ? n | 0x1000000 : size;
+        return r | state & 0xff000000;
+    }
     public void layout(int l, int t, int r, int b) {
         int ol = left, ot = top, or = right, ob = bottom;
         boolean changed = l != left || t != top || r != right || b != bottom;
@@ -301,6 +305,8 @@ public class View implements Drawable.Callback, KeyEvent.Callback {
         if (!attached || detaching) return;
         // Views still count as attached while they are told.
         detaching = true;
+        HANDLER.removeCallbacks(longPress);
+        if (pressed) setPressed(false);
         onDetachedFromWindow();
         if (attachListeners != null) for (var l : new java.util.ArrayList<>(attachListeners)) l.onViewDetachedFromWindow(this);
         detaching = attached = false;
@@ -547,7 +553,7 @@ public class View implements Drawable.Callback, KeyEvent.Callback {
     public static int combineMeasuredStates(int a, int b) { return a | b; }
     public final int getMeasuredWidthAndState() { return mw; }
     public final int getMeasuredHeightAndState() { return mh; }
-    public final int getMeasuredState() { return 0; }
+    public final int getMeasuredState() { return mw & 0xff000000 | mh >> 16 & 0xff00; }
     public int getBaseline() { return -1; }
     protected int[] onCreateDrawableState(int extra) { int[] s = getDrawableState(); return Arrays.copyOf(s, s.length + extra); }
     protected static int[] mergeDrawableStates(int[] base, int[] add) { int i = base.length; while (i > 0 && base[i - 1] == 0) i--; System.arraycopy(add, 0, base, i, Math.min(add.length, base.length - i)); return base; }
