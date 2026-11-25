@@ -934,6 +934,23 @@ impl Cpu {
                 _ => return Err(Trap::Undefined(w, 0)),
             };
             let lanes = (8 << q) >> size;
+            if sel == 1 {
+                // LD1 and ST1 move whole registers: lanes lie in memory as in the register.
+                let (sz, n) = (3 + q, 8u64 << q);
+                for k in 0..regs {
+                    let at = a.wrapping_add(k as u64 * n);
+                    if load {
+                        self.v[rg(k)] = self.ldv(at, sz)?;
+                    } else {
+                        self.stv(at, sz, self.v[rg(k)])?;
+                    }
+                }
+                if post {
+                    let off = if m == 31 { regs as u64 * n } else { self.r(m) };
+                    self.wsp(bits(w, 5, 5), base.wrapping_add(off));
+                }
+                return Ok(());
+            }
             let mut out = self.v;
             for rep in 0..regs {
                 if load {

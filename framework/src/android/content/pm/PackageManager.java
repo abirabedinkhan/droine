@@ -30,12 +30,12 @@ public class PackageManager {
         i.services = man.services.values().toArray(new ServiceInfo[0]);
         i.providers = man.providers.values().toArray(new ProviderInfo[0]);
         i.firstInstallTime = i.lastUpdateTime = new java.io.File(p("apk")).lastModified();
-        if ((f & (GET_SIGNATURES | GET_SIGNING_CERTIFICATES)) != 0) {
+        if ((f & (GET_SIGNATURES | 0x08000000)) != 0) {
             List<byte[]> c = dev.droine.host.ApkSignature.certificates(new java.io.File(p("apk")));
             Signature[] s = new Signature[c.size()];
             for (int k = 0; k < s.length; k++) s[k] = new Signature(c.get(k));
             if (s.length > 0 && (f & GET_SIGNATURES) != 0) i.signatures = s;
-            if (s.length > 0 && (f & GET_SIGNING_CERTIFICATES) != 0) i.signingInfo = new SigningInfo(s);
+            if (s.length > 0 && (f & 0x08000000) != 0) i.signingInfo = new SigningInfo(s);
         }
         return i;
     }

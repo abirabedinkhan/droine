@@ -105,7 +105,130 @@ fn fop2(a: u64, b: u64, dbl: bool, d: fn(f64, f64) -> f64, s: fn(f32, f32) -> f3
 fn fneg(a: u64, dbl: bool) -> u64 {
     a ^ if dbl { 1 << 63 } else { 1 << 31 }
 }
+/// # Safety
+/// The processor must have FMA.
+#[cfg(target_arch = "x86_64")]
+#[target_feature(enable = "fma")]
+unsafe fn fma_hw(a: u64, b: u64, c: u64, dbl: bool) -> u64 {
+    if dbl {
+        f64::from_bits(a)
+            .mul_add(f64::from_bits(b), f64::from_bits(c))
+            .to_bits()
+    } else {
+        f32::from_bits(a as u32)
+            .mul_add(f32::from_bits(b as u32), f32::from_bits(c as u32))
+            .to_bits() as u64
+    }
+}
+/// # Safety
+/// The processor must have FMA.
+#[cfg(target_arch = "x86_64")]
+#[target_feature(enable = "fma")]
+unsafe fn fma4(a: [f32; 4], b: [f32; 4], c: [f32; 4]) -> [f32; 4] {
+    std::array::from_fn(|i| a[i].mul_add(b[i], c[i]))
+}
+fn f4(v: u128) -> [f32; 4] {
+    std::array::from_fn(|i| f32::from_bits((v >> (32 * i)) as u32))
+}
+fn u4(v: [f32; 4]) -> u128 {
+    i4(v.map(f32::to_bits))
+}
+fn w4(v: u128) -> [u32; 4] {
+    std::array::from_fn(|i| (v >> (32 * i)) as u32)
+}
+fn i4(v: [u32; 4]) -> u128 {
+    v[0] as u128 | (v[1] as u128) << 32 | (v[2] as u128) << 64 | (v[3] as u128) << 96
+}
+fn h8(v: u128) -> [u16; 8] {
+    std::array::from_fn(|i| (v >> (16 * i)) as u16)
+}
+fn i8x(v: [u16; 8]) -> u128 {
+    let b: [u8; 16] = std::array::from_fn(|i| v[i / 2].to_le_bytes()[i % 2]);
+    u128::from_le_bytes(b)
+}
+/// The most common vector arithmetic, without the general lane code. False if `w` is another.
+#[inline(always)]
+fn fast(c: &mut Cpu, w: u32) -> bool {
+    if w & 0x8e20_0400 == 0x0e20_0400 && w & 0x1000_0000 == 0 {
+        let (n, m) = (c.v[bits(w, 5, 5) as usize], c.v[bits(w, 16, 5) as usize]);
+        let d = (w & 31) as usize;
+        let r = match w & 0xbfe0_fc00 {
+            0x0e20_d400 => u4(zip(f4(n), f4(m), |x, y| x + y)),
+            0x0ea0_d400 => u4(zip(f4(n), f4(m), |x, y| x - y)),
+            0x2e20_dc00 => u4(zip(f4(n), f4(m), |x, y| x * y)),
+            0x0e20_cc00 | 0x0ea0_cc00 => {
+                #[cfg(target_arch = "x86_64")]
+                if std::arch::is_x86_feature_detected!("fma") {
+                    let x = if w & 0x0080_0000 != 0 {
+                        f4(n).map(|v| -v)
+                    } else {
+                        f4(n)
+                    };
+                    // SAFETY: the processor has FMA.
+                    let r = u4(unsafe { fma4(x, f4(m), f4(c.v[d])) });
+                    c.v[d] = if w >> 30 & 1 != 0 {
+                        r
+                    } else {
+                        r & u64::MAX as u128
+                    };
+                    return true;
+                }
+                return false;
+            }
+            0x0ea0_8400 => i4(zip(w4(n), w4(m), u32::wrapping_add)),
+            0x2ea0_8400 => i4(zip(w4(n), w4(m), u32::wrapping_sub)),
+            0x0ea0_9c00 => i4(zip(w4(n), w4(m), u32::wrapping_mul)),
+            0x0e60_8400 => i8x(zip(h8(n), h8(m), u16::wrapping_add)),
+            0x2e60_8400 => i8x(zip(h8(n), h8(m), u16::wrapping_sub)),
+            0x0e60_9c00 => i8x(zip(h8(n), h8(m), u16::wrapping_mul)),
+            0x0e20_1c00 => n & m,
+            0x0e60_1c00 => n & !m,
+            0x0ea0_1c00 => n | m,
+            0x2e20_1c00 => n ^ m,
+            0x2e60_1c00 => m ^ ((m ^ n) & c.v[d]),
+            _ => return false,
+        };
+        c.v[d] = if w >> 30 & 1 != 0 {
+            r
+        } else {
+            r & u64::MAX as u128
+        };
+        return true;
+    }
+    #[cfg(target_arch = "x86_64")]
+    if matches!(w & 0xbfc0_f400, 0x0f80_1000 | 0x0f80_5000 | 0x0f80_9000)
+        && std::arch::is_x86_feature_detected!("fma")
+    {
+        let i = bits(w, 11, 1) << 1 | bits(w, 21, 1);
+        let e = f4(c.v[bits(w, 16, 5) as usize])[i as usize];
+        let (x, d) = (f4(c.v[bits(w, 5, 5) as usize]), (w & 31) as usize);
+        let r = match bits(w, 12, 4) {
+            9 => u4(x.map(|v| v * e)),
+            k => {
+                let x = if k == 5 { x.map(|v| -v) } else { x };
+                // SAFETY: the processor has FMA.
+                u4(unsafe { fma4(x, [e; 4], f4(c.v[d])) })
+            }
+        };
+        c.v[d] = if w >> 30 & 1 != 0 {
+            r
+        } else {
+            r & u64::MAX as u128
+        };
+        return true;
+    }
+    false
+}
+#[inline(always)]
+fn zip<T: Copy, const N: usize>(a: [T; N], b: [T; N], f: impl Fn(T, T) -> T) -> [T; N] {
+    std::array::from_fn(|i| f(a[i], b[i]))
+}
 fn fma(a: u64, b: u64, c: u64, dbl: bool) -> u64 {
+    #[cfg(target_arch = "x86_64")]
+    if std::arch::is_x86_feature_detected!("fma") {
+        // SAFETY: the processor has FMA.
+        return unsafe { fma_hw(a, b, c, dbl) };
+    }
     if dbl {
         f64::from_bits(a)
             .mul_add(f64::from_bits(b), f64::from_bits(c))
@@ -232,6 +355,9 @@ fn recip_est(x: f64, sqrt: bool) -> f64 {
 
 /// Executes a SIMD or floating-point instruction.
 pub fn exec(c: &mut Cpu, w: u32) -> R {
+    if fast(c, w) {
+        return Ok(());
+    }
     match w >> 24 & 0xff {
         0x1e | 0x9e => return scalar_fp(c, w),
         0x1f => {

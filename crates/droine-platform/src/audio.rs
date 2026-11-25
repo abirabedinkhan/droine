@@ -79,12 +79,7 @@ pub(crate) extern "system" fn volume(_: JNIEnv, _: JClass, h: jlong, l: jfloat, 
     }
 }
 /// 0 if there is no microphone.
-pub(crate) extern "system" fn mic_open(
-    _: JNIEnv,
-    _: JClass,
-    rate: jint,
-    channels: jint,
-) -> jlong {
+pub(crate) extern "system" fn mic_open(_: JNIEnv, _: JClass, rate: jint, channels: jint) -> jlong {
     let Some(i) = Input::open(rate.max(0) as u32, channels as u16) else {
         return 0;
     };
