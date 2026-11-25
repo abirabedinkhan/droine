@@ -232,3 +232,43 @@ pub(crate) extern "system" fn video_control(_: JNIEnv, _: JClass, h: jlong, what
         }
     }
 }
+
+use droine_audio::camera::{self, Camera};
+fn cameras() -> &'static Table<Camera> {
+    static T: OnceLock<Table<Camera>> = OnceLock::new();
+    T.get_or_init(Default::default)
+}
+pub(crate) extern "system" fn camera_count(_: JNIEnv, _: JClass) -> jint {
+    camera::count() as jint
+}
+pub(crate) extern "system" fn camera_open(_: JNIEnv, _: JClass, w: jint, h: jint) -> jlong {
+    let Some(c) = Camera::open(w.max(2) as u32, h.max(2) as u32) else {
+        return 0;
+    };
+    let n = id();
+    lock(cameras()).insert(n, Arc::new(c));
+    n
+}
+/// Waits for a picture of the sensor: its handle, 0 at the end.
+pub(crate) extern "system" fn camera_read(
+    _: JNIEnv,
+    _: JClass,
+    c: jlong,
+    w: jint,
+    h: jint,
+) -> jlong {
+    let c = lock(cameras()).get(&c).cloned();
+    let Some(f) = c.and_then(|c| c.read()) else {
+        return 0;
+    };
+    let n = id();
+    let f = camera::sensor(&f, w.max(2) as u32, h.max(2) as u32);
+    lock(frames()).insert(n, Arc::new(f));
+    n
+}
+pub(crate) extern "system" fn camera_close(_: JNIEnv, _: JClass, c: jlong) {
+    let c = lock(cameras()).remove(&c);
+    if let Some(c) = c {
+        c.close();
+    }
+}

@@ -61,7 +61,7 @@ unsafe impl Send for Video {}
 // SAFETY: as above; access is serialised.
 unsafe impl Sync for Video {}
 
-fn start() {
+pub(crate) fn start() {
     static ONCE: Once = Once::new();
     ONCE.call_once(|| {
         // SAFETY: process-wide initialisation without preconditions.
@@ -113,7 +113,7 @@ pub fn supported(mime: &str) -> bool {
     start();
     subtype(mime).is_some_and(|s| find(s).is_some())
 }
-fn pack(a: u32, b: u32) -> u64 {
+pub(crate) fn pack(a: u32, b: u32) -> u64 {
     (a as u64) << 32 | b as u64
 }
 
@@ -303,42 +303,51 @@ impl State {
     /// Copies the visible part.
     fn copy(&self, b: &IMFMediaBuffer) -> Result<Vec<u8>> {
         let (w, h) = (self.width as usize, self.height as usize);
-        let mut out = Vec::with_capacity(w * h * 3 / 2);
-        // SAFETY: rows are read within the length or pitch that the buffer reports.
-        unsafe {
-            if let Ok(d) = b.cast::<IMF2DBuffer>() {
-                let (mut p, mut pitch) = (std::ptr::null_mut(), 0);
-                if d.Lock2D(&mut p, &mut pitch).is_ok() {
-                    for y in 0..h {
-                        let row = p.offset(y as isize * pitch as isize);
-                        out.extend_from_slice(std::slice::from_raw_parts(row, w));
-                    }
-                    for y in 0..h / 2 {
-                        let row = p.offset((self.lines as usize + y) as isize * pitch as isize);
-                        out.extend_from_slice(std::slice::from_raw_parts(row, w));
-                    }
-                    let _ = d.Unlock2D();
-                    return Ok(out);
-                }
-            }
-            let (mut p, mut n) = (std::ptr::null_mut(), 0);
-            b.Lock(&mut p, None, Some(&mut n))?;
-            let all = std::slice::from_raw_parts(p, n as usize);
-            let stride = self.stride as usize;
-            let start = stride * self.lines as usize;
-            let rows = (0..h)
-                .map(|y| y * stride)
-                .chain((0..h / 2).map(|y| start + y * stride));
-            for at in rows {
-                match all.get(at..at + w) {
-                    Some(r) => out.extend_from_slice(r),
-                    None => out.resize(out.len() + w, 128),
-                }
-            }
-            b.Unlock()?;
-        }
-        Ok(out)
+        rows(b, w, h, self.stride as usize, self.lines as usize)
     }
+}
+/// Copies an NV12 picture whose buffer has `lines` lines, without padding.
+pub(crate) fn rows(
+    b: &IMFMediaBuffer,
+    w: usize,
+    h: usize,
+    stride: usize,
+    lines: usize,
+) -> Result<Vec<u8>> {
+    let mut out = Vec::with_capacity(w * h * 3 / 2);
+    // SAFETY: rows are read within the length or pitch that the buffer reports.
+    unsafe {
+        if let Ok(d) = b.cast::<IMF2DBuffer>() {
+            let (mut p, mut pitch) = (std::ptr::null_mut(), 0);
+            if d.Lock2D(&mut p, &mut pitch).is_ok() {
+                for y in 0..h {
+                    let row = p.offset(y as isize * pitch as isize);
+                    out.extend_from_slice(std::slice::from_raw_parts(row, w));
+                }
+                for y in 0..h / 2 {
+                    let row = p.offset((lines + y) as isize * pitch as isize);
+                    out.extend_from_slice(std::slice::from_raw_parts(row, w));
+                }
+                let _ = d.Unlock2D();
+                return Ok(out);
+            }
+        }
+        let (mut p, mut n) = (std::ptr::null_mut(), 0);
+        b.Lock(&mut p, None, Some(&mut n))?;
+        let all = std::slice::from_raw_parts(p, n as usize);
+        let start = stride * lines;
+        let rows = (0..h)
+            .map(|y| y * stride)
+            .chain((0..h / 2).map(|y| start + y * stride));
+        for at in rows {
+            match all.get(at..at + w) {
+                Some(r) => out.extend_from_slice(r),
+                None => out.resize(out.len() + w, 128),
+            }
+        }
+        b.Unlock()?;
+    }
+    Ok(out)
 }
 
 #[cfg(test)]

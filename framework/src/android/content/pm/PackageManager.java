@@ -67,7 +67,11 @@ public class PackageManager {
     public String[] getPackagesForUid(int u) { return new String[] {p("package")}; }
     public int getPackageUid(String n, int f) throws NameNotFoundException { own(n); return 10000; }
     public String getInstallerPackageName(String n) { return null; }
-    public boolean hasSystemFeature(String n) { return FEATURE_TOUCHSCREEN.equals(n) || FEATURE_WIFI.equals(n); }
+    public boolean hasSystemFeature(String n) { return switch (String.valueOf(n)) {
+            case FEATURE_TOUCHSCREEN, FEATURE_WIFI, "android.hardware.touchscreen.multitouch", "android.hardware.microphone", "android.hardware.audio.output", "android.hardware.screen.portrait", "android.hardware.screen.landscape" -> true;
+            case FEATURE_CAMERA, "android.hardware.camera.any", "android.hardware.camera.front" -> dev.droine.host.Native.cameraCount() > 0;
+            default -> false;
+        }; }
     public int checkPermission(String perm, String pkg) { return p("package").equals(pkg) ? android.app.Permissions.check(perm) : PERMISSION_DENIED; }
     public int getComponentEnabledSetting(ComponentName c) { return 0; }
     public void setComponentEnabledSetting(ComponentName c, int s, int f) {}

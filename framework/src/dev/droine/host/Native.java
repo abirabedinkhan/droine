@@ -30,6 +30,10 @@ public final class Native {
     public static native int[] videoPixels(long frame);
     public static native byte[] videoBytes(long frame);
     public static native void videoFree(long frame);
+    public static native int cameraCount();
+    public static native long cameraOpen(int w, int h);
+    public static native long cameraRead(long c, int w, int h);
+    public static native void cameraClose(long c);
     public static native void videoControl(long h, int what);
     public static native long audioOpen(int rate, int channels, int frames);
     public static native int audioWrite(long h, short[] d, int at, int n, boolean block);

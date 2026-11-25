@@ -6,6 +6,8 @@
 #![warn(missing_docs)]
 #![allow(clippy::chunks_exact_to_as_chunks)]
 
+#[cfg(windows)]
+pub mod camera;
 mod decode;
 #[cfg(windows)]
 pub mod video;
