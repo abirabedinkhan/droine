@@ -40,7 +40,7 @@ public class MainActivity extends Activity {
         show("fields", f + " " + sd);
         try { fail("boom"); show("fail", "no exception"); } catch (IllegalStateException e) { show("fail", e.getMessage()); }
         show("registered", registered(6));
-        try { missing(); show("missing", "no error"); } catch (Error e) { show("missing", e.getMessage()); }
+        try { missing(); show("missing", "no error"); } catch (UnsupportedOperationException e) { show("missing", e.getMessage()); }
         try { notThere(); show("notThere", "no error"); } catch (UnsatisfiedLinkError e) { show("notThere", "UnsatisfiedLinkError"); }
         try { System.loadLibrary("nope"); } catch (UnsatisfiedLinkError e) { show("nope", e.getMessage()); }
         show("sync", sync(1L << 40));
