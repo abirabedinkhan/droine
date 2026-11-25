@@ -21,6 +21,40 @@ public final class MediaCodec {
         public CryptoException(int c, String m) { super(m); code = c; }
         public int getErrorCode() { return code; }
     }
+    public static final class BufferInfo {
+        public int offset, size, flags;
+        public long presentationTimeUs;
+        public void set(int o, int n, long t, int f) { offset = o; size = n; presentationTimeUs = t; flags = f; }
+    }
+    public abstract static class Callback {
+        public abstract void onInputBufferAvailable(MediaCodec c, int i);
+        public abstract void onOutputBufferAvailable(MediaCodec c, int i, BufferInfo b);
+        public abstract void onError(MediaCodec c, CodecException e);
+        public abstract void onOutputFormatChanged(MediaCodec c, MediaFormat f);
+    }
+    public static final class CodecException extends IllegalStateException {
+        public static final int ERROR_INSUFFICIENT_RESOURCE = 1100, ERROR_RECLAIMED = 1101;
+        private final int code;
+        CodecException(int c, String m) { super(m); code = c; }
+        public boolean isTransient() { return false; }
+        public boolean isRecoverable() { return false; }
+        public int getErrorCode() { return code; }
+        public String getDiagnosticInfo() { return "droine_" + code; }
+    }
+    public static final class CryptoInfo {
+        public static final class Pattern {
+            private int e, k;
+            public Pattern(int e, int k) { set(e, k); }
+            public void set(int e, int k) { this.e = e; this.k = k; }
+            public int getEncryptBlocks() { return e; }
+            public int getSkipBlocks() { return k; }
+        }
+        public int numSubSamples, mode;
+        public int[] numBytesOfClearData, numBytesOfEncryptedData;
+        public byte[] key, iv;
+        public void set(int n, int[] c, int[] e, byte[] k, byte[] i, int m) { numSubSamples = n; numBytesOfClearData = c; numBytesOfEncryptedData = e; key = k; iv = i; mode = m; }
+        public void setPattern(Pattern p) {}
+    }
     private static final class Out { long frame, time; int flags, size; ByteBuffer data; boolean held; }
     private static final int INPUTS = 8, OUTPUTS = 10;
     private final String mime, name;

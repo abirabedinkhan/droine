@@ -25,9 +25,6 @@ public class GLSurfaceView extends SurfaceView implements SurfaceHolder.Callback
         javax.microedition.khronos.egl.EGLSurface createWindowSurface(javax.microedition.khronos.egl.EGL10 e, javax.microedition.khronos.egl.EGLDisplay d, javax.microedition.khronos.egl.EGLConfig c, Object w);
         void destroySurface(javax.microedition.khronos.egl.EGL10 e, javax.microedition.khronos.egl.EGLDisplay d, javax.microedition.khronos.egl.EGLSurface s);
     }
-    public void setEGLConfigChooser(EGLConfigChooser c) {}
-    public void setEGLContextFactory(EGLContextFactory f) {}
-    public void setEGLWindowSurfaceFactory(EGLWindowSurfaceFactory f) {}
     private final Object lock = new Object();
     private final java.util.ArrayDeque<Runnable> events = new java.util.ArrayDeque<>();
     private Renderer renderer;
