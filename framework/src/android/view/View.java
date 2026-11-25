@@ -453,8 +453,20 @@ public class View implements Drawable.Callback, KeyEvent.Callback {
     /** Directional focus search is not implemented; there is never a next view. */
     public View focusSearch(int dir) { return null; }
     public void bringToFront() { if (parent != null) parent.bringChildToFront(this); }
-    public boolean canScrollVertically(int d) { return false; }
-    public boolean canScrollHorizontally(int d) { return false; }
+    public boolean canScrollVertically(int d) {
+        int at = computeVerticalScrollOffset(), room = computeVerticalScrollRange() - computeVerticalScrollExtent();
+        return room != 0 && (d < 0 ? at > 0 : at < room - 1);
+    }
+    public boolean canScrollHorizontally(int d) {
+        int at = computeHorizontalScrollOffset(), room = computeHorizontalScrollRange() - computeHorizontalScrollExtent();
+        return room != 0 && (d < 0 ? at > 0 : at < room - 1);
+    }
+    protected int computeVerticalScrollRange() { return getHeight(); }
+    protected int computeVerticalScrollOffset() { return getScrollY(); }
+    protected int computeVerticalScrollExtent() { return getHeight(); }
+    protected int computeHorizontalScrollRange() { return getWidth(); }
+    protected int computeHorizontalScrollOffset() { return getScrollX(); }
+    protected int computeHorizontalScrollExtent() { return getWidth(); }
 
     // Input.
     public boolean dispatchTouchEvent(MotionEvent e) { return touch != null && enabled && touch.onTouch(this, e) || onTouchEvent(e); }

@@ -585,10 +585,13 @@ fn maps() -> &'static Mutex<HashMap<u64, usize>> {
 }
 fn mmap(c: &mut Cpu) -> R {
     let (len, flags, fd, off) = (a(c, 1) as usize, a(c, 3), a(c, 4) as i32, a(c, 5));
-    if len == 0 || flags & 0x10 != 0 {
-        return fail(c, EINVAL); // MAP_FIXED is not supported
+    if len == 0 {
+        return fail(c, EINVAL);
     }
     let len = (len + 4095) & !4095;
+    if flags & 0x10 != 0 {
+        return map_fixed(c, a(c, 0), len, a(c, 2), flags & 0x20 == 0, fd, off);
+    }
     let p = rt::map(len, 4096);
     if p == 0 {
         return fail(c, 12);
@@ -607,6 +610,30 @@ fn mmap(c: &mut Cpu) -> R {
         .lock()
         .unwrap_or_else(|e| e.into_inner())
         .insert(p, len);
+    ret(c, p)
+}
+/// True if the guest has mapped the whole range.
+fn mapped(p: u64, len: usize) -> bool {
+    let m = maps().lock().unwrap_or_else(|e| e.into_inner());
+    m.iter()
+        .any(|(at, n)| p >= *at && p.saturating_add(len as u64) <= *at + *n as u64)
+}
+/// MAP_FIXED renews part of an earlier mapping, as runtimes do after they reserved a range.
+fn map_fixed(c: &mut Cpu, p: u64, len: usize, prot: u64, file: bool, fd: i32, off: u64) -> R {
+    if p & 4095 != 0 || !mapped(p, len) {
+        return fail(c, EINVAL);
+    }
+    if file {
+        match files::pread(fd, off, len) {
+            Some(b) => {
+                write(p, &b);
+                fill(p + b.len() as u64, 0, (len - b.len().min(len)) as u64);
+            }
+            None => return fail(c, 9),
+        }
+    } else if prot != 0 {
+        fill(p, 0, len as u64);
+    }
     ret(c, p)
 }
 fn munmap(c: &mut Cpu) -> R {
@@ -725,6 +752,14 @@ fn raw_syscall(c: &mut Cpu, n: u64, x: [u64; 6]) -> R {
             }
             for i in 0..x[1].div_ceil(4096) {
                 write(x[2] + i, &[1]);
+            }
+            ret(c, 0)
+        }
+        // madvise: released memory reads as zero.
+        233 => {
+            let len = (x[1] as usize + 4095) & !4095;
+            if x[2] == 4 && mapped(x[0], len) {
+                fill(x[0], 0, len as u64);
             }
             ret(c, 0)
         }

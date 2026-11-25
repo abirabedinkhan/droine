@@ -244,11 +244,44 @@ public final class Screen {
         Layer l = a == MotionEvent.ACTION_SCROLL ? target() : touched;
         if (l == null || !layers.contains(l)) return;
         e.offsetLocation(-l.x, -l.y);
+        if (a == MotionEvent.ACTION_SCROLL && swipe(l, e)) return;
         if (a == MotionEvent.ACTION_SCROLL) l.view.dispatchGenericMotionEvent(e);
         else if (l.activity != null) l.activity.dispatchTouchEvent(e);
         else if (l.dialog != null) { var c = l.dialog.getWindow().getCallback(); if (c != null) c.dispatchTouchEvent(e); else l.dialog.dispatchTouchEvent(e); }
         else l.popup.touch(e);
         if (a == MotionEvent.ACTION_UP || a == MotionEvent.ACTION_CANCEL) touched = null;
+    }
+
+    private boolean swiping;
+    /** Pagers have no way to stop at a page after a wheel, so there it makes the gesture that turns a page. */
+    private boolean swipe(Layer l, MotionEvent e) {
+        float turn = e.getAxisValue(MotionEvent.AXIS_VSCROLL);
+        if (turn == 0) return false;
+        View p = pager(l.view, e.getX(), e.getY(), turn > 0 ? -1 : 1);
+        if (p == null) return false;
+        if (swiping) return true;
+        swiping = true;
+        int[] at = new int[2];
+        p.getLocationInWindow(at);
+        float x = at[0] + p.getWidth() / 2f + l.x, y0 = at[1] + p.getHeight() * (turn > 0 ? .35f : .65f) + l.y, far = p.getHeight() * .35f * (turn > 0 ? 1 : -1);
+        android.os.Handler h = new android.os.Handler(android.os.Looper.getMainLooper());
+        touch(new MotionEvent(MotionEvent.ACTION_DOWN, x, y0, 0, 0));
+        for (int i = 1; i <= 9; i++) {
+            int n = i;
+            h.postDelayed(() -> touch(new MotionEvent(n == 9 ? MotionEvent.ACTION_UP : MotionEvent.ACTION_MOVE, x, y0 + far * Math.min(8, n) / 8, 0, 0)), 14L * i);
+        }
+        h.postDelayed(() -> swiping = false, 420);
+        return true;
+    }
+    private static View pager(View v, float x, float y, int dir) {
+        if (v.getVisibility() != View.VISIBLE || x < 0 || y < 0 || x >= v.getWidth() || y >= v.getHeight()) return null;
+        if (v instanceof ViewGroup g) for (int i = g.getChildCount() - 1; i >= 0; i--) {
+            View c = g.getChildAt(i);
+            View r = pager(c, x + v.getScrollX() - c.getX(), y + v.getScrollY() - c.getY(), dir);
+            if (r != null) return r;
+        }
+        for (Class<?> k = v.getClass(); k != View.class && k != null; k = k.getSuperclass()) if (k.getSimpleName().endsWith("ViewPager2")) return v.canScrollVertically(1) || v.canScrollVertically(-1) ? v : null;
+        return null;
     }
 
     /** Logs the view tree; bound to F12. */

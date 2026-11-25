@@ -1,6 +1,7 @@
 package android.view;
 
 import android.content.Context;
+import android.content.ContextWrapper;
 import android.content.res.XmlResourceParser;
 import android.util.AttributeSet;
 import android.widget.CheckedTextView;
@@ -92,12 +93,17 @@ public class LayoutInflater {
     }
     private View create(View parent, String name, Context c, XmlResourceParser p) {
         if (name.equals("view")) name = p.getClassAttribute();
-        if (name.equals("fragment")) throw new dev.droine.rt.UnsupportedError("<fragment>", "framework fragments are not implemented");
         int th = c.obtainStyledAttributes(p, THEME).getResourceId(0, 0);
         if (th != 0 && p.getAttributeResourceValue(null, "theme", 0) != 0) c = new ContextThemeWrapper(c, th);
         View v = f2 != null ? f2.onCreateView(parent, name, c, p) : f1 != null ? f1.onCreateView(name, c, p) : null;
-        if (v == null && ctx instanceof Factory2 a) v = a.onCreateView(parent, name, c, p);
+        if (v == null) {
+            // Activities make the views of fragments, also for contexts that wrap them.
+            Context at = ctx;
+            while (!(at instanceof android.app.Activity) && at instanceof ContextWrapper w && w.getBaseContext() != null) at = w.getBaseContext();
+            if (at instanceof Factory2 a) v = a.onCreateView(parent, name, c, p);
+        }
         if (v != null) return v;
+        if (name.equals("fragment")) throw new dev.droine.rt.UnsupportedError("<fragment>", "framework fragments are not implemented");
         if (name.indexOf('.') >= 0) return make(name, c, p);
         for (String k : PACKAGES) {
             try {
