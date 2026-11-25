@@ -162,10 +162,64 @@ fn find_class(name: u64) -> Result<u64, Trap> {
     Ok(found.map_or(0, |o| o.into_raw() as u64))
 }
 
+/// Calls a method of `NativeBridge` or of an object, unless an exception is pending.
+fn java<'a, T>(f: impl FnOnce(&mut jni::JNIEnv<'a>) -> jni::errors::Result<T>) -> Option<T> {
+    // SAFETY: `env` returns the environment of this attached thread.
+    let mut e = unsafe { jni::JNIEnv::from_raw(env().ok()?) }.ok()?;
+    if e.exception_check().unwrap_or(true) {
+        return None;
+    }
+    let r = f(&mut e).ok();
+    if r.is_none() {
+        let _ = e.exception_clear();
+    }
+    r
+}
+/// True if the app holds the microphone permission.
+pub fn microphone_allowed() -> bool {
+    java(|e| {
+        e.call_static_method("dev/droine/rt/NativeBridge", "microphone", "()Z", &[])?
+            .z()
+    })
+    .unwrap_or(false)
+}
+/// Logs a problem in native code.
+pub fn rt_log(m: &str) {
+    crate::libc::rt_log(6, "droine-native", m);
+}
+
+/// Reports a call that would crash the JVM: the app passed null where a value is required.
+fn null_check(c: &Cpu, i: usize) -> Result<bool, Trap> {
+    let x = c.x;
+    let bad = match i {
+        31 | 33 | 94 | 113 | 144 | 171 => x[1] == 0,
+        34..=63 | 95..=112 | 114..=143 | 145..=162 => x[1] == 0 || x[2] == 0,
+        64..=93 => x[1] == 0 || x[3] == 0,
+        27..=30 | 173..=175 => x[1] == 0,
+        _ => false,
+    };
+    if !bad {
+        return Ok(false);
+    }
+    // SAFETY: `env` returns the environment of this attached thread.
+    let e = unsafe { jni::JNIEnv::from_raw(env()?) };
+    if e.is_ok_and(|e| e.exception_check().unwrap_or(false)) {
+        return Ok(true);
+    }
+    let at = crate::bridge::describe(&Trap::Null(0, x[30]));
+    Err(Trap::Abort(format!("JNI function {i} with null: {at}")))
+}
+
 /// Executes JNI function `i` for the guest.
 pub fn call(c: &mut Cpu, i: usize) -> R {
     if i >= VM_AT {
         return vm_call(c, i - VM_AT);
+    }
+    if null_check(c, i)? {
+        // An exception is on its way to Java.
+        c.x[0] = 0;
+        c.v[0] = 0;
+        return Ok(());
     }
     let x = c.x;
     let r = match i {
@@ -500,9 +554,107 @@ fn asset<T>(c: &Cpu, d: T, f: impl FnOnce(&mut Asset) -> T) -> T {
     }
 }
 
+/// Size and pixel format of a bitmap. Results: 0, or -1 for a bad argument.
+fn bitmap_info(c: &mut Cpu) -> R {
+    let (b, out) = (c.x[1], c.x[2]);
+    let size = bitmap(b, |e, o| {
+        Ok((
+            e.call_method(o, "getWidth", "()I", &[])?.i()? as u32,
+            e.call_method(o, "getHeight", "()I", &[])?.i()? as u32,
+        ))
+    });
+    c.x[0] = match size {
+        Some((w, h)) if out != 0 => {
+            // RGBA_8888, premultiplied.
+            for (i, v) in [w, h, w * 4, 1, 0].iter().enumerate() {
+                write(out + i as u64 * 4, &v.to_le_bytes());
+            }
+            0
+        }
+        _ => u32::MAX as u64,
+    };
+    Ok(())
+}
+fn bitmap<T>(
+    b: u64,
+    f: impl FnOnce(&mut jni::JNIEnv, &jni::objects::JObject) -> jni::errors::Result<T>,
+) -> Option<T> {
+    if b == 0 {
+        return None;
+    }
+    // SAFETY: `b` is a reference from the guest; it is not deleted here.
+    let o = unsafe { jni::objects::JObject::from_raw(b as sys::jobject) };
+    let r = java(|e| f(e, &o));
+    let _ = o.into_raw();
+    r
+}
+/// Copies of the pixels of locked bitmaps stay with the Java object until they are unlocked.
+fn bitmap_lock(c: &mut Cpu) -> R {
+    let (b, out) = (c.x[1], c.x[2]);
+    let p = bitmap(b, |e, o| {
+        let locked = e.call_method(o, "hostLocked", "()J", &[])?.j()? as u64;
+        if locked != 0 {
+            e.call_method(o, "hostLock", "(J)V", &[(locked as i64).into()])?;
+            return Ok(locked);
+        }
+        let a = e.call_method(o, "hostPixels", "()[I", &[])?.l()?;
+        let a = jni::objects::JIntArray::from(a);
+        let mut v = vec![0i32; e.get_array_length(&a)? as usize];
+        e.get_int_array_region(&a, 0, &mut v)?;
+        e.delete_local_ref(a)?;
+        let p = rt::malloc(v.len() * 4, 16, false);
+        let px: Vec<u8> = v.into_iter().flat_map(premultiplied).collect();
+        write(p, &px);
+        e.call_method(o, "hostLock", "(J)V", &[(p as i64).into()])?;
+        Ok(p)
+    });
+    c.x[0] = match p {
+        Some(p) => {
+            if out != 0 {
+                write(out, &p.to_le_bytes());
+            }
+            0
+        }
+        None => u32::MAX as u64,
+    };
+    Ok(())
+}
+fn bitmap_unlock(c: &mut Cpu) -> R {
+    let r = bitmap(c.x[1], |e, o| {
+        let p = e.call_method(o, "hostUnlock", "()J", &[])?.j()? as u64;
+        if p == 0 {
+            return Ok(());
+        }
+        let v: Vec<i32> = rt::bytes(p, rt::msize(p))
+            .chunks_exact(4)
+            .map(|x| straight([x[0], x[1], x[2], x[3]]))
+            .collect();
+        rt::free(p);
+        let a = e.new_int_array(v.len() as i32)?;
+        e.set_int_array_region(&a, 0, &v)?;
+        e.call_method(o, "hostPixels", "([I)V", &[(&a).into()])?;
+        e.delete_local_ref(a)
+    });
+    c.x[0] = if r.is_some() { 0 } else { u32::MAX as u64 };
+    Ok(())
+}
+fn premultiplied(p: i32) -> [u8; 4] {
+    let [a, r, g, b] = p.to_be_bytes();
+    let m = |v: u8| ((v as u32 * a as u32 + 127) / 255) as u8;
+    [m(r), m(g), m(b), a]
+}
+fn straight([r, g, b, a]: [u8; 4]) -> i32 {
+    if a == 0 {
+        return 0;
+    }
+    let d = |v: u8| ((v as u32 * 255 + a as u32 / 2) / a as u32).min(255) as u8;
+    i32::from_be_bytes([a, d(r), d(g), d(b)])
+}
+
 /// libandroid asset functions.
 #[rustfmt::skip]
 pub const EXTRA: &[Entry] = &[
+    ("AndroidBitmap_getInfo", bitmap_info), ("AndroidBitmap_lockPixels", bitmap_lock), ("AndroidBitmap_unlockPixels", bitmap_unlock),
     ("AAssetManager_fromJava", |c| { c.x[0] = 1; Ok(()) }),
     ("AAssetManager_open", |c| {
         let data = READER.get().and_then(|f| f(&format!("assets/{}", cstr(c.x[1]))));

@@ -28,6 +28,8 @@ public final class NativeBridge {
         String e = load0(f.getPath());
         if (e != null) throw new UnsatisfiedLinkError(e);
     }
+    /** True if the app may record. */
+    public static boolean microphone() { return android.app.Permissions.check("android.permission.RECORD_AUDIO") == 0; }
     private static boolean inside(File f, String dir) {
         try {
             return f.getCanonicalFile().toPath().startsWith(new File(dir).getCanonicalFile().toPath());

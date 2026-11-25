@@ -5,7 +5,7 @@
 
 use crate::cpu::{Cpu, Trap, HOOK_BASE};
 use crate::fmt::{parse_float, parse_int, printf, scanf, Va};
-use crate::{elf, events, extra, files, jni, net, rt};
+use crate::{elf, events, extra, files, jni, net, opensl, rt};
 use rt::{bytes, cbytes, cstr, errno, read, strlen, write};
 use std::collections::HashMap;
 use std::sync::atomic::Ordering::SeqCst;
@@ -40,6 +40,7 @@ fn table() -> &'static Table {
         list.extend_from_slice(events::TABLE);
         list.extend_from_slice(net::TABLE);
         list.extend_from_slice(jni::EXTRA);
+        list.extend_from_slice(opensl::TABLE);
         let by_name = list.iter().enumerate().map(|(i, e)| (e.0, i)).collect();
         Table { list, by_name }
     })
@@ -77,7 +78,9 @@ pub fn symbol(n: &str) -> Option<u64> {
 }
 /// True if the host provides a symbol.
 pub fn provides(n: &str) -> bool {
-    table().by_name.contains_key(n) || DATA.iter().any(|d| d.0 == n)
+    table().by_name.contains_key(n)
+        || DATA.iter().any(|d| d.0 == n)
+        || opensl::IDS.iter().any(|d| d.0 == n)
 }
 
 const DATA: &[(&str, usize)] = &[
@@ -100,10 +103,15 @@ const DATA: &[(&str, usize)] = &[
 fn data() -> &'static HashMap<&'static str, u64> {
     static D: OnceLock<HashMap<&'static str, u64>> = OnceLock::new();
     D.get_or_init(|| {
-        let m: HashMap<_, _> = DATA
+        let mut m: HashMap<_, _> = DATA
             .iter()
             .map(|(n, s)| (*n, rt::map(*s + 16, 16)))
             .collect();
+        for (n, i) in opensl::IDS {
+            let p = rt::map(16, 16);
+            write(p, &opensl::id_block(*i).to_le_bytes());
+            m.insert(*n, p);
+        }
         let ptr = |n: &str, v: u64| write(m[n], &v.to_le_bytes());
         // A FILE is identified by its address; the first three are the standard streams.
         for (i, n) in ["stdin", "stdout", "stderr"].iter().enumerate() {
@@ -1334,7 +1342,8 @@ fn keys() -> &'static Mutex<Vec<u64>> {
     static K: Mutex<Vec<u64>> = Mutex::new(Vec::new());
     &K
 }
-fn destructor(k: u32) -> u64 {
+/// Destructor of a thread-specific key.
+pub fn destructor(k: u32) -> u64 {
     let l = keys().lock().unwrap_or_else(|e| e.into_inner());
     l.get(k as usize - 1).copied().unwrap_or(0)
 }

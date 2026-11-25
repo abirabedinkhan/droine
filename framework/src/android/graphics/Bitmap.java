@@ -36,6 +36,19 @@ public final class Bitmap {
         for (int j = 0; j < h; j++) for (int i = 0; i < w; i++) p[j * w + i] = s.px[j * s.h / h * s.w + i * s.w / w];
         return new Bitmap(w, h, p);
     }
+    private long locked;
+    private int locks;
+    /** Host hooks of native code: a lock gives it a copy, the last unlock takes it back. */
+    public synchronized long hostLocked() { return locked; }
+    public synchronized void hostLock(long p) { locked = p; locks++; }
+    public synchronized long hostUnlock() {
+        if (locks == 0 || --locks > 0) return 0;
+        long p = locked;
+        locked = 0;
+        return p;
+    }
+    public int[] hostPixels() { sync(); return px; }
+    public void hostPixels(int[] p) { if (p.length == w * h) { px = p; dirty = true; } }
     private Canvas canvas;
     void drawnBy(Canvas c) { if (canvas != null && canvas != c) sync(); canvas = c; }
     /** Applies recorded drawing. Unbalanced saves are kept open by not flushing between them. */

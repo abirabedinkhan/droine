@@ -13,6 +13,7 @@ droine-common = { path = "crates/droine-common" }
 droine-apk = { path = "crates/droine-apk" }
 droine-translate = { path = "crates/droine-translate" }
 droine-native = { path = "crates/droine-native" }
+droine-audio = { path = "crates/droine-audio" }
 droine-platform = { path = "crates/droine-platform" }
 droine-installer = { path = "crates/droine-installer" }
 thiserror = "2"

@@ -14,6 +14,7 @@ pub mod fmt;
 pub mod jni;
 pub mod libc;
 mod net;
+mod opensl;
 pub mod rt;
 mod simd;
 
