@@ -212,16 +212,27 @@ pub fn build(apk: &Path, o: &Options) -> Res {
 
 pub fn run(apk: &Path) -> Res {
     let home = home()?;
-    let app = prepare(apk, &home)?;
-    print_report(&app.report);
-    let dir = std::env::temp_dir().join(format!("droine-run-{}", app.meta.package));
-    fs::create_dir_all(&dir)?;
-    for (n, d) in &app.files {
-        let p = dir.join(n);
-        if let Some(d) = p.parent() {
-            fs::create_dir_all(d)?;
-        }
-        fs::write(p, d)?;
+    let bytes = fs::read(apk).map_err(|e| format!("{}: {e}", apk.display()))?;
+    let mut h = DefaultHasher::new();
+    bytes.hash(&mut h);
+    fs::read(std::env::current_exe()?)?.hash(&mut h);
+    runtime_version(&home, &fs::read(home.join("droine-framework.jar"))?)?.hash(&mut h);
+    let key = format!("{:016x}", h.finish());
+    let package = Apk::open(bytes)?.manifest.package.clone();
+    if !AppMeta::valid_package(&package) {
+        return Err(format!("invalid package name {package:?}").into());
+    }
+    let dir = std::env::temp_dir().join(format!("droine-run-{package}"));
+    let stamp = dir.join("translated");
+    if fs::read_to_string(&stamp).is_ok_and(|s| s == key) {
+        println!("using the existing translation");
+    } else {
+        let _ = fs::remove_file(&stamp);
+        let app = prepare(apk, &home)?;
+        print_report(&app.report);
+        store(&dir, &app.files)?;
+        // Last, so that an interrupted run is not mistaken for a finished one.
+        write_synced(&stamp, key.as_bytes())?;
     }
     // Run from copies, so that an open app does not lock the files `cargo xtask dist` replaces.
     let host = dir.join("droine-host.exe");
@@ -236,9 +247,28 @@ pub fn run(apk: &Path) -> Res {
         .status()
         .map_err(|e| format!("droine-host.exe: {e}; run `cargo xtask dist`"))?;
     if !s.success() {
-        return Err(format!("the app ended with {s}{}", last_crash(&app.meta.package)).into());
+        return Err(format!("the app ended with {s}{}", last_crash(&package)).into());
     }
     Ok(())
+}
+
+fn store(dir: &Path, files: &[(String, Vec<u8>)]) -> Res {
+    fs::create_dir_all(dir)?;
+    for (n, d) in files {
+        let p = dir.join(n);
+        if let Some(d) = p.parent() {
+            fs::create_dir_all(d)?;
+        }
+        write_synced(&p, d)?;
+    }
+    Ok(())
+}
+
+/// Writes through to the disk, so that a power failure cannot leave a file with missing content.
+fn write_synced(p: &Path, d: &[u8]) -> std::io::Result<()> {
+    let mut f = fs::File::create(p)?;
+    std::io::Write::write_all(&mut f, d)?;
+    f.sync_all()
 }
 
 /// Where the newest crash report is and what it says.

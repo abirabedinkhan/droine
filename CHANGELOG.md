@@ -1,6 +1,7 @@
 # Changelog
 
 ## Unreleased
+- Translation uses a quarter of the CPU threads (`DROINE_THREADS` overrides), and `droine run` reuses it until the app or Droine changes.
 - Native TCP/UDP sockets and name lookup; Android cipher names; bitmap canvas; more drawables; view animations; notification objects; window insets; velocity tracking. imo stays open on its sign-up screen, and its help and language screens open.
 - Fixed: `WindowManager` and `XmlResourceParser` are interfaces, as apps expect.
 - Workspace, shared error types, CI and pinned tool downloads.

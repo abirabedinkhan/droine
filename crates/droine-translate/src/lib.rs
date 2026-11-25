@@ -162,7 +162,28 @@ pub struct Translation {
 }
 
 /// Translates every class of the given DEX files in parallel. `api` describes the framework.
+///
+/// Uses a quarter of the hardware threads (`DROINE_THREADS` overrides this), because minutes of full
+/// load are hard on machines with weak cooling or power supplies.
 pub fn translate(dexes: &[Dex], api: &api::ApiIndex) -> Translation {
+    let hardware = std::thread::available_parallelism().map_or(1, |n| n.get());
+    let wanted = std::env::var("DROINE_THREADS").ok();
+    let n = thread_count(wanted.as_deref(), hardware);
+    match rayon::ThreadPoolBuilder::new().num_threads(n).build() {
+        Ok(pool) => pool.install(|| translate_here(dexes, api)),
+        Err(_) => translate_here(dexes, api),
+    }
+}
+
+fn thread_count(wanted: Option<&str>, hardware: usize) -> usize {
+    wanted
+        .and_then(|s| s.parse().ok())
+        .filter(|n| *n > 0)
+        .unwrap_or(hardware / 4)
+        .clamp(1, hardware.max(1))
+}
+
+fn translate_here(dexes: &[Dex], api: &api::ApiIndex) -> Translation {
     let h = Hierarchy::new(dexes, api);
     let mut seen = HashSet::new();
     let work: Vec<(&Dex, &Class)> = dexes
@@ -707,4 +728,19 @@ pub fn pack(classes: &[OutClass]) -> std::io::Result<Vec<u8>> {
         z.write_all(&c.bytes)?;
     }
     Ok(z.finish()?.into_inner())
+}
+
+#[cfg(test)]
+mod thread_tests {
+    use super::thread_count;
+
+    #[test]
+    fn stays_within_the_hardware() {
+        assert_eq!(thread_count(None, 12), 3);
+        assert_eq!(thread_count(None, 1), 1);
+        assert_eq!(thread_count(Some("2"), 12), 2);
+        assert_eq!(thread_count(Some("99"), 12), 12);
+        assert_eq!(thread_count(Some("0"), 12), 3);
+        assert_eq!(thread_count(Some("x"), 12), 3);
+    }
 }
