@@ -217,6 +217,12 @@ pub fn run(apk: &Path) -> Res {
     bytes.hash(&mut h);
     fs::read(std::env::current_exe()?)?.hash(&mut h);
     runtime_version(&home, &fs::read(home.join("droine-framework.jar"))?)?.hash(&mut h);
+    // Classes whose log calls are copied to the app's log, with numbers masked; for debugging.
+    if let Ok(t) = fs::read_to_string(home.join("trace.txt")) {
+        t.hash(&mut h);
+        println!("tracing the classes in trace.txt");
+        std::env::set_var("DROINE_TRACE", t);
+    }
     let key = format!("{:016x}", h.finish());
     let package = Apk::open(bytes)?.manifest.package.clone();
     if !AppMeta::valid_package(&package) {

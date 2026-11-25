@@ -1,6 +1,7 @@
 # Changelog
 
 ## Unreleased
+- `trace.txt` beside the runtime lists classes whose log calls `droine run` copies to the app's log, masked; for debugging.
 - Methods above the JVM's 64 KiB limit run in an interpreter; Instagram translates without untranslated methods.
 - The log shows dialogs, toasts and the sizes of socket traffic, without content or addresses.
 - Libraries load from the app's own data directory; more bionic functions; block functions report bad pointers.

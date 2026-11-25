@@ -318,10 +318,31 @@ fn class(
         a.write(&mut b);
         cw.fields.push(b);
     }
+    let watched =
+        std::env::var("DROINE_TRACE").is_ok_and(|l| l.split_whitespace().any(|x| x == name));
     for m in &c.methods {
         let r = d.method(m.idx).map_err(bad)?;
         let desc = r.proto.descriptor();
-        let (n, t) = (cw.pool.utf8(&r.name)?, cw.pool.utf8(&desc)?);
+        let wrap = watched
+            && m.code.is_some()
+            && m.access & 8 != 0
+            && r.proto.params.iter().any(|p| p == "Ljava/lang/String;")
+            && r.name != "<clinit>";
+        let own = if wrap {
+            let inner = format!("{}$traced", r.name);
+            let body = traced_body(&mut cw, name, &inner, &r.proto)?;
+            let (n, t) = (cw.pool.utf8(&r.name)?, cw.pool.utf8(&desc)?);
+            let mut a = Attrs::default();
+            a.add(&mut cw.pool, "Code", &body)?;
+            let mut b = Buf::default();
+            b.u2(widen(m.access & 0x1ddf & !0x120)).u2(n).u2(t);
+            a.write(&mut b);
+            cw.methods.push(b);
+            inner
+        } else {
+            r.name.clone()
+        };
+        let (n, t) = (cw.pool.utf8(&own)?, cw.pool.utf8(&desc)?);
         let mut a = Attrs::default();
         if let Some(code) = &m.code {
             let ctx = method::Method {
@@ -634,6 +655,55 @@ fn skip_body(cw: &mut ClassWriter, s: &Skip, sup: &str) -> Result<Vec<u8>, PoolF
     c.u1(0xb1);
     let mut b = Buf::default();
     b.u2(l + 1).u2(l + 1).u4(c.0.len() as u32).raw(&c.0);
+    b.u2(0).u2(0);
+    Ok(b.0)
+}
+
+/// Body of a watched static method: logs its strings, then runs the original.
+fn traced_body(
+    cw: &mut ClassWriter,
+    class: &str,
+    inner: &str,
+    proto: &dex::Proto,
+) -> Result<Vec<u8>, PoolFull> {
+    let mut c = Buf::default();
+    let log = cw
+        .pool
+        .member(10, "dev/droine/rt/Trace", "log", "(Ljava/lang/String;)V")?;
+    let each = |c: &mut Buf, strings: bool| {
+        let mut l = 0u16;
+        for p in &proto.params {
+            let (op, w) = match p.as_bytes()[0] {
+                b'J' => (22, 2),
+                b'F' => (23, 1),
+                b'D' => (24, 2),
+                b'L' | b'[' => (25, 1),
+                _ => (21, 1),
+            };
+            if !strings || p == "Ljava/lang/String;" {
+                c.u1(0xc4).u1(op).u2(l);
+                if strings {
+                    c.u1(0xb8).u2(log);
+                }
+            }
+            l += w;
+        }
+        l
+    };
+    each(&mut c, true);
+    let n = each(&mut c, false);
+    let m = cw.pool.member(10, class, inner, &proto.descriptor())?;
+    c.u1(0xb8).u2(m);
+    c.u1(match proto.ret.as_bytes()[0] {
+        b'V' => 0xb1,
+        b'J' => 0xad,
+        b'F' => 0xae,
+        b'D' => 0xaf,
+        b'L' | b'[' => 0xb0,
+        _ => 0xac,
+    });
+    let mut b = Buf::default();
+    b.u2(n.max(2)).u2(n).u4(c.0.len() as u32).raw(&c.0);
     b.u2(0).u2(0);
     Ok(b.0)
 }
