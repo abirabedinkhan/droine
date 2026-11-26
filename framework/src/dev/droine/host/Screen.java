@@ -327,6 +327,9 @@ public final class Screen {
         ViewGroup.LayoutParams p = v.getLayoutParams();
         String id = v.getId() > 0 ? Native.resName(v.getId()) : null;
         android.util.Log.i("tree", in + v.getClass().getName() + (id == null ? "" : " " + id.substring(id.indexOf('/') + 1)) + " [" + v.getLeft() + "," + v.getTop() + " " + v.getWidth() + "x" + v.getHeight() + "] lp=" + (p == null ? "-" : p.width + "x" + p.height + " " + p.getClass().getSimpleName())
+            + (v.getTranslationX() == 0 && v.getTranslationY() == 0 ? "" : " t=" + v.getTranslationX() + "," + v.getTranslationY())
+            + (v.getScrollX() == 0 && v.getScrollY() == 0 ? "" : " scroll=" + v.getScrollX() + "," + v.getScrollY())
+            + (v.getScaleX() == 1 && v.getScaleY() == 1 ? "" : " scale=" + v.getScaleX() + "," + v.getScaleY())
             + (v.getAlpha() == 1 ? "" : " alpha=" + v.getAlpha()) + (v.getAnimation() == null ? "" : " anim=" + v.getAnimation()) + (v.isEnabled() ? "" : " disabled") + (v.getBackground() == null ? "" : " bg=" + v.getBackground().getClass().getSimpleName() + "/" + v.getBackground().getAlpha() + " " + v.getBackground())
             + (v.getVisibility() == 0 ? "" : " vis=" + v.getVisibility()) + (v instanceof android.widget.TextView t ? " \"" + t.getText() + "\"" : ""));
         if (v instanceof ViewGroup g) for (int i = 0; i < g.getChildCount(); i++) dump(g.getChildAt(i), in + "  ");

@@ -75,7 +75,8 @@ public class View implements Drawable.Callback, KeyEvent.Callback {
         if (a.hasValue(19) && bg != null) bg.setTintList(a.getColorStateList(19));
         int l = a.getDimensionPixelSize(17, a.getDimensionPixelSize(3, ph)), r = a.getDimensionPixelSize(18, a.getDimensionPixelSize(5, ph));
         int t = a.getDimensionPixelSize(4, pv), b = a.getDimensionPixelSize(6, pv);
-        setPadding(l < 0 ? pl : l, t < 0 ? pt : t, r < 0 ? pr : r, b < 0 ? pb : b);
+        // Not setPadding: as on Android, subclasses' overrides are not called before they are built.
+        internalSetPadding(l < 0 ? pl : l, t < 0 ? pt : t, r < 0 ? pr : r, b < 0 ? pb : b);
         visibility = new int[] {VISIBLE, INVISIBLE, GONE}[a.getInt(7, 0) & 3];
         enabled = a.getBoolean(9, true);
         clickable = a.getBoolean(10, false);
@@ -233,7 +234,8 @@ public class View implements Drawable.Callback, KeyEvent.Callback {
     public int getVisibility() { return visibility; }
     public void setVisibility(int v) { if (v == visibility) return; int old = visibility; visibility = v; if (old == GONE || v == GONE) requestLayout(); else invalidate(); }
     public boolean isShown() { for (View v = this; v != null; v = v.parent) if (v.visibility != VISIBLE) return false; return true; }
-    public void setPadding(int l, int t, int r, int b) { pl = l; pt = t; pr = r; pb = b; requestLayout(); }
+    public void setPadding(int l, int t, int r, int b) { internalSetPadding(l, t, r, b); }
+    private void internalSetPadding(int l, int t, int r, int b) { pl = l; pt = t; pr = r; pb = b; requestLayout(); }
     public void setPaddingRelative(int l, int t, int r, int b) { setPadding(l, t, r, b); }
     public int getPaddingLeft() { return pl; }
     public int getPaddingTop() { return pt; }

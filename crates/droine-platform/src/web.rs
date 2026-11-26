@@ -22,6 +22,11 @@ pub enum Web {
     Close(i32),
 }
 
+/// Message a page sends when Esc is pressed in it.
+const BACK: &str = "droine:back";
+/// Script in every page: Esc goes to the app as the back key.
+const ESC: &str = "document.addEventListener('keydown',function(e){if(e.key==='Escape'){window.ipc.postMessage('droine:back');}},true);";
+
 /// Folder for the web views' data (cookies, cache), set once by Java.
 pub(crate) static DATA: OnceLock<String> = OnceLock::new();
 
@@ -65,7 +70,16 @@ impl Webs {
                     .with_visible(visible)
                     .with_url("about:blank")
                     .with_devtools(false)
-                    .with_ipc_handler(move |r| send(id, 2, 0, r.body()))
+                    // Esc in a page is the back key, as everywhere else in Droine.
+                    .with_initialization_script(ESC)
+                    .with_ipc_handler(move |r| {
+                        if r.body() == BACK {
+                            host().send(Event::key(0, 4, 0));
+                            host().send(Event::key(1, 4, 0));
+                        } else {
+                            send(id, 2, 0, r.body());
+                        }
+                    })
                     .with_on_page_load_handler(move |e, url| {
                         send(
                             id,
