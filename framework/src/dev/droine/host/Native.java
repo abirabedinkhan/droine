@@ -51,6 +51,11 @@ public final class Native {
     public static native long cameraRead(long c, int w, int h);
     public static native void cameraClose(long c);
     public static native void videoControl(long h, int what);
+    public static native boolean aacSupported();
+    public static native long aacOpen(int rate, int channels, byte[] config);
+    public static native short[] aacDecode(long h, byte[] unit, long us);
+    public static native long aacShape(long h);
+    public static native void aacControl(long h, int what);
     public static native long audioOpen(int rate, int channels, int frames);
     public static native int audioWrite(long h, short[] d, int at, int n, boolean block);
     public static native void audioControl(long h, int what);

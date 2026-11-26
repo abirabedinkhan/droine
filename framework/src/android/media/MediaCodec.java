@@ -11,7 +11,7 @@ import java.nio.ByteBuffer;
 import java.nio.ByteOrder;
 import java.util.ArrayDeque;
 
-/** Decodes video with the decoders of Windows. There are no encoders and no audio codecs. */
+/** Decodes video, and AAC sound, with the decoders of Windows. There are no encoders. */
 public final class MediaCodec {
     public static final int BUFFER_FLAG_SYNC_FRAME = 1, BUFFER_FLAG_KEY_FRAME = 1, BUFFER_FLAG_CODEC_CONFIG = 2, BUFFER_FLAG_END_OF_STREAM = 4, BUFFER_FLAG_PARTIAL_FRAME = 8, BUFFER_FLAG_MUXER_DATA = 16, BUFFER_FLAG_DECODE_ONLY = 32, CONFIGURE_FLAG_ENCODE = 1, CONFIGURE_FLAG_USE_BLOCK_MODEL = 2, CONFIGURE_FLAG_USE_CRYPTO_ASYNC = 4, CRYPTO_MODE_UNENCRYPTED = 0, CRYPTO_MODE_AES_CTR = 1, CRYPTO_MODE_AES_CBC = 2, INFO_TRY_AGAIN_LATER = -1, INFO_OUTPUT_FORMAT_CHANGED = -2, INFO_OUTPUT_BUFFERS_CHANGED = -3, VIDEO_SCALING_MODE_SCALE_TO_FIT = 1, VIDEO_SCALING_MODE_SCALE_TO_FIT_WITH_CROPPING = 2;
     public static final String PARAMETER_KEY_VIDEO_BITRATE = "video-bitrate", PARAMETER_KEY_SUSPEND = "drop-input-frames", PARAMETER_KEY_SUSPEND_TIME = "drop-start-time-us", PARAMETER_KEY_OFFSET_TIME = "time-offset-us", PARAMETER_KEY_REQUEST_SYNC_FRAME = "request-sync", PARAMETER_KEY_HDR10_PLUS_INFO = "hdr10-plus-info", PARAMETER_KEY_LOW_LATENCY = "low-latency", PARAMETER_KEY_TUNNEL_PEEK = "tunnel-peek";
@@ -72,8 +72,17 @@ public final class MediaCodec {
     private OnFrameRenderedListener rendered;
     private Handler renderedOn;
     private int epoch;
-    private MediaCodec(String mime, String name) { this.mime = mime; this.name = name; }
+    /** AAC: PCM decoded from the input, with its time, oldest first; times of inputs not yet out. */
+    private final boolean audio;
+    private final ArrayDeque<Object[]> pcm = new ArrayDeque<>();
+    private final ArrayDeque<Long> times = new ArrayDeque<>();
+    private int rate, channels;
+    private MediaCodec(String mime, String name) { this.mime = mime; this.name = name; audio = mime.startsWith("audio/"); }
     private static MediaCodec make(String mime, String name) throws IOException {
+        if (mime.equalsIgnoreCase(MediaFormat.MIMETYPE_AUDIO_AAC)) {
+            if (!Native.aacSupported()) throw new IOException("no decoder for " + mime);
+            return new MediaCodec(MediaFormat.MIMETYPE_AUDIO_AAC, name);
+        }
         if (!Native.videoSupported(mime)) throw new IOException("no decoder for " + mime);
         return new MediaCodec(mime, name);
     }
@@ -99,18 +108,34 @@ public final class MediaCodec {
         w = f.containsKey(MediaFormat.KEY_WIDTH) ? f.getInteger(MediaFormat.KEY_WIDTH) : 0;
         hh = f.containsKey(MediaFormat.KEY_HEIGHT) ? f.getInteger(MediaFormat.KEY_HEIGHT) : 0;
         int max = f.containsKey(MediaFormat.KEY_MAX_INPUT_SIZE) ? f.getInteger(MediaFormat.KEY_MAX_INPUT_SIZE) : 0;
-        max = Math.max(max, Math.max(1 << 19, w * hh * 3 / 4));
+        max = audio ? Math.max(max, 1 << 16) : Math.max(max, Math.max(1 << 19, w * hh * 3 / 4));
+        rate = f.containsKey(MediaFormat.KEY_SAMPLE_RATE) ? f.getInteger(MediaFormat.KEY_SAMPLE_RATE) : 0;
+        channels = f.containsKey(MediaFormat.KEY_CHANNEL_COUNT) ? f.getInteger(MediaFormat.KEY_CHANNEL_COUNT) : 0;
         for (int i = 0; i < INPUTS; i++) in[i] = ByteBuffer.allocateDirect(max).order(ByteOrder.nativeOrder());
         for (int i = 0; i < OUTPUTS; i++) out[i] = new Out();
         room(w, hh);
     }
     public void configure(MediaFormat f, Surface s, int flags, MediaDescrambler d) { configure(f, s, null, flags); }
     private void room(int x, int y) {
-        int n = surface != null ? 16 : Math.max(16, x * y * 3 / 2);
+        int n = audio ? 1 << 17 : surface != null ? 16 : Math.max(16, x * y * 3 / 2);
         for (Out o : out) if (o.data == null || o.data.capacity() < n) { o.data = ByteBuffer.allocateDirect(n).order(ByteOrder.nativeOrder()); buffersChanged = started; }
     }
     public synchronized void start() {
         need(given != null && !started);
+        if (audio) {
+            ByteBuffer c = given.containsKey("csd-0") ? given.getByteBuffer("csd-0") : null;
+            byte[] config = new byte[c == null ? 0 : c.duplicate().rewind().remaining()];
+            if (c != null) c.duplicate().rewind().get(config);
+            h = Native.aacOpen(rate, channels, config);
+            if (h == 0) throw new IllegalStateException("start failed");
+            long s = Native.aacShape(h);
+            rate = (int) (s >>> 32);
+            channels = (int) s;
+            started = true;
+            clear();
+            tell();
+            return;
+        }
         h = Native.videoOpen(mime, w, hh);
         if (h == 0) throw new IllegalStateException("start failed");
         started = true;
@@ -130,6 +155,8 @@ public final class MediaCodec {
         for (Out o : out) { if (o.frame != 0) Native.videoFree(o.frame); o.frame = 0; o.held = false; }
         for (long[] f : ready) if (f[0] != 0) Native.videoFree(f[0]);
         ready.clear();
+        pcm.clear();
+        times.clear();
         ended = drained = false;
         epoch++;
     }
@@ -138,14 +165,14 @@ public final class MediaCodec {
         if (!started) return;
         started = told = false;
         clear();
-        Native.videoControl(h, 2);
+        if (audio) Native.aacControl(h, 2); else Native.videoControl(h, 2);
         h = 0;
         notifyAll();
     }
     public synchronized void reset() { stop(); given = null; shape = null; callback = null; }
     public synchronized void flush() {
         need(started);
-        Native.videoControl(h, 0);
+        if (audio) Native.aacControl(h, 0); else Native.videoControl(h, 0);
         clear();
         notifyAll();
     }
@@ -156,6 +183,7 @@ public final class MediaCodec {
         callback = null;
     }
     private void pull() {
+        if (audio) { if (!pcm.isEmpty()) notifyAll(); return; }
         long[] f = new long[4];
         while (h != 0 && ready.size() < 32 && Native.videoReceive(h, f)) ready.add(f.clone());
         if (drained && !ended) { ended = true; ready.add(new long[] {0, 0, 0, 0}); }
@@ -176,7 +204,7 @@ public final class MediaCodec {
     }
     private int input() {
         // Pictures that nobody takes hold the decoder back.
-        if (drained || ready.size() > 6) return -1;
+        if (drained || ready.size() > 6 || pcm.size() > 16) return -1;
         for (int i = 0; i < INPUTS; i++) if (!used[i]) {
             used[i] = true;
             in[i].clear();
@@ -190,6 +218,19 @@ public final class MediaCodec {
         byte[] d = new byte[n];
         in[i].clear();
         in[i].get(at, d);
+        if (audio) {
+            boolean config = (flags & BUFFER_FLAG_CODEC_CONFIG) != 0;
+            if (n > 0 && !config) {
+                times.add(us);
+                short[] s = Native.aacDecode(h, d, us);
+                if (s != null && s.length > 0) pcm.add(new Object[] {s, times.isEmpty() ? us : times.poll(), 0});
+            }
+            if ((flags & BUFFER_FLAG_END_OF_STREAM) != 0) { pcm.add(new Object[] {new short[0], us, BUFFER_FLAG_END_OF_STREAM}); drained = true; }
+            used[i] = false;
+            notifyAll();
+            tell();
+            return;
+        }
         while (n > 0 && h != 0 && !Native.videoSend(h, d, us)) {
             int before = ready.size();
             pull();
@@ -205,6 +246,7 @@ public final class MediaCodec {
     private static final int CryptoException_UNSUPPORTED = 6;
     /** Puts the next picture into a free slot; an index, or a negative code. */
     private int output(BufferInfo b) {
+        if (audio) return sound(b);
         long[] f = ready.peek();
         if (f == null) return INFO_TRY_AGAIN_LATER;
         if (f[0] != 0 && (!told || f[1] != w || f[2] != hh)) {
@@ -240,6 +282,36 @@ public final class MediaCodec {
                 o.data.position(0).limit(Math.min(o.size, o.data.capacity()));
             }
             b.set(0, surface != null && o.size > 0 ? 1 : o.size, o.time, o.flags);
+            notifyAll();
+            return i;
+        }
+        return INFO_TRY_AGAIN_LATER;
+    }
+    /** The next PCM into a free slot, after the format. */
+    private int sound(BufferInfo b) {
+        if (!told) {
+            told = true;
+            MediaFormat m = MediaFormat.createAudioFormat(MediaFormat.MIMETYPE_AUDIO_RAW, rate, channels);
+            m.setInteger(MediaFormat.KEY_PCM_ENCODING, 2);
+            shape = m;
+            return INFO_OUTPUT_FORMAT_CHANGED;
+        }
+        Object[] p = pcm.peek();
+        if (p == null) return INFO_TRY_AGAIN_LATER;
+        for (int i = 0; i < OUTPUTS; i++) {
+            Out o = out[i];
+            if (o.held) continue;
+            pcm.poll();
+            short[] s = (short[]) p[0];
+            o.held = true;
+            o.frame = 0;
+            o.time = (Long) p[1];
+            o.flags = (Integer) p[2];
+            o.size = Math.min(s.length * 2, o.data.capacity());
+            o.data.clear();
+            o.data.asShortBuffer().put(s, 0, o.size / 2);
+            o.data.position(0).limit(o.size);
+            b.set(0, o.size, o.time, o.flags);
             notifyAll();
             return i;
         }

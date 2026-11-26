@@ -16,6 +16,8 @@ public class AutoCompleteTextView extends EditText implements Filter.FilterListe
     public AutoCompleteTextView(Context c, AttributeSet a) { super(c, a); }
     public AutoCompleteTextView(Context c, AttributeSet a, int d) { super(c, a, d); }
     public AutoCompleteTextView(Context c, AttributeSet a, int d, int r) { super(c, a, d); }
+    /** With a theme for the drop-down (Android 7). */
+    public AutoCompleteTextView(Context c, AttributeSet a, int d, int r, android.content.res.Resources.Theme t) { super(c, a, d); }
     public <T extends ListAdapter & Filterable> void setAdapter(T a) { adapter = a; }
     public ListAdapter getAdapter() { return adapter; }
     public void setThreshold(int n) { threshold = Math.max(1, n); }

@@ -364,11 +364,11 @@ public class View implements Drawable.Callback, KeyEvent.Callback {
     /** Host hook: draws a window with its animation. */
     public void drawWindow(Canvas c) {
         android.view.animation.Transformation t = stepAnimation();
-        c.save();
+        int n = c.save();
         if (t != null) c.concat(t.getMatrix());
         c.opacity(t == null ? alpha : alpha * t.getAlpha());
         draw(c);
-        c.restore();
+        c.restoreToCount(n);
     }
     void drawIn(Canvas c, boolean clip) {
         if (visibility != VISIBLE) return;
@@ -378,8 +378,11 @@ public class View implements Drawable.Callback, KeyEvent.Callback {
         if (alpha >= .004f) drawIn(c, clip, anim);
         alpha = own;
     }
+    /** Views reported for unbalanced saves (Android undoes them silently). */
+    private static final int[] LEAKS = {0};
     private void drawIn(Canvas c, boolean clip, android.view.animation.Transformation anim) {
-        c.save();
+        // As Android: whatever a view leaves saved is undone here, so it cannot move its siblings.
+        int n = c.save();
         c.translate(left + tx, top + ty);
         if (anim != null) c.concat(anim.getMatrix());
         c.opacity(alpha);
@@ -398,7 +401,8 @@ public class View implements Drawable.Callback, KeyEvent.Callback {
             c.translate(-sx, -sy);
             draw(c);
         }
-        c.restore();
+        if (c.getSaveCount() > n + 1 && LEAKS[0]++ < 10) android.util.Log.w("droine", getClass().getName() + " left " + (c.getSaveCount() - n - 1) + " canvas saves unrestored");
+        c.restoreToCount(n);
     }
 
     // State.

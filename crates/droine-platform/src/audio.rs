@@ -233,6 +233,73 @@ pub(crate) extern "system" fn video_control(_: JNIEnv, _: JClass, h: jlong, what
     }
 }
 
+use droine_audio::aac::{self, Aac};
+fn aacs() -> &'static Table<Aac> {
+    static T: OnceLock<Table<Aac>> = OnceLock::new();
+    T.get_or_init(Default::default)
+}
+pub(crate) extern "system" fn aac_supported(_: JNIEnv, _: JClass) -> jboolean {
+    aac::supported() as jboolean
+}
+/// An AAC decoder for a stream's rate, channels and AudioSpecificConfig; 0 if none.
+pub(crate) extern "system" fn aac_open(
+    env: JNIEnv,
+    _: JClass,
+    rate: jint,
+    channels: jint,
+    config: JByteArray,
+) -> jlong {
+    let c = if config.is_null() {
+        vec![]
+    } else {
+        env.convert_byte_array(&config).unwrap_or_default()
+    };
+    let Some(a) = Aac::open(rate.max(0) as u32, channels.max(0) as u32, &c) else {
+        return 0;
+    };
+    let n = id();
+    lock(aacs()).insert(n, Arc::new(a));
+    n
+}
+/// Decodes an access unit into the PCM that is ready (16-bit, interleaved).
+pub(crate) extern "system" fn aac_decode(
+    env: JNIEnv,
+    _: JClass,
+    h: jlong,
+    unit: JByteArray,
+    time: jlong,
+) -> jshortArray {
+    let a = lock(aacs()).get(&h).cloned();
+    let (Some(a), Ok(b)) = (a, env.convert_byte_array(&unit)) else {
+        return std::ptr::null_mut();
+    };
+    let pcm = a.decode(&b, time);
+    match env.new_short_array(pcm.len() as i32) {
+        Ok(arr) => {
+            let _ = env.set_short_array_region(&arr, 0, &pcm);
+            arr.into_raw()
+        }
+        Err(_) => std::ptr::null_mut(),
+    }
+}
+/// Rate << 32 | channels of the PCM that comes out.
+pub(crate) extern "system" fn aac_shape(_: JNIEnv, _: JClass, h: jlong) -> jlong {
+    lock(aacs()).get(&h).map_or(0, |a| {
+        let (r, c) = a.shape();
+        (r as i64) << 32 | c as i64
+    })
+}
+/// 0 flushes, anything else closes.
+pub(crate) extern "system" fn aac_control(_: JNIEnv, _: JClass, h: jlong, what: jint) {
+    if what == 0 {
+        if let Some(a) = lock(aacs()).get(&h).cloned() {
+            a.flush();
+        }
+    } else {
+        lock(aacs()).remove(&h);
+    }
+}
+
 use droine_audio::camera::{self, Camera};
 fn cameras() -> &'static Table<Camera> {
     static T: OnceLock<Table<Camera>> = OnceLock::new();

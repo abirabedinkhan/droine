@@ -13,6 +13,7 @@ public final class MediaCodecList {
             list = new ArrayList<>();
             for (String m : new String[] {"video/avc", "video/hevc", "video/x-vnd.on2.vp9"})
                 if (Native.videoSupported(m)) list.add(new MediaCodecInfo("OMX.droine." + (m.endsWith("vp9") ? "vp9" : m.substring(6)) + ".decoder", m));
+            if (Native.aacSupported()) list.add(new MediaCodecInfo("OMX.droine.aac.decoder", MediaFormat.MIMETYPE_AUDIO_AAC));
         }
         return list;
     }

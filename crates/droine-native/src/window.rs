@@ -90,20 +90,16 @@ fn argb(b: &[u8], [w, h, stride, format]: [i32; 4]) -> Vec<i32> {
             let cs = align16(s as i32 / 2) as usize;
             let (v0, u0) = (s * h, s * h + cs * h.div_ceil(2));
             for y in 0..h {
+                let (row, c) = (y * s, (y / 2) * cs);
                 for x in 0..w {
-                    let at = |i: usize| b.get(i).copied().unwrap_or(128) as f32;
-                    let (yy, u, v) = (
-                        at(y * s + x) - 16.0,
-                        at(u0 + (y / 2) * cs + x / 2) - 128.0,
-                        at(v0 + (y / 2) * cs + x / 2) - 128.0,
+                    let at = |i: usize| b.get(i).copied().unwrap_or(128) as i32;
+                    // BT.601, in fixed point as video.rs does.
+                    let l = (at(row + x) - 16) * 298;
+                    let (d, e) = (at(u0 + c + x / 2) - 128, at(v0 + c + x / 2) - 128);
+                    let k = |v: i32| ((l + v + 128) >> 8).clamp(0, 255);
+                    out.push(
+                        0xff << 24 | k(409 * e) << 16 | k(-100 * d - 208 * e) << 8 | k(516 * d),
                     );
-                    let k = |f: f32| f.clamp(0.0, 255.0) as i32;
-                    let (r, g, bl) = (
-                        k(1.164 * yy + 1.596 * v),
-                        k(1.164 * yy - 0.392 * u - 0.813 * v),
-                        k(1.164 * yy + 2.017 * u),
-                    );
-                    out.push(0xff << 24 | r << 16 | g << 8 | bl);
                 }
             }
         }

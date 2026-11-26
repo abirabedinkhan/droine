@@ -7,6 +7,8 @@
 #![allow(clippy::chunks_exact_to_as_chunks)]
 
 #[cfg(windows)]
+pub mod aac;
+#[cfg(windows)]
 pub mod camera;
 mod decode;
 #[cfg(windows)]

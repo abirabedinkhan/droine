@@ -76,6 +76,7 @@ fn subtype(mime: &str) -> Option<GUID> {
         "video/avc" => MFVideoFormat_H264,
         "video/hevc" => MFVideoFormat_HEVC,
         "video/x-vnd.on2.vp9" => MFVideoFormat_VP90,
+        "video/av01" => MFVideoFormat_AV1,
         _ => return None,
     })
 }

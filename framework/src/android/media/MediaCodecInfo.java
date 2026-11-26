@@ -31,7 +31,8 @@ public final class MediaCodecInfo {
         public CodecCapabilities() { this("video/avc"); }
         CodecCapabilities(String m) {
             mime = m;
-            int[] p = m.equals("video/avc") ? new int[] {1, 2, 8, 0x10000, 0x80000} : m.equals("video/hevc") ? new int[] {1} : new int[] {1};
+            if (m.startsWith("audio/")) colorFormats = new int[0];
+            int[] p = m.equals("video/avc") ? new int[] {1, 2, 8, 0x10000, 0x80000} : m.equals("video/hevc") ? new int[] {1} : m.startsWith("audio/") ? new int[] {2, 5, 29} : new int[] {1};
             int level = m.equals("video/avc") ? 0x8000 : m.equals("video/hevc") ? 0x10000 : 0x200;
             profileLevels = new CodecProfileLevel[p.length];
             for (int i = 0; i < p.length; i++) { profileLevels[i] = new CodecProfileLevel(); profileLevels[i].profile = p[i]; profileLevels[i].level = level; }
@@ -39,12 +40,12 @@ public final class MediaCodecInfo {
         public boolean isFeatureSupported(String n) { return "adaptive-playback".equals(n); }
         public boolean isFeatureRequired(String n) { return false; }
         public boolean isFormatSupported(MediaFormat f) { return mime.equalsIgnoreCase(f.getString(MediaFormat.KEY_MIME)); }
-        public MediaFormat getDefaultFormat() { return MediaFormat.createVideoFormat(mime, 1280, 720); }
+        public MediaFormat getDefaultFormat() { return mime.startsWith("audio/") ? MediaFormat.createAudioFormat(mime, 44100, 2) : MediaFormat.createVideoFormat(mime, 1280, 720); }
         public String getMimeType() { return mime; }
         public int getMaxSupportedInstances() { return 16; }
-        public AudioCapabilities getAudioCapabilities() { return null; }
+        public AudioCapabilities getAudioCapabilities() { return mime.startsWith("audio/") ? new AudioCapabilities() : null; }
         public EncoderCapabilities getEncoderCapabilities() { return null; }
-        public VideoCapabilities getVideoCapabilities() { return new VideoCapabilities(); }
+        public VideoCapabilities getVideoCapabilities() { return mime.startsWith("audio/") ? null : new VideoCapabilities(); }
     }
     public static final class VideoCapabilities {
         private static final Range<Integer> SIZE = new Range<>(16, 4096);
@@ -70,8 +71,10 @@ public final class MediaCodecInfo {
     }
     public static final class AudioCapabilities {
         public Range<Integer> getBitrateRange() { return new Range<>(1, 1_000_000); }
-        public int[] getSupportedSampleRates() { return new int[] {44100, 48000}; }
-        public int getMaxInputChannelCount() { return 2; }
+        public int[] getSupportedSampleRates() { return new int[] {8000, 11025, 16000, 22050, 24000, 32000, 44100, 48000, 88200, 96000}; }
+        @SuppressWarnings("unchecked")
+        public Range<Integer>[] getSupportedSampleRateRanges() { return new Range[] {new Range<>(7350, 96000)}; }
+        public int getMaxInputChannelCount() { return 8; }
         public int getMinInputChannelCount() { return 1; }
         public boolean isSampleRateSupported(int r) { return true; }
     }
