@@ -55,7 +55,8 @@ public final class Bundle extends BaseBundle implements Parcelable, Cloneable {
     public short getShort(String k) { return g(k, Short.class, (short) 0); }
     public CharSequence getCharSequence(String k) { return g(k, CharSequence.class, null); }
     public Bundle getBundle(String k) { return g(k, Bundle.class, null); }
-    @SuppressWarnings("unchecked") public <T extends Parcelable> T getParcelable(String k) { return (T) m.get(k); }
+    /** A value of another type gives null, as on Android. */
+    @SuppressWarnings("unchecked") public <T extends Parcelable> T getParcelable(String k) { return (T) g(k, Parcelable.class, null); }
     public <T> T getParcelable(String k, Class<T> c) { return g(k, c, null); }
     public Serializable getSerializable(String k) { return g(k, Serializable.class, null); }
     public byte[] getByteArray(String k) { return g(k, byte[].class, null); }

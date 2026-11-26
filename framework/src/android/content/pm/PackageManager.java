@@ -79,4 +79,24 @@ public class PackageManager {
     public boolean isInstantApp() { return false; }
     public boolean isSafeMode() { return false; }
     public boolean canRequestPackageInstalls() { return false; }
+
+    // Android 13 forms with flag objects.
+    public static final class PackageInfoFlags { final long v; private PackageInfoFlags(long v) { this.v = v; } public static PackageInfoFlags of(long v) { return new PackageInfoFlags(v); } public long getValue() { return v; } }
+    public static final class ApplicationInfoFlags { final long v; private ApplicationInfoFlags(long v) { this.v = v; } public static ApplicationInfoFlags of(long v) { return new ApplicationInfoFlags(v); } public long getValue() { return v; } }
+    public static final class ComponentInfoFlags { final long v; private ComponentInfoFlags(long v) { this.v = v; } public static ComponentInfoFlags of(long v) { return new ComponentInfoFlags(v); } public long getValue() { return v; } }
+    public static final class ResolveInfoFlags { final long v; private ResolveInfoFlags(long v) { this.v = v; } public static ResolveInfoFlags of(long v) { return new ResolveInfoFlags(v); } public long getValue() { return v; } }
+    public PackageInfo getPackageInfo(String n, PackageInfoFlags f) throws NameNotFoundException { return getPackageInfo(n, (int) f.v); }
+    public ApplicationInfo getApplicationInfo(String n, ApplicationInfoFlags f) throws NameNotFoundException { return getApplicationInfo(n, (int) f.v); }
+    public ActivityInfo getActivityInfo(ComponentName c, ComponentInfoFlags f) throws NameNotFoundException { return getActivityInfo(c, (int) f.v); }
+    public ActivityInfo getReceiverInfo(ComponentName c, ComponentInfoFlags f) throws NameNotFoundException { return getReceiverInfo(c, (int) f.v); }
+    public ServiceInfo getServiceInfo(ComponentName c, ComponentInfoFlags f) throws NameNotFoundException { return getServiceInfo(c, (int) f.v); }
+    public ProviderInfo getProviderInfo(ComponentName c, ComponentInfoFlags f) throws NameNotFoundException { return getProviderInfo(c, (int) f.v); }
+    public ProviderInfo resolveContentProvider(String a, ComponentInfoFlags f) { return resolveContentProvider(a, (int) f.v); }
+    public List<ResolveInfo> queryIntentActivities(Intent i, ResolveInfoFlags f) { return queryIntentActivities(i, (int) f.v); }
+    public List<ResolveInfo> queryBroadcastReceivers(Intent i, ResolveInfoFlags f) { return queryBroadcastReceivers(i, (int) f.v); }
+    public List<ResolveInfo> queryIntentServices(Intent i, ResolveInfoFlags f) { return queryIntentServices(i, (int) f.v); }
+    public ResolveInfo resolveActivity(Intent i, ResolveInfoFlags f) { return resolveActivity(i, (int) f.v); }
+    public ResolveInfo resolveService(Intent i, ResolveInfoFlags f) { return resolveService(i, (int) f.v); }
+    public List<PackageInfo> getInstalledPackages(PackageInfoFlags f) { return getInstalledPackages((int) f.v); }
+    public List<ApplicationInfo> getInstalledApplications(ApplicationInfoFlags f) { return getInstalledApplications((int) f.v); }
 }

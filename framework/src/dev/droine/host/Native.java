@@ -15,6 +15,8 @@ public final class Native {
     public static native int[] decodeImage(byte[] data);
     /** Latitude, longitude, altitude (NaN if unknown), accuracy in metres, time in ms; null without a position. Slow. */
     public static native double[] location();
+    /** Compiled XML given by the app, flattened as resXml does; null if it does not parse. */
+    public static native byte[] xmlOf(byte[] compiled);
     /** True if Windows shows apps dark. */
     public static native boolean night();
     /** Chooses day or night resources for the whole app. */

@@ -69,12 +69,47 @@ pub fn missing_symbol(n: &str) -> u64 {
 pub fn jni_symbol(i: usize) -> u64 {
     addr(JNI_AT + i)
 }
-/// Address of a function or data symbol provided by the host.
+/// Address of a function or data symbol provided by the host. Functions have real code there
+/// that loads the hook address into x16 with four moves and branches to it, so that code that
+/// reads or patches the start of a library function (inline hooks, as crash reporters install)
+/// finds plain instructions it can copy elsewhere.
 pub fn symbol(n: &str) -> Option<u64> {
     if let Some(i) = table().by_name.get(n) {
-        return Some(addr(*i));
+        return Some(stubs() + *i as u64 * STUB);
     }
     data().get(n).copied()
+}
+/// The hook address itself, for callers with a convention that keeps x16 (TLS descriptors).
+pub fn raw_symbol(n: &str) -> Option<u64> {
+    table().by_name.get(n).map(|i| addr(*i))
+}
+const STUB: u64 = 32;
+fn stubs() -> u64 {
+    static S: OnceLock<u64> = OnceLock::new();
+    *S.get_or_init(|| {
+        let n = table().list.len() as u64;
+        let mem: &'static mut [u64] =
+            Box::leak(vec![0u64; (n * STUB / 8 + 4) as usize].into_boxed_slice());
+        let base = (mem.as_ptr() as u64 + 31) & !31;
+        for i in 0..n {
+            let (p, h) = (base + i * STUB, addr(i as usize));
+            let part = |k: u64| (h >> (16 * k) & 0xffff) as u32;
+            let code = [
+                0xd280_0010 | part(0) << 5, // movz x16, #h[15:0]
+                0xf2a0_0010 | part(1) << 5, // movk x16, #h[31:16], lsl 16
+                0xf2c0_0010 | part(2) << 5, // movk x16, #h[47:32], lsl 32
+                0xf2e0_0010 | part(3) << 5, // movk x16, #h[63:48], lsl 48
+                0xd61f_0200,                // br x16
+                0xd420_0000,                // brk #0
+                0xd420_0000,
+                0xd420_0000,
+            ];
+            for (k, w) in code.iter().enumerate() {
+                write(p + 4 * k as u64, &w.to_le_bytes());
+            }
+        }
+        base
+    })
 }
 /// True if the host provides a symbol.
 pub fn provides(n: &str) -> bool {

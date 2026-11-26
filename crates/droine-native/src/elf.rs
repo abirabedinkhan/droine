@@ -368,7 +368,7 @@ pub fn load(path: &Path) -> R<Arc<Module>> {
                     0
                 };
                 let arg = Box::leak(Box::new([module, value.wrapping_add(add)]));
-                put(libc::symbol("__droine_tlsdesc").unwrap_or(0))?;
+                put(libc::raw_symbol("__droine_tlsdesc").unwrap_or(0))?;
                 img.w64(off + 8, arg.as_ptr() as u64)
                     .ok_or_else(|| bad("relocation out of range"))
             }

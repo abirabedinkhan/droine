@@ -20,10 +20,14 @@ public class Resources {
     }
     /** A bag: style, array or plurals. */
     static final class Bag { int parent; final Map<Integer, TypedValue> items = new java.util.LinkedHashMap<>(); }
+    /** One configuration for the app: subclasses (apps wrap Resources) see the same night mode and size. */
+    private static final Configuration CONFIG = new Configuration();
     private static final Resources SYSTEM = new Resources();
     private final DisplayMetrics metrics = new DisplayMetrics();
-    private final Configuration config = new Configuration();
+    private final Configuration config = CONFIG;
     private final AssetManager assets = new AssetManager();
+    /** Android's field; some apps set it by reflection on their Resources subclasses. */
+    @SuppressWarnings("unused") private ClassLoader mClassLoader = Resources.class.getClassLoader();
 
     private Resources() {}
     /** All instances share the app's resources. */
@@ -256,7 +260,11 @@ public class Resources {
                 collect(v != null && v.type == TypedValue.TYPE_REFERENCE ? v.data : defRes, st, 0, false);
             } else collect(defRes, st, 0, false);
             XmlBlockParser x = set instanceof XmlBlockParser b ? b : null;
-            if (x != null && x.getStyleAttribute() != 0) collect(x.getStyleAttribute(), st, 0, false);
+            if (x != null && x.getStyleAttribute() != 0) {
+                int style = x.getStyleAttribute();
+                if (x.styleFromTheme()) { TypedValue v = attr(style); style = v != null && v.type == TypedValue.TYPE_REFERENCE ? v.data : 0; }
+                collect(style, st, 0, false);
+            }
             TypedValue[] out = new TypedValue[attrs.length];
             for (int i = 0; i < attrs.length; i++) {
                 TypedValue v = x == null ? null : x.typed(attrs[i]);

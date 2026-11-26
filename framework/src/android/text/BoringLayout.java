@@ -9,7 +9,7 @@ public class BoringLayout extends Layout implements TextUtils.EllipsizeCallback 
     public BoringLayout(CharSequence t, TextPaint p, int w, Alignment a, float mul, float add, Metrics m, boolean pad, TextUtils.TruncateAt cut, int cutWidth) {
         super(t, p, w, a, mul, add);
         if (cut != null) flow(1, cut, cutWidth);
-        else lines(new int[] {0, t.length()}, new float[] {m == null ? p.measureText(t.toString()) : m.width}, 0, 0, w);
+        else lines(new int[] {0, t.length()}, new float[] {m == null ? Layout.advances(t, 0, t.length(), p)[t.length()] : m.width}, 0, 0, w);
     }
     public BoringLayout(CharSequence t, TextPaint p, int w, Alignment a, float mul, float add, Metrics m, boolean pad, TextUtils.TruncateAt cut, int cutWidth, boolean fallback) { this(t, p, w, a, mul, add, m, pad, cut, cutWidth); }
     public static BoringLayout make(CharSequence t, TextPaint p, int w, Alignment a, float mul, float add, Metrics m, boolean pad) { return new BoringLayout(t, p, w, a, mul, add, m, pad); }
@@ -27,7 +27,8 @@ public class BoringLayout extends Layout implements TextUtils.EllipsizeCallback 
         m.descent = Math.round(p.descent());
         m.top = m.ascent;
         m.bottom = m.descent;
-        m.width = (int) Math.ceil(p.measureText(t.toString()));
+        float[] a = Layout.advances(t, 0, t.length(), p);
+        m.width = (int) Math.ceil(a[a.length - 1]);
         return m;
     }
     public static Metrics isBoring(CharSequence t, TextPaint p, TextDirectionHeuristic d, Metrics m) { return isBoring(t, p, m); }

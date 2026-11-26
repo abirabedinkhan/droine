@@ -83,7 +83,9 @@ public class Dialog implements DialogInterface, Window.Callback {
     public boolean dispatchTouchEvent(MotionEvent e) { return window.superDispatchTouchEvent(e) || onTouchEvent(e); }
     public boolean onTouchEvent(MotionEvent e) { return false; }
     public boolean onKeyDown(int c, KeyEvent e) { return false; }
-    public boolean onKeyUp(int c, KeyEvent e) { if (c != KeyEvent.KEYCODE_BACK) return false; onBackPressed(); return true; }
+    private final android.window.OnBackInvokedDispatcher.Impl back = new android.window.OnBackInvokedDispatcher.Impl();
+    public android.window.OnBackInvokedDispatcher getOnBackInvokedDispatcher() { return back; }
+    public boolean onKeyUp(int c, KeyEvent e) { if (c != KeyEvent.KEYCODE_BACK) return false; if (!back.dispatch()) onBackPressed(); return true; }
     public void addContentView(View v, ViewGroup.LayoutParams p) { window.addContentView(v, p); }
     private android.app.Activity owner;
     public final void setOwnerActivity(android.app.Activity a) { owner = a; }

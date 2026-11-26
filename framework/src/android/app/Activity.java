@@ -142,7 +142,9 @@ public class Activity extends ContextThemeWrapper implements LayoutInflater.Fact
     }
     public boolean onTouchEvent(MotionEvent e) { return false; }
     public boolean onKeyDown(int c, KeyEvent e) { return c == KeyEvent.KEYCODE_BACK; }
-    public boolean onKeyUp(int c, KeyEvent e) { if (c == KeyEvent.KEYCODE_BACK) { onBackPressed(); return true; } if (c == KeyEvent.KEYCODE_MENU) { openOptionsMenu(); return true; } return false; }
+    private final android.window.OnBackInvokedDispatcher.Impl back = new android.window.OnBackInvokedDispatcher.Impl();
+    public android.window.OnBackInvokedDispatcher getOnBackInvokedDispatcher() { return back; }
+    public boolean onKeyUp(int c, KeyEvent e) { if (c == KeyEvent.KEYCODE_BACK) { if (!back.dispatch()) onBackPressed(); return true; } if (c == KeyEvent.KEYCODE_MENU) { openOptionsMenu(); return true; } return false; }
     public boolean onKeyLongPress(int c, KeyEvent e) { return false; }
     public boolean onKeyMultiple(int c, int n, KeyEvent e) { return false; }
     public View onCreateView(String n, Context c, AttributeSet a) { return null; }

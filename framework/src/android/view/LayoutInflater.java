@@ -105,16 +105,21 @@ public class LayoutInflater {
         }
         if (v != null) return v;
         if (name.equals("fragment")) throw new dev.droine.rt.UnsupportedError("<fragment>", "framework fragments are not implemented");
-        if (name.indexOf('.') >= 0) return make(name, c, p);
+        if (name.indexOf('.') >= 0) return stub(make(name, c, p), c);
         for (String k : PACKAGES) {
             try {
                 Class.forName(k + name);
             } catch (ClassNotFoundException e) {
                 continue;
             }
-            return make(k + name, c, p);
+            return stub(make(k + name, c, p), c);
         }
         throw new dev.droine.rt.UnsupportedError("<" + name + ">", "view class is not implemented");
+    }
+    /** As on Android, view stubs inflate with a copy of the inflater that made them. */
+    private View stub(View v, Context c) {
+        if (v instanceof ViewStub s && s.getLayoutInflater() == null) s.setLayoutInflater(cloneInContext(c));
+        return v;
     }
     private static View make(String n, Context c, AttributeSet a) {
         try {
@@ -127,7 +132,7 @@ public class LayoutInflater {
     }
     protected LayoutInflater(LayoutInflater o, Context c) { ctx = c; mFactory = o.mFactory; mFactory2 = o.mFactory2; }
     /** Creates a view by class name; null when the class does not exist. */
-    public final View createView(Context c, String name, String prefix, AttributeSet a) throws ClassNotFoundException { Class.forName(prefix == null ? name : prefix + name); return make(prefix == null ? name : prefix + name, c, a); }
+    public final View createView(Context c, String name, String prefix, AttributeSet a) throws ClassNotFoundException { Class.forName(prefix == null ? name : prefix + name); return stub(make(prefix == null ? name : prefix + name, c, a), c); }
     public final View createView(String name, String prefix, AttributeSet a) throws ClassNotFoundException { return createView(ctx, name, prefix, a); }
     protected View onCreateView(String n, AttributeSet a) throws ClassNotFoundException { for (String p : PACKAGES) { try { return createView(n, p, a); } catch (ClassNotFoundException e) { continue; } } throw new ClassNotFoundException(n); }
     protected View onCreateView(View p, String n, AttributeSet a) throws ClassNotFoundException { return onCreateView(n, a); }

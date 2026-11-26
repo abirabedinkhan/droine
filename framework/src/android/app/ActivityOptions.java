@@ -20,5 +20,12 @@ public class ActivityOptions {
     public Bundle toBundle() { return new Bundle(); }
     public void update(ActivityOptions o) {}
     public ActivityOptions setLaunchDisplayId(int d) { return this; }
+    public ActivityOptions setShareIdentityEnabled(boolean on) { return this; }
+    public boolean isShareIdentityEnabled() { return false; }
+    public ActivityOptions setPendingIntentBackgroundActivityStartMode(int m) { return this; }
+    public ActivityOptions setPendingIntentCreatorBackgroundActivityStartMode(int m) { return this; }
+    public ActivityOptions setLaunchBounds(android.graphics.Rect r) { return this; }
+    public ActivityOptions setLockTaskEnabled(boolean on) { return this; }
+    public ActivityOptions setSplashScreenStyle(int s) { return this; }
     public int getLaunchDisplayId() { return -1; }
 }

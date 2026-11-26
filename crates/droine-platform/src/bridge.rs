@@ -33,6 +33,7 @@ pub fn register(env: &mut JNIEnv) -> jni::errors::Result<()> {
         "resName" "(I)Ljava/lang/String;" res_name,
         "resFind" "(Ljava/lang/String;Ljava/lang/String;)I" res_find,
         "resXml" "(Ljava/lang/String;)[B" res_xml,
+        "xmlOf" "([B)[B" xml_of,
         "readEntry" "(Ljava/lang/String;)[B" read_entry,
         "listEntries" "(Ljava/lang/String;)Ljava/lang/String;" list_entries,
         "getClipboard" "()Ljava/lang/String;" get_clipboard,
@@ -421,8 +422,18 @@ extern "system" fn res_find(mut env: JNIEnv, _: JClass, t: JString, n: JString) 
 extern "system" fn res_xml(mut env: JNIEnv, _: JClass, path: JString) -> jbyteArray {
     let path = st(&mut env, &path);
     let doc = lock(&host().apk).read(&path);
-    let ev = doc.and_then(|d| axml::parse(&d));
-    let b = match ev {
+    let b = flatten(doc.and_then(|d| axml::parse(&d)));
+    bytes(&env, b)
+}
+
+/// Compiled XML given by the app itself (bundled layouts), in the form of `res_xml`.
+extern "system" fn xml_of(env: JNIEnv, _: JClass, data: JByteArray) -> jbyteArray {
+    let d = env.convert_byte_array(&data).unwrap_or_default();
+    bytes(&env, flatten(axml::parse(&d)))
+}
+
+fn flatten(ev: Result<Vec<axml::Event>, droine_apk::ApkError>) -> Option<Vec<u8>> {
+    match ev {
         Ok(ev) => {
             let mut o = vec![];
             for e in ev {
@@ -451,11 +462,10 @@ extern "system" fn res_xml(mut env: JNIEnv, _: JClass, path: JString) -> jbyteAr
             Some(o)
         }
         Err(e) => {
-            tracing::warn!("{path}: {e}");
+            tracing::warn!("compiled XML: {e}");
             None
         }
-    };
-    bytes(&env, b)
+    }
 }
 
 /// Reads an APK entry.

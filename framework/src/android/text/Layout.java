@@ -40,6 +40,26 @@ public abstract class Layout {
         return l;
     }
     final void lines(int[] s, float[] w, int start, int count, int ellipsized) { starts = s; widths = w; ellipsisStart = start; ellipsisCount = count; ellipsizedWidth = ellipsized; }
+    /**
+     * Running advances of t[b, e): a[i] is the width of its first i characters. Spans that change
+     * metrics (size, typeface, scale) apply, as they do when the text is drawn.
+     */
+    static float[] advances(CharSequence t, int b, int e, TextPaint p) {
+        if (!(t instanceof Spanned sp) || sp.nextSpanTransition(b, e, android.text.style.MetricAffectingSpan.class) >= e && sp.getSpans(b, e, android.text.style.MetricAffectingSpan.class).length == 0)
+            return p.advances(t.subSequence(b, e).toString());
+        float[] out = new float[e - b + 1];
+        float x = 0;
+        for (int at = b; at < e; ) {
+            int next = sp.nextSpanTransition(at, e, android.text.style.MetricAffectingSpan.class);
+            TextPaint tp = new TextPaint(p);
+            for (android.text.style.MetricAffectingSpan m : sp.getSpans(at, next, android.text.style.MetricAffectingSpan.class)) m.updateMeasureState(tp);
+            float[] a = tp.advances(t.subSequence(at, next).toString());
+            for (int i = 1; i < a.length; i++) out[at - b + i] = x + a[i];
+            x += a[a.length - 1];
+            at = next;
+        }
+        return out;
+    }
     /** Breaks the text at the layout's width. */
     final void flow(int max, TextUtils.TruncateAt cut, int ellipsized) {
         String s = text.toString();
@@ -48,7 +68,7 @@ public abstract class Layout {
         int base = 0, elStart = 0, elCount = 0;
         outer:
         for (String para : s.split("\n", -1)) {
-            float[] adv = paint.advances(para);
+            float[] adv = advances(text, base, base + para.length(), paint);
             int b = 0, n = para.length();
             do {
                 if (at.size() == max) {
@@ -154,7 +174,8 @@ public abstract class Layout {
     private String line(int i) { return text.subSequence(getLineStart(i), Math.min(text.length(), getLineEnd(i))).toString().replace("\n", ""); }
     public float getPrimaryHorizontal(int at) {
         int i = getLineForOffset(at);
-        float[] a = paint.advances(line(i));
+        int ls = getLineStart(i);
+        float[] a = advances(text, ls, ls + line(i).length(), paint);
         return getLineLeft(i) + a[Math.max(0, Math.min(a.length - 1, at - getLineStart(i)))];
     }
     public float getSecondaryHorizontal(int at) { return getPrimaryHorizontal(at); }
@@ -190,18 +211,58 @@ public abstract class Layout {
     }
     protected final boolean isSpanned() { return text instanceof Spanned; }
     public void draw(Canvas c) { draw(c, null, null, 0); }
+    /** Android 14: highlights, then the selection, then the text. */
+    public void draw(Canvas c, java.util.List<Path> highlights, java.util.List<Paint> paints, Path selection, Paint selectionPaint, int offset) {
+        if (highlights != null && paints != null) for (int i = 0; i < Math.min(highlights.size(), paints.size()); i++) if (highlights.get(i) != null) c.drawPath(highlights.get(i), paints.get(i));
+        draw(c, selection, selectionPaint, offset);
+    }
     public void draw(Canvas c, Path highlight, Paint hp, int offset) {
         if (highlight != null && hp != null) c.drawPath(highlight, hp);
         for (int i = 0; i < getLineCount(); i++) {
-            String t = line(i);
-            if (getEllipsisCount(i) > 0) t = t.substring(0, Math.min(t.length(), getEllipsisStart(i))) + "…";
-            c.drawText(t, getLineLeft(i), getLineTop(i) - paint.ascent(), paint);
+            float y = getLineTop(i) - paint.ascent();
+            if (!(text instanceof Spanned sp)) {
+                String t = line(i);
+                if (getEllipsisCount(i) > 0) t = t.substring(0, Math.min(t.length(), getEllipsisStart(i))) + "…";
+                c.drawText(t, getLineLeft(i), y, paint);
+                continue;
+            }
+            // Runs between span changes, each with the paint its character styles give.
+            int b = getLineStart(i), e = Math.min(text.length(), getLineEnd(i));
+            while (e > b && text.charAt(e - 1) == '\n') e--;
+            boolean dots = getEllipsisCount(i) > 0;
+            if (dots) e = Math.min(e, b + getEllipsisStart(i));
+            TextPaint last = paint;
+            float x = getLineLeft(i);
+            for (int at = b; at < e; ) {
+                int next = sp.nextSpanTransition(at, e, android.text.style.CharacterStyle.class);
+                TextPaint tp = new TextPaint(paint);
+                for (android.text.style.CharacterStyle cs : sp.getSpans(at, next, android.text.style.CharacterStyle.class)) {
+                    if (cs instanceof android.text.style.MetricAffectingSpan m) m.updateMeasureState(tp);
+                    cs.updateDrawState(tp);
+                }
+                String run = text.subSequence(at, next).toString();
+                if (tp.bgColor != 0) {
+                    Paint bg = new Paint();
+                    bg.setColor(tp.bgColor);
+                    c.drawRect(x, getLineTop(i), x + tp.measureText(run), getLineBottom(i), bg);
+                }
+                c.drawText(run, x, y + tp.baselineShift, tp);
+                x += tp.measureText(run);
+                at = next;
+                last = tp;
+            }
+            if (dots) c.drawText("\u2026", x, y + last.baselineShift, last);
         }
     }
     public static float getDesiredWidth(CharSequence t, TextPaint p) { return getDesiredWidth(t, 0, t.length(), p); }
     public static float getDesiredWidth(CharSequence t, int a, int b, TextPaint p) {
         float w = 0;
-        for (String s : t.subSequence(a, b).toString().split("\n", -1)) w = Math.max(w, p.measureText(s));
+        int at = a;
+        for (String s : t.subSequence(a, b).toString().split("\n", -1)) {
+            float[] adv = advances(t, at, at + s.length(), p);
+            w = Math.max(w, adv[adv.length - 1]);
+            at += s.length() + 1;
+        }
         return w;
     }
 }

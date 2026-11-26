@@ -239,6 +239,8 @@ pub const TABLE: &[Entry] = &[
     ("deflateInit_", |c| { let l = c.x[1] as i32; init(c, Z::Out(deflater(l, 15), 15, l as u32)) }), ("deflateInit2_", |c| { let (l, b) = (c.x[1] as i32, c.x[3] as i32); init(c, Z::Out(deflater(l, b), b, l as u32)) }),
     ("inflate", run), ("deflate", run), ("inflateEnd", end), ("deflateEnd", end), ("inflateReset", reset), ("deflateReset", reset),
     ("compress", |c| compress(c, 6)), ("compress2", |c| { let l = c.x[4] as u32; compress(c, l.min(9)) }), ("compressBound", |c| { let n = c.x[0]; ret(c, (n + (n >> 12) + (n >> 14) + (n >> 25) + 64) as i64) }),
+    // deflateBound(strm, n): zlib's bound with room for a gzip header.
+    ("deflateBound", |c| { let n = c.x[1]; ret(c, (n + (n >> 12) + (n >> 14) + (n >> 25) + 64) as i64) }),
     ("crc32", |c| crc(c, 0xedb8_8320)), ("adler32", adler), ("zlibVersion", |c| { let p = leak("1.2.13"); ret(c, p as i64) }),
     ("__pthread_cleanup_push", |c| { let (p, f, a) = (c.x[0], c.x[1], c.x[2]); write(p + 8, &f.to_le_bytes()); write(p + 16, &a.to_le_bytes()); Ok(()) }),
     ("__pthread_cleanup_pop", |c| { let (p, run) = (c.x[0], c.x[1] as u32); if run != 0 { let (f, a): (u64, u64) = (read(p + 8), read(p + 16)); c.call(f, &[a])?; } Ok(()) }),

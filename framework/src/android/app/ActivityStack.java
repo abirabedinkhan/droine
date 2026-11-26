@@ -202,6 +202,8 @@ public final class ActivityStack {
         a.create(b);
         each(a, true, x -> x.onActivityCreated(a, b));
         each(a, true, x -> x.onActivityPostCreated(a, b));
+        // An activity that finished in onCreate is not started, as on Android.
+        if (a.finished) return;
         started(a);
         if (b != null) a.onRestoreInstanceState(b);
         a.onPostCreate(b);

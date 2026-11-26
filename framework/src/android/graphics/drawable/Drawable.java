@@ -125,7 +125,19 @@ public abstract class Drawable implements Cloneable {
                 while (next(p, depth)) if (p.getName().equals("item")) { int ms = p.getAttributeIntValue(null, "duration", 100); d.addFrame(child(r, p, t), ms); }
                 return d;
             }
-            default: throw new dev.droine.rt.UnsupportedError("drawable <" + tag + ">", "not implemented");
+            default: {
+                // A class of the app: <com.example.MyDrawable> or <drawable class="...">.
+                String cls = tag.equals("drawable") ? p.getAttributeValue(null, "class") : tag.indexOf('.') > 0 ? tag : null;
+                if (cls == null) throw new dev.droine.rt.UnsupportedError("drawable <" + tag + ">", "not implemented");
+                Drawable d;
+                try {
+                    d = (Drawable) Class.forName(cls, true, Drawable.class.getClassLoader()).getDeclaredConstructor().newInstance();
+                } catch (ReflectiveOperationException e) {
+                    throw new RuntimeException("Error while inflating drawable " + cls, e);
+                }
+                try { d.inflate(r, p, p, t); } catch (Exception e) { throw new RuntimeException("Error while inflating drawable " + cls, e); }
+                return d;
+            }
         }
     }
     /** Moves to the next start tag inside the element at {@code depth}. */
@@ -196,4 +208,7 @@ public abstract class Drawable implements Cloneable {
     public void scheduleSelf(Runnable r, long when) { if (callback != null) callback.scheduleDrawable(this, r, when); }
     public void unscheduleSelf(Runnable r) { if (callback != null) callback.unscheduleDrawable(this, r); }
     public static Drawable createFromPath(String p) { Bitmap b = BitmapFactory.decodeFile(p); return b == null ? null : new BitmapDrawable(b); }
+    /** Reads the drawable's XML. Classes of apps override it; the built-in ones are read by the framework. */
+    public void inflate(android.content.res.Resources r, org.xmlpull.v1.XmlPullParser p, android.util.AttributeSet a, android.content.res.Resources.Theme t) throws org.xmlpull.v1.XmlPullParserException, java.io.IOException {}
+    public void inflate(android.content.res.Resources r, org.xmlpull.v1.XmlPullParser p, android.util.AttributeSet a) throws org.xmlpull.v1.XmlPullParserException, java.io.IOException { inflate(r, p, a, null); }
 }

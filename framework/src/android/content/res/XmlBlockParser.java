@@ -93,6 +93,8 @@ final class XmlBlockParser implements XmlResourceParser {
     public int getAttributeListValue(String ns, String n, String[] options, int d) { At a = find(ns, n); return a == null ? d : list(a.v, options, d); }
     public int getIdAttributeResourceValue(int d) { return getAttributeResourceValue(null, "id", d); }
     public int getStyleAttribute() { At a = find("", "style"); return a == null ? 0 : a.v.data; }
+    /** True if the style is given as a theme attribute ("?attr/..."). */
+    boolean styleFromTheme() { At a = find("", "style"); return a != null && a.v.type == android.util.TypedValue.TYPE_ATTRIBUTE; }
     public String getIdAttribute() { return getAttributeValue(null, "id"); }
     public String getClassAttribute() { return getAttributeValue("", "class"); }
     Resources resources() { return res; }
