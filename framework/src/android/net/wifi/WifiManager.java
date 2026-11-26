@@ -30,16 +30,12 @@ public class WifiManager {
     public int calculateSignalLevel(int rssi) { return calculateSignalLevel(rssi, 5); }
     public int getMaxSignalLevel() { return 4; }
     public static int compareSignalLevel(int a, int b) { return a - b; }
-    /** The connection's details, as Android gives them without location permission. */
-    public WifiInfo getConnectionInfo() {
-        try {
-            var c = WifiInfo.class.getDeclaredConstructor();
-            c.setAccessible(true);
-            return c.newInstance();
-        } catch (ReflectiveOperationException | RuntimeException e) {
-            return null;
-        }
-    }
+    /**
+     * A strong 5 GHz connection, as the PC's network is presented: an app sees Wi-Fi with a good
+     * signal. The network's name and address are hidden, as Android hides them from apps without
+     * location permission.
+     */
+    public WifiInfo getConnectionInfo() { return WifiInfo.connected(); }
     public android.net.DhcpInfo getDhcpInfo() { return null; }
 
     public WifiLock createWifiLock(int mode, String tag) { return new WifiLock(tag); }

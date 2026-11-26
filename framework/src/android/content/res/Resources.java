@@ -139,20 +139,21 @@ public class Resources {
     public Drawable getDrawable(int id, Theme t) { return drawable(resolve(id, t), t); }
     public Drawable drawable(TypedValue v, Theme t) { return Drawable.load(this, v, t); }
     public String[] getStringArray(int id) { return bag(id).items.values().stream().map(v -> deref(v).coerceToString()).map(s -> s == null ? null : s.toString()).toArray(String[]::new); }
-    public CharSequence[] getTextArray(int id) { return getStringArray(id); }
+    public CharSequence[] getTextArray(int id) { return bag(id).items.values().stream().map(v -> deref(v).coerceToString()).toArray(CharSequence[]::new); }
     public int[] getIntArray(int id) { return bag(id).items.values().stream().mapToInt(v -> deref(v).data).toArray(); }
     public TypedArray obtainTypedArray(int id) { return new TypedArray(this, bag(id).items.values().stream().map(this::deref).toArray(TypedValue[]::new), null); }
     private TypedValue deref(TypedValue v) { return v.type == TypedValue.TYPE_REFERENCE && v.data != 0 ? resolve(v.data, null) : v; }
-    public String getQuantityString(int id, int n) {
+    /** The lookup; the other forms call it, as on Android, so subclasses can override either. */
+    public CharSequence getQuantityText(int id, int n) {
         Bag b = bag(id);
         // ResTable_map::ATTR_ONE and ATTR_OTHER. Only the English rule is implemented.
         TypedValue v = n == 1 ? b.items.get(0x01000006) : null;
         if (v == null) v = b.items.get(0x01000004);
         if (v == null) throw missing(id);
-        return deref(v).coerceToString().toString();
+        return deref(v).coerceToString();
     }
-    public String getQuantityString(int id, int n, Object... a) { return String.format(getQuantityString(id, n), a); }
-    public CharSequence getQuantityText(int id, int n) { return getQuantityString(id, n); }
+    public String getQuantityString(int id, int n) { return getQuantityText(id, n).toString(); }
+    public String getQuantityString(int id, int n, Object... a) { return String.format(getQuantityText(id, n).toString(), a); }
     public XmlResourceParser getAnimation(int id) { return getXml(id); }
     public Drawable getDrawableForDensity(int id, int d) { return getDrawable(id); }
     public Drawable getDrawableForDensity(int id, int d, Theme t) { return getDrawable(id, t); }
