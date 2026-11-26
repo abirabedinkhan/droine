@@ -641,7 +641,10 @@ fn munmap(c: &mut Cpu) -> R {
     let len = maps().lock().unwrap_or_else(|e| e.into_inner()).remove(&p);
     // Partial unmapping keeps the memory.
     match len {
-        Some(l) if a(c, 1) as usize >= l => rt::unmap(p, l, 4096),
+        Some(l) if a(c, 1) as usize >= l => {
+            crate::jit::unmapped(p, l as u64);
+            rt::unmap(p, l, 4096)
+        }
         Some(l) => {
             maps()
                 .lock()

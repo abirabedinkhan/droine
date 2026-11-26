@@ -12,6 +12,7 @@ mod events;
 mod extra;
 mod files;
 pub mod fmt;
+mod jit;
 pub mod jni;
 pub mod libc;
 mod net;

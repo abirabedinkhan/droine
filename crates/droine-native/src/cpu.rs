@@ -55,6 +55,8 @@ pub struct Cpu {
     /// Floating-point control (kept, rounding mode not honoured).
     pub fpcr: u64,
     pub(crate) excl: Option<(u64, u128)>,
+    /// Scratch of translated code: the faulting address, and the exit to chain.
+    pub(crate) jit: [u64; 2],
 }
 
 /// # Safety
@@ -81,7 +83,7 @@ fn sx(v: u64, n: u32) -> u64 {
 }
 
 /// Decodes a logical immediate.
-fn bitmask(n: u32, imms: u32, immr: u32, sf: bool) -> Option<u64> {
+pub(crate) fn bitmask(n: u32, imms: u32, immr: u32, sf: bool) -> Option<u64> {
     let len = 31 - ((n << 6) | (!imms & 0x3f)).leading_zeros().min(31);
     if (n << 6 | (!imms & 0x3f)) == 0 || len == 0 {
         return None;
@@ -370,6 +372,9 @@ impl Cpu {
             6 => {
                 let (r, s) = (bits(w, 16, 6), bits(w, 10, 6));
                 let size = if sf { 64 } else { 32 };
+                if r >= size || s >= size {
+                    return Err(Trap::Undefined(w, pc));
+                }
                 let src = self.r(rn);
                 let src = if sf { src } else { src as u32 as u64 };
                 let opc = bits(w, 29, 2);
@@ -478,6 +483,8 @@ impl Cpu {
             0xd53b_0020 => self.w(rt, 0x8444_c004, true),
             0xd53b_00e0 => self.w(rt, 0x10, true), // DC ZVA prohibited
             0xd503_3040 | 0xd503_3f40 | 0xd503_3e40 => self.excl = None,
+            // IC IVAU: code changed, translations are stale.
+            0xd50b_7520 => crate::jit::flush(),
             // Remaining identification and status registers read as zero.
             _ if w & 0xfff0_0000 == 0xd530_0000 => self.w(rt, 0, true),
             _ => {
@@ -1048,7 +1055,11 @@ impl Cpu {
                 crate::libc::dispatch(self, hook)?;
                 continue;
             }
-            self.step()?;
+            if crate::jit::enabled() {
+                crate::jit::run(self)?;
+            } else {
+                self.step()?;
+            }
         }
     }
 }
