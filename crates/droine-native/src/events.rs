@@ -613,9 +613,11 @@ fn select(c: &mut Cpu) -> R {
                 );
             }
             if !hits.is_empty() || expired(end) {
+                // Only the words that hold the first n bits, as the sets may be that small.
+                let words = (n as usize).div_ceil(64) * 8;
                 for p in [c.x[1], c.x[2], c.x[3]] {
                     if p != 0 {
-                        write(p, &[0; 128]);
+                        write(p, &vec![0; words]);
                     }
                 }
                 for (i, fd) in &hits {
@@ -627,6 +629,20 @@ fn select(c: &mut Cpu) -> R {
         }
         nap();
     }
+}
+/// The word and bit of `fd` in the fd_set of FD_SET, FD_CLR and FD_ISSET(fd, set, size). None
+/// for numbers an fd_set cannot hold (bionic aborts there; ignoring them keeps the app alive).
+fn fd_bit(c: &Cpu) -> Option<(u64, u64)> {
+    let (fd, p) = (c.x[0] as i32, c.x[1]);
+    let size = if c.x[2] == 0 { 128 } else { c.x[2].min(128) };
+    if fd < 0 || fd as u64 >= size * 8 || p < 0x1_0000 {
+        static ONCE: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false);
+        if !ONCE.swap(true, std::sync::atomic::Ordering::Relaxed) {
+            crate::jni::rt_log(&format!("FD_SET/FD_ISSET with descriptor {fd}: ignored"));
+        }
+        return None;
+    }
+    Some((p + fd as u64 / 64 * 8, 1 << (fd % 64)))
 }
 fn enosys(c: &mut Cpu) -> R {
     fail(c, 38)
@@ -642,9 +658,9 @@ pub const TABLE: &[Entry] = &[
     ("socketpair", socketpair), ("pipe", |c| pipe(c, 0)), ("pipe2", |c| { let f = c.x[1]; pipe(c, f) }),
     ("epoll_create", |c| { let fd = st().add(Kind::Epoll(HashMap::new()), false); ret(c, fd as i64) }), ("epoll_create1", |c| { let fd = st().add(Kind::Epoll(HashMap::new()), false); ret(c, fd as i64) }),
     ("epoll_ctl", epoll_ctl), ("epoll_wait", epoll_wait), ("epoll_pwait", epoll_wait), ("poll", poll), ("ppoll", enosys), ("select", select), ("fcntl", fcntl),
-    ("__FD_SET_chk", |c| { let (fd, p) = (c.x[0], c.x[1]); let a = p + fd / 64 * 8; write(a, &(read::<u64>(a) | 1 << (fd % 64)).to_le_bytes()); Ok(()) }),
-    ("__FD_CLR_chk", |c| { let (fd, p) = (c.x[0], c.x[1]); let a = p + fd / 64 * 8; write(a, &(read::<u64>(a) & !(1 << (fd % 64))).to_le_bytes()); Ok(()) }),
-    ("__FD_ISSET_chk", |c| { let (fd, p) = (c.x[0], c.x[1]); let r = read::<u64>(p + fd / 64 * 8) >> (fd % 64) & 1; ret(c, r as i64) }),
+    ("__FD_SET_chk", |c| { if let Some((a, b)) = fd_bit(c) { write(a, &(read::<u64>(a) | b).to_le_bytes()); } Ok(()) }),
+    ("__FD_CLR_chk", |c| { if let Some((a, b)) = fd_bit(c) { write(a, &(read::<u64>(a) & !b).to_le_bytes()); } Ok(()) }),
+    ("__FD_ISSET_chk", |c| { let r = fd_bit(c).is_some_and(|(a, b)| read::<u64>(a) & b != 0); ret(c, r as i64) }),
     ("statfs", enosys), ("statfs64", enosys), ("fstatfs", enosys), ("statvfs", enosys), ("fstatvfs", enosys), ("link", enosys), ("symlink", enosys), ("mremap", enosys), ("inotify_init", enosys), ("inotify_init1", enosys), ("inotify_add_watch", enosys), ("inotify_rm_watch", enosys), ("sendfile", enosys), ("pwrite64", enosys), ("pwrite", enosys), ("truncate", enosys), ("utime", enosys), ("utimensat", enosys), ("fchown", enosys), ("chown", enosys), ("fchmodat", enosys), ("chdir", enosys), ("mkstemp", enosys), ("unlinkat", enosys), ("times", enosys), ("pathconf", enosys), ("sendmmsg", enosys), ("sched_setscheduler", enosys), ("scandir", enosys), ("fdopendir", enosys), ("readdir_r", enosys), ("fnmatch", enosys), ("regcomp", enosys), ("regexec", enosys), ("res_search", enosys), ("getservbyname", enosys), ("getpwuid", enosys), ("getline", enosys), ("__fgets_chk", enosys), ("setgroups", enosys), ("setregid", enosys), ("setresgid", enosys), ("setresuid", enosys), ("setreuid", enosys), ("mallinfo", enosys), ("tmpfile", enosys), ("swprintf", enosys), ("getwc", enosys), ("ungetwc", enosys), ("fputwc", enosys), ("getchar", enosys), ("execlp", enosys), ("pclose", enosys), ("sched_getparam", enosys), ("__cmsg_nxthdr", enosys), ("regfree", |_| Ok(())),
 ];
 
