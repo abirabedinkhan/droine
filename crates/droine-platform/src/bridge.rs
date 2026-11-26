@@ -61,6 +61,8 @@ pub fn register(env: &mut JNIEnv) -> jni::errors::Result<()> {
         "cameraRead" "(JII)J" crate::audio::camera_read,
         "cameraClose" "(J)V" crate::audio::camera_close,
         "location" "()[D" crate::audio::location,
+        "night" "()Z" night,
+        "setNight" "(Z)V" set_night,
         "videoControl" "(JI)V" crate::audio::video_control,
         "audioOpen" "(III)J" crate::audio::open,
         "audioWrite" "(J[SIIZ)I" crate::audio::write,
@@ -130,6 +132,14 @@ extern "system" fn submit(env: JNIEnv, _: JClass, list: JByteArray) {
 extern "system" fn set_title(mut env: JNIEnv, _: JClass, t: JString) {
     let t = st(&mut env, &t);
     host().wake(Wake::Title(t));
+}
+
+extern "system" fn night(_: JNIEnv, _: JClass) -> jboolean {
+    crate::night() as jboolean
+}
+
+extern "system" fn set_night(_: JNIEnv, _: JClass, on: jboolean) {
+    crate::set_night(on != 0);
 }
 
 extern "system" fn quit(_: JNIEnv, _: JClass) {

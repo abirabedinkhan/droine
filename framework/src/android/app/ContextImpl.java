@@ -25,7 +25,7 @@ final class ContextImpl extends Context {
     static Application app;
     private Resources.Theme theme;
 
-    @Override public Context createConfigurationContext(android.content.res.Configuration c) { return new ContextImpl(); }
+    @Override public Context createConfigurationContext(android.content.res.Configuration c) { Resources.night(c); return new ContextImpl(); }
     @Override public Resources getResources() { return Resources.getSystem(); }
     @Override public Resources.Theme getTheme() {
         if (theme == null) {

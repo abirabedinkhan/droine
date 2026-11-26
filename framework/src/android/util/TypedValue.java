@@ -39,6 +39,7 @@ public class TypedValue {
             case TYPE_INT_DEC -> Integer.toString(data);
             case TYPE_INT_HEX -> "0x" + Integer.toHexString(data);
             case TYPE_NULL -> null;
+            case TYPE_ATTRIBUTE -> "?" + data;
             default -> isColorType() ? String.format("#%08x", data) : "@" + data;
         };
     }

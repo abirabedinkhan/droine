@@ -14,16 +14,16 @@ public class LayoutInflater {
     private static final int[] THEME = {android.R.attr.theme};
     private static final String[] PACKAGES = {"android.widget.", "android.view.", "android.webkit."};
     private final Context ctx;
-    private Factory2 f2;
-    private Factory f1;
+    private Factory2 mFactory2;
+    private Factory mFactory;
     public LayoutInflater(Context c) { ctx = c; }
     public static LayoutInflater from(Context c) { return (LayoutInflater) c.getSystemService(Context.LAYOUT_INFLATER_SERVICE); }
-    public LayoutInflater cloneInContext(Context c) { LayoutInflater l = new LayoutInflater(c); l.f1 = f1; l.f2 = f2; return l; }
+    public LayoutInflater cloneInContext(Context c) { LayoutInflater l = new LayoutInflater(c); l.mFactory = mFactory; l.mFactory2 = mFactory2; return l; }
     public Context getContext() { return ctx; }
-    public final Factory getFactory() { return f1; }
-    public final Factory2 getFactory2() { return f2; }
-    public void setFactory(Factory f) { f1 = f; }
-    public void setFactory2(Factory2 f) { f2 = f; }
+    public final Factory getFactory() { return mFactory; }
+    public final Factory2 getFactory2() { return mFactory2; }
+    public void setFactory(Factory f) { mFactory = f; }
+    public void setFactory2(Factory2 f) { mFactory2 = f; mFactory = f; }
     public View inflate(int res, ViewGroup root) { return inflate(res, root, root != null); }
     public View inflate(int res, ViewGroup root, boolean attach) {
         View b = builtin(res);
@@ -96,7 +96,7 @@ public class LayoutInflater {
         if (name.equals("view")) name = p.getClassAttribute();
         int th = c.obtainStyledAttributes(p, THEME).getResourceId(0, 0);
         if (th != 0 && p.getAttributeResourceValue(null, "theme", 0) != 0) c = new ContextThemeWrapper(c, th);
-        View v = f2 != null ? f2.onCreateView(parent, name, c, p) : f1 != null ? f1.onCreateView(name, c, p) : null;
+        View v = mFactory2 != null ? mFactory2.onCreateView(parent, name, c, p) : mFactory != null ? mFactory.onCreateView(name, c, p) : null;
         if (v == null) {
             // Activities make the views of fragments, also for contexts that wrap them.
             Context at = ctx;
@@ -125,7 +125,7 @@ public class LayoutInflater {
             throw new InflateException("Error inflating class " + n, e);
         }
     }
-    protected LayoutInflater(LayoutInflater o, Context c) { ctx = c; f1 = o.f1; f2 = o.f2; }
+    protected LayoutInflater(LayoutInflater o, Context c) { ctx = c; mFactory = o.mFactory; mFactory2 = o.mFactory2; }
     /** Creates a view by class name; null when the class does not exist. */
     public final View createView(Context c, String name, String prefix, AttributeSet a) throws ClassNotFoundException { Class.forName(prefix == null ? name : prefix + name); return make(prefix == null ? name : prefix + name, c, a); }
     public final View createView(String name, String prefix, AttributeSet a) throws ClassNotFoundException { return createView(ctx, name, prefix, a); }

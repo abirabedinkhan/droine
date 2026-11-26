@@ -29,6 +29,18 @@ public class Resources {
     /** All instances share the app's resources. */
     public Resources(AssetManager a, DisplayMetrics m, Configuration c) { update(m.widthPixels, m.heightPixels, m.density); }
     public static Resources getSystem() { return SYSTEM; }
+    /**
+     * Applies the night bits of a configuration an app asks for (AppCompat's night mode). Resources
+     * are shared by the whole app, so this switches all of it, as setDefaultNightMode does.
+     */
+    public static void night(Configuration c) {
+        if (c == null || (c.uiMode & Configuration.UI_MODE_NIGHT_MASK) == 0) return;
+        int want = c.uiMode & Configuration.UI_MODE_NIGHT_MASK;
+        Configuration now = SYSTEM.config;
+        if ((now.uiMode & Configuration.UI_MODE_NIGHT_MASK) == want) return;
+        now.uiMode = now.uiMode & ~Configuration.UI_MODE_NIGHT_MASK | want;
+        try { Native.setNight(want == Configuration.UI_MODE_NIGHT_YES); } catch (Throwable t) { /* tests without a host */ }
+    }
     public DisplayMetrics getDisplayMetrics() { return metrics; }
     public Configuration getConfiguration() { return config; }
     public AssetManager getAssets() { return assets; }
@@ -146,7 +158,7 @@ public class Resources {
     public android.graphics.Typeface getFont(int id) { return android.graphics.Typeface.DEFAULT; }
     public InputStream openRawResource(int id, TypedValue v) { getValue(id, v, true); return openRawResource(id); }
     /** Apps change language this way; the window's size and density stay. */
-    public void updateConfiguration(Configuration c, DisplayMetrics m) { if (c != null && c.locale != null) { config.locale = c.locale; java.util.Locale.setDefault(c.locale); } }
+    public void updateConfiguration(Configuration c, DisplayMetrics m) { night(c); if (c != null && c.locale != null) { config.locale = c.locale; java.util.Locale.setDefault(c.locale); } }
     public XmlResourceParser getLayout(int id) { return getXml(id); }
     public XmlResourceParser getXml(int id) { return xml(resolve(id, null).string.toString()); }
     public XmlResourceParser xml(String path) {

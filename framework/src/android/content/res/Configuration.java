@@ -12,7 +12,10 @@ public final class Configuration implements Parcelable, Comparable<Configuration
         public Configuration createFromParcel(Parcel p) { return new Configuration(); }
         public Configuration[] newArray(int n) { return new Configuration[n]; }
     };
-    public int orientation = 1, uiMode = 0x11, screenWidthDp, screenHeightDp, smallestScreenWidthDp, densityDpi, screenLayout = 2, keyboard = 2, keyboardHidden = 1, hardKeyboardHidden = 1, navigation = 1, navigationHidden = 2, touchscreen = 3, mcc = 310, mnc = 260, colorMode, fontWeightAdjustment;
+    /** Night when Windows shows apps dark; resources are chosen the same way. */
+    private static final boolean NIGHT = night();
+    private static boolean night() { try { return dev.droine.host.Native.night(); } catch (Throwable t) { return false; } }
+    public int orientation = 1, uiMode = NIGHT ? 0x21 : 0x11, screenWidthDp, screenHeightDp, smallestScreenWidthDp, densityDpi, screenLayout = 2, keyboard = 2, keyboardHidden = 1, hardKeyboardHidden = 1, navigation = 1, navigationHidden = 2, touchscreen = 3, mcc = 310, mnc = 260, colorMode, fontWeightAdjustment;
     public float fontScale = 1;
     public Locale locale = Locale.getDefault();
     public Configuration() {}

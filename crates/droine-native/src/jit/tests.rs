@@ -242,7 +242,15 @@ fn chained_loop() {
 fn speed() {
     // x1 = 50M; loop: add x0, x0, x1; eor x2, x2, x0, lsl #3; subs x1, x1, #1; b.ne loop
     let mut b = Bench::new();
-    let words = [0xd280_0000, 0xd2a0_5f41, 0xf2803c01, 0x8b01_0000, 0xca00_0c42, 0xf100_0421, 0x54ff_ffa1];
+    let words = [
+        0xd280_0000,
+        0xd2a0_5f41,
+        0xf2803c01,
+        0x8b01_0000,
+        0xca00_0c42,
+        0xf100_0421,
+        0x54ff_ffa1,
+    ];
     b.code.fill(0);
     b.code[MID..MID + words.len()].copy_from_slice(&words);
     let mut r = Rng(1);
@@ -262,5 +270,8 @@ fn speed() {
     }
     let tj = t.elapsed();
     assert_eq!((i.x[0], i.x[2]), (j.x[0], j.x[2]));
-    println!("interpreter {ti:?}, translated {tj:?}: {:.1}x", ti.as_secs_f64() / tj.as_secs_f64());
+    println!(
+        "interpreter {ti:?}, translated {tj:?}: {:.1}x",
+        ti.as_secs_f64() / tj.as_secs_f64()
+    );
 }

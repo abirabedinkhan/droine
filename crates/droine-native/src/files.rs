@@ -29,6 +29,37 @@ struct State {
     /// Partial lines written to stdout and stderr.
     line: [Vec<u8>; 2],
 }
+/// readlink: only /proc/self/exe is a link, to the process Android apps run in.
+fn readlink(c: &mut Cpu, path: u64, buf: u64, n: u64) -> R {
+    let to: &[u8] = match cstr(path).as_str() {
+        "/proc/self/exe" => b"/system/bin/app_process64",
+        _ => {
+            errno(22);
+            return reti(c, -1);
+        }
+    };
+    let k = to.len().min(n as usize);
+    put(buf, &to[..k]);
+    reti(c, k as i64)
+}
+/// dup2 and dup3. Console output stays with the log when a program redirects it (as Go's
+/// mobile runtime does, into a pipe it copies to the log itself).
+fn dup_to(c: &mut Cpu, old: i32, new: i32) -> R {
+    if (0..=2).contains(&new) {
+        return reti(c, new as i64);
+    }
+    let f = st().fds.get(&old).and_then(|f| f.try_clone().ok());
+    match f {
+        Some(f) => {
+            st().fds.insert(new, f);
+            reti(c, new as i64)
+        }
+        None => {
+            errno(9);
+            reti(c, -1)
+        }
+    }
+}
 fn st() -> std::sync::MutexGuard<'static, State> {
     static S: OnceLock<Mutex<State>> = OnceLock::new();
     S.get_or_init(Default::default)
@@ -559,7 +590,10 @@ pub const TABLE: &[Entry] = &[
     ("ioctl", |c| { errno(25); reti(c, -1) }), ("isatty", |c| reti(c, 0)), ("chmod", |c| reti(c, 0)), ("fchmod", |c| reti(c, 0)), ("umask", |c| reti(c, 18)), ("utimes", |c| reti(c, 0)),
     ("getcwd", |c| { let p = std::env::current_dir().map(|p| p.to_string_lossy().into_owned()).unwrap_or_default(); if p.len() as u64 >= a(c, 1) { errno(34); return ret(c, 0); } put(a(c, 0), p.as_bytes()); put(a(c, 0) + p.len() as u64, &[0]); Ok(()) }),
     ("realpath", |c| { let p = cstr(a(c, 0)); if fs::metadata(&p).is_err() { errno(2); return ret(c, 0); } let d = if a(c, 1) == 0 { malloc(4096, 16, true) } else { a(c, 1) }; put(d, p.as_bytes()); put(d + p.len() as u64, &[0]); ret(c, d) }),
-    ("readlink", |c| { errno(22); reti(c, -1) }),
+    ("readlink", |c| { let (p, b, n) = (a(c, 0), a(c, 1), a(c, 2)); readlink(c, p, b, n) }),
+    ("readlinkat", |c| { let (p, b, n) = (a(c, 1), a(c, 2), a(c, 3)); readlink(c, p, b, n) }),
+    ("dup2", |c| { let (o, n) = (a(c, 0) as i32, a(c, 1) as i32); if o == n { return reti(c, n as i64) } dup_to(c, o, n) }),
+    ("dup3", |c| { let (o, n) = (a(c, 0) as i32, a(c, 1) as i32); if o == n { errno(22); return reti(c, -1) } dup_to(c, o, n) }),
     ("opendir", opendir), ("readdir", readdir), ("readdir64", readdir), ("closedir", |c| { st().dirs.remove(&a(c, 0)); crate::rt::free(a(c, 0)); reti(c, 0) }),
     ("fopen", fopen), ("fopen64", fopen), ("fdopen", |c| { let fd = a(c, 0) as i32; let p = new_stream(&mut st(), fd); ret(c, p) }),
     ("funopen", funopen), ("funopen64", funopen), ("fclose", fclose), ("fflush", |c| reti(c, 0)), ("setvbuf", |c| reti(c, 0)), ("setbuf", |_| Ok(())), ("flockfile", |_| Ok(())), ("funlockfile", |_| Ok(())),

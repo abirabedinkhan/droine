@@ -153,6 +153,8 @@ public class Activity extends ContextThemeWrapper implements LayoutInflater.Fact
     public boolean isInPictureInPictureMode() { return false; }
     public ComponentName getCallingActivity() { return caller == null ? null : caller.component; }
     public String getCallingPackage() { return caller == null ? null : getPackageName(); }
+    private android.window.SplashScreen splash;
+    public final android.window.SplashScreen getSplashScreen() { if (splash == null) splash = new android.window.SplashScreen.Impl(); return splash; }
     public Object getLastNonConfigurationInstance() { return null; }
     public Object onRetainNonConfigurationInstance() { return null; }
     public Display getDisplay() { return new Display(); }

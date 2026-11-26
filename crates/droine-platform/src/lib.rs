@@ -43,10 +43,74 @@ pub struct Host {
 
 static HOST: OnceLock<Host> = OnceLock::new();
 
+/// The resource configuration apps see, dark when Windows shows apps dark.
+fn config(lang: &str, density: u16, w: u16, h: u16) -> Config {
+    let mut c = droine_apk::arsc::Table::host_config(lang, density, w, h);
+    if night_now() {
+        c.ui_mode = c.ui_mode & !0x30 | 0x20;
+    }
+    c
+}
+
+/// 0: as Windows; 1: day; 2: night, as the app asked (AppCompat's night mode).
+static NIGHT_NOW: std::sync::atomic::AtomicU8 = std::sync::atomic::AtomicU8::new(0);
+/// True if resources are chosen for night now.
+pub fn night_now() -> bool {
+    match NIGHT_NOW.load(std::sync::atomic::Ordering::Relaxed) {
+        0 => night(),
+        k => k == 2,
+    }
+}
+/// Switches resources to day or night for the whole app.
+pub fn set_night(on: bool) {
+    NIGHT_NOW.store(if on { 2 } else { 1 }, std::sync::atomic::Ordering::Relaxed);
+    if let Some(h) = HOST.get() {
+        let mut c = lock(&h.config);
+        c.ui_mode = c.ui_mode & !0x30 | if on { 0x20 } else { 0x10 };
+    }
+}
+
+/// True if Windows' setting "Choose your app mode" is Dark. Tests always see light.
+pub fn night() -> bool {
+    static N: OnceLock<bool> = OnceLock::new();
+    *N.get_or_init(|| {
+        if std::env::var_os("DROINE_HEADLESS").is_some() {
+            return false;
+        }
+        #[cfg(windows)]
+        {
+            use windows_sys::Win32::System::Registry::{
+                RegGetValueW, HKEY_CURRENT_USER, RRF_RT_REG_DWORD,
+            };
+            let w = |s: &str| s.encode_utf16().chain([0]).collect::<Vec<u16>>();
+            let (key, name) = (
+                w(r"Software\Microsoft\Windows\CurrentVersion\Themes\Personalize"),
+                w("AppsUseLightTheme"),
+            );
+            let (mut v, mut n) = (1u32, 4u32);
+            // SAFETY: reads one DWORD into `v`, whose size is passed in `n`.
+            let r = unsafe {
+                RegGetValueW(
+                    HKEY_CURRENT_USER,
+                    key.as_ptr(),
+                    name.as_ptr(),
+                    RRF_RT_REG_DWORD,
+                    std::ptr::null_mut(),
+                    &mut v as *mut u32 as _,
+                    &mut n,
+                )
+            };
+            r == 0 && v == 0
+        }
+        #[cfg(not(windows))]
+        false
+    })
+}
+
 /// Installs the host state. `log` receives logcat-style lines.
 pub fn install(apk: Apk, log: Option<std::fs::File>) {
     let (tx, rx) = channel();
-    let cfg = droine_apk::arsc::Table::host_config("en", 160, 411, 731);
+    let cfg = config("en", 160, 411, 731);
     let _ = HOST.set(Host {
         events: tx,
         inbox: Mutex::new(rx),
@@ -85,8 +149,7 @@ impl Host {
     }
     fn set_size(&self, w: u32, h: u32, scale: f32) {
         let dp = |p: u32| (p as f32 / scale) as u16;
-        *lock(&self.config) =
-            droine_apk::arsc::Table::host_config("en", (scale * 160.0) as u16, dp(w), dp(h));
+        *lock(&self.config) = config("en", (scale * 160.0) as u16, dp(w), dp(h));
         self.send(Event::resize(w, h, scale));
     }
     fn paint(&self, pm: &mut Pixmap) {

@@ -10,6 +10,8 @@ public class ContextThemeWrapper extends ContextWrapper {
     private LayoutInflater inflater;
     public ContextThemeWrapper() { super(null); }
     public ContextThemeWrapper(Context b, int id) { super(b); themeId = id; }
+    /** The night bits switch the app's resources; other fields keep the shared configuration. */
+    public void applyOverrideConfiguration(android.content.res.Configuration c) { Resources.night(c); }
     @Override public void setTheme(int id) { themeId = id; if (theme != null) theme.applyStyle(id, true); }
     @Override public Resources.Theme getTheme() {
         if (theme == null) {
