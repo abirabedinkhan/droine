@@ -11,7 +11,14 @@ use std::time::{Duration, Instant};
 
 type R = Result<(), Trap>;
 /// Descriptors from here on belong to this module.
-pub const FIRST: i32 = 10_000;
+pub const FIRST: i32 = 256;
+/// Files opened beyond the numbers below FIRST get numbers from here.
+pub const FILES_HIGH: i32 = 100_000;
+/// True for sockets, pipes, event and timer descriptors. Their numbers stay below 1024 while
+/// possible, since programs keep them in `fd_set`s of 1024 bits.
+pub fn is_event(fd: i32) -> bool {
+    (FIRST..FILES_HIGH).contains(&fd)
+}
 
 /// Linux event bits.
 const IN: u32 = 1;
@@ -75,7 +82,6 @@ struct Fd {
 #[derive(Default)]
 struct State {
     fds: HashMap<i32, Fd>,
-    next: i32,
 }
 fn st() -> std::sync::MutexGuard<'static, State> {
     static S: OnceLock<Mutex<State>> = OnceLock::new();
@@ -85,8 +91,11 @@ fn st() -> std::sync::MutexGuard<'static, State> {
 }
 impl State {
     fn add(&mut self, kind: Kind, nonblock: bool) -> i32 {
-        let fd = FIRST + self.next;
-        self.next += 1;
+        // The lowest free number, as the system gives.
+        let mut fd = FIRST;
+        while self.fds.contains_key(&fd) {
+            fd += 1;
+        }
         self.fds.insert(fd, Fd { kind, nonblock });
         fd
     }
@@ -113,7 +122,7 @@ impl State {
                 .any(|(k, v)| self.ready(*k) & v.want & !v.seen & (IN | OUT) != 0)
                 as u32,
             // Ordinary files are always ready; closed descriptors never are.
-            None if fd < FIRST => IN | OUT,
+            None if !is_event(fd) => IN | OUT,
             None => 0,
         }
     }
@@ -565,7 +574,7 @@ fn poll(c: &mut Cpu) -> R {
                 let (fd, want): (i32, u16) = (read(a), read(a + 4));
                 let r = if fd < 0 {
                     0
-                } else if fd >= FIRST && !s.fds.contains_key(&fd) {
+                } else if is_event(fd) && !s.fds.contains_key(&fd) {
                     32
                 } else {
                     s.ready(fd) as u16 & (want | 24)

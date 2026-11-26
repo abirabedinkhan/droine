@@ -118,6 +118,9 @@ impl State {
         let mut fd = 3;
         while self.fds.contains_key(&fd) {
             fd += 1;
+            if fd == crate::events::FIRST {
+                fd = crate::events::FILES_HIGH;
+            }
         }
         self.fds.insert(fd, f);
         fd
@@ -142,7 +145,7 @@ impl State {
     fn read(&mut self, fd: i32, n: usize) -> Result<Vec<u8>, i32> {
         let f = match fd {
             0 => return Ok(vec![]),
-            fd if fd >= crate::events::FIRST => return crate::events::read_fd(fd, n),
+            fd if crate::events::is_event(fd) => return crate::events::read_fd(fd, n),
             fd => self.fds.get_mut(&fd).ok_or(9)?,
         };
         let mut v = vec![];
@@ -267,13 +270,13 @@ fn seek_with(c: &mut Cpu, p: u64, off: i64, w: u64) -> Result<Option<i64>, Trap>
     Ok(Some(c.call(f[3], &[f[0], off as u64, w])? as i64))
 }
 fn read_any(fd: i32, n: usize) -> Result<Vec<u8>, i32> {
-    if fd >= crate::events::FIRST {
+    if crate::events::is_event(fd) {
         return crate::events::read_fd(fd, n);
     }
     st().read(fd, n)
 }
 fn write_any(fd: i32, b: &[u8]) -> Result<usize, i32> {
-    if fd >= crate::events::FIRST {
+    if crate::events::is_event(fd) {
         return crate::events::write_fd(fd, b);
     }
     st().write(fd, b)
