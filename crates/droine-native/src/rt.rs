@@ -27,6 +27,53 @@ pub fn readable(a: u64) -> bool {
 pub fn readable(a: u64) -> bool {
     (0x1_0000..1 << 47).contains(&a)
 }
+/// Memory at or close to `hint` (within 64 MiB), zeroed, or 0. Hooking code asks for pages near
+/// the function it patches so that a 4-byte branch reaches them, as Linux gives when it can.
+#[cfg(windows)]
+pub fn map_near(hint: u64, len: usize) -> u64 {
+    use windows_sys::Win32::System::Memory as m;
+    const G: u64 = 0x1_0000;
+    let base = hint & !(G - 1);
+    for k in 0..2 * 1024u64 {
+        let d = k.div_ceil(2) * G;
+        let at = if k % 2 == 0 {
+            base.wrapping_add(d)
+        } else {
+            base.wrapping_sub(d)
+        };
+        if !(0x100_0000..(1 << 47) - 0x100_0000).contains(&at) {
+            continue;
+        }
+        // SAFETY: reserving and committing fresh pages at a free address touches nothing else.
+        let p = unsafe {
+            m::VirtualAlloc(
+                at as *const _,
+                len,
+                m::MEM_RESERVE | m::MEM_COMMIT,
+                m::PAGE_EXECUTE_READWRITE,
+            )
+        };
+        if !p.is_null() {
+            return p as u64;
+        }
+    }
+    0
+}
+/// Frees memory from [`map_near`].
+#[cfg(windows)]
+pub fn unmap_near(p: u64) {
+    use windows_sys::Win32::System::Memory as m;
+    // SAFETY: `p` is the base of a region from map_near, released once.
+    unsafe { m::VirtualFree(p as *mut _, 0, m::MEM_RELEASE) };
+}
+/// Only Windows hosts run apps.
+#[cfg(not(windows))]
+pub fn map_near(_: u64, _: usize) -> u64 {
+    0
+}
+/// Only Windows hosts run apps.
+#[cfg(not(windows))]
+pub fn unmap_near(_: u64) {}
 /// Reads a value from guest memory.
 pub fn read<T: Copy>(a: u64) -> T {
     // SAFETY: guest pointers are host pointers; a wild pointer faults as it would on Android.

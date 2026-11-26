@@ -79,6 +79,14 @@ pub fn symbol(n: &str) -> Option<u64> {
     }
     data().get(n).copied()
 }
+/// The hook address behind a host function stub at `pc`, for calls into a stub whose start
+/// was patched with something that is not code (a crash reporter's inline hook that cannot
+/// reach its target from where Droine keeps stubs): the call then goes to the function itself.
+pub fn stub_hook(pc: u64) -> Option<u64> {
+    let (base, n) = (stubs(), table().list.len() as u64);
+    (pc >= base && pc < base + n * STUB && (pc - base).is_multiple_of(STUB))
+        .then(|| addr(((pc - base) / STUB) as usize))
+}
 /// The hook address itself, for callers with a convention that keeps x16 (TLS descriptors).
 pub fn raw_symbol(n: &str) -> Option<u64> {
     table().by_name.get(n).map(|i| addr(*i))
@@ -208,6 +216,58 @@ fn bad_free(c: &Cpu, p: u64) {
         );
     }
 }
+/// Reports the first change to the start of a host function's stub: code that patches it
+/// (inline hooks) and where that happened, between the last host call of this thread and now.
+fn watch_stubs(c: &Cpu, pc: u64) {
+    use std::sync::atomic::{AtomicBool, AtomicU64, Ordering::Relaxed};
+    static SEEN: AtomicBool = AtomicBool::new(false);
+    static CALLS: AtomicU64 = AtomicU64::new(0);
+    thread_local!(static LAST: std::cell::Cell<(u64, u64)> = const { std::cell::Cell::new((0, 0)) });
+    let prev = LAST.with(|l| l.replace((pc, c.x[30])));
+    if SEEN.load(Relaxed) {
+        return;
+    }
+    static WATCHED: OnceLock<Vec<usize>> = OnceLock::new();
+    let t = table();
+    let first = |i: usize| 0xd280_0010 | ((addr(i) & 0xffff) as u32) << 5;
+    let changed = |i: usize| rt::read::<u32>(stubs() + i as u64 * STUB) != first(i);
+    let watched = WATCHED.get_or_init(|| {
+        ["abort", "dlopen"]
+            .iter()
+            .filter_map(|n| t.by_name.get(*n).copied())
+            .collect()
+    });
+    let mut bad: Vec<usize> = watched.iter().copied().filter(|i| changed(*i)).collect();
+    if bad.is_empty() && CALLS.fetch_add(1, Relaxed).is_multiple_of(65536) {
+        bad = (0..t.list.len()).filter(|i| changed(*i)).collect();
+    }
+    if bad.is_empty() || SEEN.swap(true, Relaxed) {
+        return;
+    }
+    let what: Vec<String> = bad
+        .iter()
+        .take(8)
+        .map(|i| {
+            format!(
+                "{} = {:08x}",
+                t.list[*i].0,
+                rt::read::<u32>(stubs() + *i as u64 * STUB)
+            )
+        })
+        .collect();
+    rt_log(
+        5,
+        "droine-native",
+        &format!(
+            "host function stubs changed: {}; seen at {} called from {}, after {} called from {}",
+            what.join(", "),
+            hook_name(pc),
+            crate::bridge::place(c.x[30]),
+            hook_name(prev.0),
+            crate::bridge::place(prev.1)
+        ),
+    );
+}
 /// The name of the host function at hook address `pc`.
 pub fn hook_name(pc: u64) -> String {
     let i = (pc.wrapping_sub(HOOK_BASE) / 16) as usize;
@@ -230,6 +290,7 @@ pub fn hook_name(pc: u64) -> String {
 
 /// Runs the host function behind a hook address.
 pub fn dispatch(c: &mut Cpu, pc: u64) -> R {
+    watch_stubs(c, pc);
     let i = ((pc - HOOK_BASE) / 16) as usize;
     let prev = rt::enter(c.sp);
     let r = if i < JNI_AT {
@@ -660,6 +721,11 @@ fn longjmp(c: &mut Cpu) -> R {
     c.pc = c.x[30];
     reti(c, if v == 0 { 1 } else { v })
 }
+/// Mappings placed at a hint, freed with VirtualFree.
+fn near_maps() -> &'static Mutex<std::collections::HashSet<u64>> {
+    static M: OnceLock<Mutex<std::collections::HashSet<u64>>> = OnceLock::new();
+    M.get_or_init(Default::default)
+}
 fn maps() -> &'static Mutex<HashMap<u64, usize>> {
     static M: OnceLock<Mutex<HashMap<u64, usize>>> = OnceLock::new();
     M.get_or_init(Default::default)
@@ -673,7 +739,30 @@ fn mmap(c: &mut Cpu) -> R {
     if flags & 0x10 != 0 {
         return map_fixed(c, a(c, 0), len, a(c, 2), flags & 0x20 == 0, fd, off);
     }
-    let p = rt::map(len, 4096);
+    // An address hint is honoured as Linux does when that space is free (near enough here).
+    let near = if a(c, 0) != 0 {
+        rt::map_near(a(c, 0), len)
+    } else {
+        0
+    };
+    if near != 0 {
+        near_maps()
+            .lock()
+            .unwrap_or_else(|e| e.into_inner())
+            .insert(near);
+    }
+    if a(c, 0) != 0 {
+        rt_log(
+            3,
+            "droine-native",
+            &format!(
+                "mmap near {:#x}: {near:#x} (from {})",
+                a(c, 0),
+                crate::bridge::place(c.x[30])
+            ),
+        );
+    }
+    let p = if near != 0 { near } else { rt::map(len, 4096) };
     if p == 0 {
         return fail(c, 12);
     }
@@ -682,7 +771,15 @@ fn mmap(c: &mut Cpu) -> R {
         match files::pread(fd, off, len) {
             Some(b) => write(p, &b),
             None => {
-                rt::unmap(p, len, 4096);
+                if near_maps()
+                    .lock()
+                    .unwrap_or_else(|e| e.into_inner())
+                    .remove(&p)
+                {
+                    rt::unmap_near(p)
+                } else {
+                    rt::unmap(p, len, 4096)
+                }
                 return fail(c, 9);
             }
         }
@@ -731,7 +828,15 @@ fn munmap(c: &mut Cpu) -> R {
     match len {
         Some(l) if a(c, 1) as usize >= l => {
             crate::jit::unmapped(p, l as u64);
-            rt::unmap(p, l, 4096)
+            if near_maps()
+                .lock()
+                .unwrap_or_else(|e| e.into_inner())
+                .remove(&p)
+            {
+                rt::unmap_near(p)
+            } else {
+                rt::unmap(p, l, 4096)
+            }
         }
         Some(l) => {
             maps()

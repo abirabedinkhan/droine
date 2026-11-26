@@ -1060,11 +1060,18 @@ impl Cpu {
                 n += 1;
                 continue;
             }
-            if crate::jit::enabled() {
-                crate::jit::run(self)?;
+            let r = if crate::jit::enabled() {
+                crate::jit::run(self)
             } else {
-                self.step()?;
+                self.step()
+            };
+            if let Err(Trap::Undefined(_, at)) = r {
+                if let Some(h) = crate::libc::stub_hook(at) {
+                    self.pc = h;
+                    continue;
+                }
             }
+            r?;
         })();
         if let Err(Trap::Undefined(..)) = r {
             self.report(&trail, n);
@@ -1112,6 +1119,21 @@ impl Cpu {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn stub_with_a_broken_patch_still_calls_the_function() {
+        let f = crate::libc::symbol("strlen").expect("strlen");
+        // A crash reporter's out-of-range branch, as Instagram's breakpad writes.
+        crate::rt::write(f, &0xf4cc_ffccu32.to_le_bytes());
+        let text = crate::rt::malloc(16, 16, true);
+        crate::rt::write(text, b"droine ");
+        let stack = crate::rt::map(1 << 16, 16);
+        let mut c = Cpu {
+            sp: stack + (1 << 16),
+            ..Cpu::default()
+        };
+        assert_eq!(c.call(f, &[text]), Ok(6));
+    }
 
     #[test]
     fn logical_immediates() {
