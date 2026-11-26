@@ -290,6 +290,22 @@ fn class(
             k.insns.len() > 8_000 || std::env::var_os("DROINE_INTERPRET").is_some()
         }) && d.method(m.idx).is_ok_and(|r| r.name == "<clinit>")
     });
+    // Static values the class file cannot hold as constants (class literals, enum constants):
+    // a new <clinit> assigns them and then runs the original one, renamed. Static fields of such
+    // classes are not final, since only <clinit> may assign final ones.
+    let prelude: Vec<(String, String, Enc)> = c
+        .fields
+        .iter()
+        .filter(|f| f.access & 8 != 0 && c.access & 0x200 == 0)
+        .filter_map(|f| {
+            let v = f.value.as_ref()?;
+            if !matches!(v, Enc::Type(_) | Enc::Enum(_)) {
+                return None;
+            }
+            let r = d.field(f.idx).ok()?;
+            Some((r.name.clone(), r.ty.clone(), v.clone()))
+        })
+        .collect();
     for f in &c.fields {
         let r = d.field(f.idx).map_err(bad)?;
         let (n, t) = (cw.pool.utf8(&r.name)?, cw.pool.utf8(&r.ty)?);
@@ -314,7 +330,7 @@ fn class(
         common(d, &mut cw, &mut a, &f.annotations)?;
         let mut b = Buf::default();
         // The interpreter assigns final fields of classes whose initialiser it runs.
-        let drop = if long_init && f.access & 8 != 0 {
+        let drop = if (long_init || !prelude.is_empty()) && f.access & 8 != 0 {
             0x10
         } else {
             0
@@ -333,7 +349,10 @@ fn class(
             && m.access & 8 != 0
             && r.proto.params.iter().any(|p| p == "Ljava/lang/String;")
             && r.name != "<clinit>";
-        let own = if wrap {
+        let moved = !prelude.is_empty() && r.name == "<clinit>";
+        let own = if moved {
+            "droine$clinit".to_owned()
+        } else if wrap {
             let inner = format!("{}$traced", r.name);
             let body = traced_body(&mut cw, name, &inner, &r.proto)?;
             let (n, t) = (cw.pool.utf8(&r.name)?, cw.pool.utf8(&desc)?);
@@ -446,7 +465,48 @@ fn class(
         let mut b = Buf::default();
         // Only native methods rely on the flag for locking; other code uses explicit monitors.
         let drop = if native { 0x100 } else { 0x20 };
-        b.u2(widen(m.access & 0x1dff & !drop)).u2(n).u2(t);
+        let access = if moved {
+            0x100a
+        } else {
+            widen(m.access & 0x1dff & !drop)
+        };
+        b.u2(access).u2(n).u2(t);
+        a.write(&mut b);
+        cw.methods.push(b);
+    }
+    if !prelude.is_empty() {
+        let had = c
+            .methods
+            .iter()
+            .any(|m| d.method(m.idx).is_ok_and(|r| r.name == "<clinit>"));
+        let mut k = Buf::default();
+        for (field, ty, v) in &prelude {
+            match v {
+                Enc::Type(t) => {
+                    let cls = cw.pool.class(internal(d.ty(*t).map_err(bad)?))?;
+                    k.u1(0x13).u2(cls);
+                }
+                Enc::Enum(e) => {
+                    let r = d.field(*e).map_err(bad)?;
+                    let f = cw.pool.member(9, internal(&r.class), &r.name, &r.ty)?;
+                    k.u1(0xb2).u2(f);
+                }
+                _ => continue,
+            }
+            k.u1(0xb3).u2(cw.pool.member(9, name, field, ty)?);
+        }
+        if had {
+            k.u1(0xb8)
+                .u2(cw.pool.member(10, name, "droine$clinit", "()V")?);
+        }
+        k.u1(0xb1);
+        let mut body = Buf::default();
+        body.u2(1).u2(0).u4(k.0.len() as u32).raw(&k.0).u2(0).u2(0);
+        let (n, t) = (cw.pool.utf8("<clinit>")?, cw.pool.utf8("()V")?);
+        let mut a = Attrs::default();
+        a.add(&mut cw.pool, "Code", &body.0)?;
+        let mut b = Buf::default();
+        b.u2(8).u2(n).u2(t);
         a.write(&mut b);
         cw.methods.push(b);
     }
