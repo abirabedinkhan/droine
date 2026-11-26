@@ -67,6 +67,9 @@ public class PackageManager {
     public String[] getPackagesForUid(int u) { return new String[] {p("package")}; }
     public int getPackageUid(String n, int f) throws NameNotFoundException { own(n); return 10000; }
     public String getInstallerPackageName(String n) { return null; }
+    public InstallSourceInfo getInstallSourceInfo(String n) throws NameNotFoundException { own(n); return new InstallSourceInfo(); }
+    public List<ModuleInfo> getInstalledModules(int f) { return new ArrayList<>(); }
+    public boolean isDeviceUpgrading() { return false; }
     public boolean hasSystemFeature(String n) { return switch (String.valueOf(n)) {
             case FEATURE_TOUCHSCREEN, FEATURE_WIFI, "android.hardware.touchscreen.multitouch", "android.hardware.microphone", "android.hardware.audio.output", "android.hardware.screen.portrait", "android.hardware.screen.landscape" -> true;
             case FEATURE_CAMERA, "android.hardware.camera.any", "android.hardware.camera.front" -> dev.droine.host.Native.cameraCount() > 0;
