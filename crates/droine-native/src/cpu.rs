@@ -1044,7 +1044,10 @@ impl Cpu {
     pub fn enter(&mut self, f: u64) -> R {
         self.x[30] = RETURN;
         self.pc = f;
-        loop {
+        // The last host functions called and where they returned to, for reports of jumps astray.
+        let mut trail = [(0u64, 0u64, 0u64); 8];
+        let mut n = 0usize;
+        let r = (|| loop {
             if self.pc >= RETURN {
                 if self.pc == RETURN {
                     return Ok(());
@@ -1053,6 +1056,8 @@ impl Cpu {
                 // Hooks return to lr unless they change pc themselves (longjmp).
                 self.pc = self.x[30];
                 crate::libc::dispatch(self, hook)?;
+                trail[n % 8] = (hook, self.x[30], self.pc);
+                n += 1;
                 continue;
             }
             if crate::jit::enabled() {
@@ -1060,7 +1065,37 @@ impl Cpu {
             } else {
                 self.step()?;
             }
+        })();
+        if let Err(Trap::Undefined(..)) = r {
+            self.report(&trail, n);
         }
+        r
+    }
+
+    /// Logs the registers and the recent host calls when the guest ran into something that is
+    /// not ARM64 code.
+    fn report(&self, trail: &[(u64, u64, u64); 8], n: usize) {
+        let at = crate::bridge::place;
+        let mut s = format!("lr={} sp={:#x}", at(self.x[30]), self.sp);
+        for (i, r) in self.x.iter().enumerate().take(30) {
+            if crate::elf::modules()
+                .iter()
+                .any(|m| *r >= m.base && *r < m.base + m.size)
+            {
+                s += &format!(" x{i}={}", at(*r));
+            }
+        }
+        s += "; last host calls:";
+        for k in (n.saturating_sub(8)..n).rev() {
+            let (h, lr, to) = trail[k % 8];
+            s += &format!(
+                " {} (lr {}, to {});",
+                crate::libc::hook_name(h),
+                at(lr),
+                at(to)
+            );
+        }
+        crate::libc::rt_log(6, "droine-native", &s);
     }
 }
 

@@ -61,7 +61,10 @@ public class ImageView extends View {
     @Override protected void onDraw(Canvas c) {
         if (d == null) return;
         int vw = getWidth() - getPaddingLeft() - getPaddingRight(), vh = getHeight() - getPaddingTop() - getPaddingBottom(), iw = d.getIntrinsicWidth(), ih = d.getIntrinsicHeight();
-        if (iw <= 0 || ih <= 0 || st == ScaleType.FIT_XY) { iw = vw; ih = vh; }
+        // As Android: a drawable with a size keeps it and the canvas is scaled (drawables that paint
+        // a bitmap 1:1 with a shader rely on that); one without fills the view.
+        boolean fill = iw <= 0 || ih <= 0 || st == ScaleType.FIT_XY;
+        if (fill) { iw = vw; ih = vh; }
         float kx = vw / (float) Math.max(1, iw), ky = vh / (float) Math.max(1, ih), k = switch (st) {
             case FIT_START, FIT_CENTER, FIT_END -> Math.min(kx, ky);
             case CENTER_CROP -> Math.max(kx, ky);
@@ -73,7 +76,8 @@ public class ImageView extends View {
         c.clipRect(getPaddingLeft(), getPaddingTop(), getPaddingLeft() + vw, getPaddingTop() + vh);
         c.translate(getPaddingLeft() + (vw - w) * pos, getPaddingTop() + (vh - h) * pos);
         if (st == ScaleType.MATRIX) c.concat(matrix);
-        d.setBounds(0, 0, Math.round(w), Math.round(h));
+        if (fill || k == 1) d.setBounds(0, 0, Math.round(w), Math.round(h));
+        else { c.scale(k, k); d.setBounds(0, 0, iw, ih); }
         d.draw(c);
         c.restore();
     }

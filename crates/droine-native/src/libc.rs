@@ -194,6 +194,26 @@ fn valid(c: &Cpu, args: &[usize]) -> R {
     Ok(())
 }
 
+/// The name of the host function at hook address `pc`.
+pub fn hook_name(pc: u64) -> String {
+    let i = (pc.wrapping_sub(HOOK_BASE) / 16) as usize;
+    if i < JNI_AT {
+        table()
+            .list
+            .get(i)
+            .map_or_else(|| format!("{pc:#x}"), |e| e.0.to_string())
+    } else if i < MISS_AT {
+        format!("JNI#{}", i - JNI_AT)
+    } else {
+        missing_list()
+            .lock()
+            .unwrap_or_else(|e| e.into_inner())
+            .get(i - MISS_AT)
+            .cloned()
+            .unwrap_or_default()
+    }
+}
+
 /// Runs the host function behind a hook address.
 pub fn dispatch(c: &mut Cpu, pc: u64) -> R {
     let i = ((pc - HOOK_BASE) / 16) as usize;

@@ -18,6 +18,8 @@ public abstract class AdapterView<T extends Adapter> extends ViewGroup {
     public AdapterView(Context c) { super(c); }
     public AdapterView(Context c, AttributeSet a) { super(c, a); }
     public AdapterView(Context c, AttributeSet a, int d) { super(c, a, d); }
+    /** Android's lays nothing out itself; lists override it and may call it first. */
+    @Override protected void onLayout(boolean changed, int l, int t, int r, int b) {}
     public abstract T getAdapter();
     public abstract void setAdapter(T a);
     public abstract void setSelection(int i);
