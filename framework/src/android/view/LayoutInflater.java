@@ -20,12 +20,40 @@ public class LayoutInflater {
     final Object[] mConstructorArgs = new Object[2];
     public LayoutInflater(Context c) { ctx = c; }
     public static LayoutInflater from(Context c) { return (LayoutInflater) c.getSystemService(Context.LAYOUT_INFLATER_SERVICE); }
+    private boolean mFactorySet;
     public LayoutInflater cloneInContext(Context c) { LayoutInflater l = new LayoutInflater(c); l.mFactory = mFactory; l.mFactory2 = mFactory2; return l; }
     public Context getContext() { return ctx; }
     public final Factory getFactory() { return mFactory; }
     public final Factory2 getFactory2() { return mFactory2; }
-    public void setFactory(Factory f) { mFactory = f; }
-    public void setFactory2(Factory2 f) { mFactory2 = f; mFactory = f; }
+    /** As on Android: once per inflater, and a factory set on a copy goes before the copied ones. */
+    public void setFactory(Factory f) {
+        if (mFactorySet) throw new IllegalStateException("A factory has already been set on this LayoutInflater");
+        if (f == null) throw new NullPointerException("Given factory can not be null");
+        mFactorySet = true;
+        mFactory = mFactory == null ? f : new FactoryMerger(f, null, mFactory, mFactory2);
+    }
+    public void setFactory2(Factory2 f) {
+        if (mFactorySet) throw new IllegalStateException("A factory has already been set on this LayoutInflater");
+        if (f == null) throw new NullPointerException("Given factory can not be null");
+        mFactorySet = true;
+        if (mFactory == null) mFactory = mFactory2 = f;
+        else mFactory = mFactory2 = new FactoryMerger(f, f, mFactory, mFactory2);
+    }
+    /** Android's merger of a new factory with the ones copied from another inflater (field names as there). */
+    private static class FactoryMerger implements Factory2 {
+        private final Factory mF1, mF2;
+        private final Factory2 mF12, mF22;
+        FactoryMerger(Factory f1, Factory2 f12, Factory f2, Factory2 f22) { mF1 = f1; mF2 = f2; mF12 = f12; mF22 = f22; }
+        @Override public View onCreateView(String name, Context c, AttributeSet a) {
+            View v = mF1.onCreateView(name, c, a);
+            return v != null ? v : mF2.onCreateView(name, c, a);
+        }
+        @Override public View onCreateView(View parent, String name, Context c, AttributeSet a) {
+            View v = mF12 != null ? mF12.onCreateView(parent, name, c, a) : mF1.onCreateView(name, c, a);
+            if (v != null) return v;
+            return mF22 != null ? mF22.onCreateView(parent, name, c, a) : mF2.onCreateView(name, c, a);
+        }
+    }
     public View inflate(int res, ViewGroup root) { return inflate(res, root, root != null); }
     public View inflate(int res, ViewGroup root, boolean attach) {
         View b = builtin(res);

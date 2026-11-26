@@ -184,6 +184,12 @@ public final class ActivityStack {
         Uri u = i.getData();
         String s = u == null ? null : u.getScheme();
         boolean web = Intent.ACTION_VIEW.equals(i.getAction()) && ("http".equals(s) || "https".equals(s));
+        // System settings pages exist on every phone and apps open them without checking; Droine
+        // has none, so the request is noted and the app goes on.
+        if (i.getAction() != null && i.getAction().startsWith("android.settings.")) {
+            Log.w("droine", "system settings are not available: " + i.getAction());
+            return;
+        }
         if (!web) throw new ActivityNotFoundException("No Activity found to handle " + i);
         // Opening the browser leaves the app's sandbox, so the user decides.
         if (Native.ask(System.getProperty("droine.label"), "Open this link in your browser?\n\n" + u)) {

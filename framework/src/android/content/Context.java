@@ -69,6 +69,8 @@ public abstract class Context {
     public Intent registerReceiver(BroadcastReceiver r, IntentFilter f, String perm, Handler h) { return registerReceiver(r, f); }
     public Intent registerReceiver(BroadcastReceiver r, IntentFilter f, String perm, Handler h, int flags) { return registerReceiver(r, f); }
     public void sendBroadcast(Intent i, String perm) { sendBroadcast(i); }
+    public void sendBroadcast(Intent i, String perm, android.os.Bundle options) { sendBroadcast(i, perm); }
+    public void sendBroadcastWithMultiplePermissions(Intent i, String[] perms) { sendBroadcast(i); }
     public void sendOrderedBroadcast(Intent i, String perm) { sendBroadcast(i); }
     public String[] databaseList() { String[] l = new File(getDataDir(), "databases").list(); return l == null ? new String[0] : l; }
     public boolean deleteDatabase(String n) { return getDatabasePath(n).delete(); }
