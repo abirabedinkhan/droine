@@ -190,6 +190,8 @@ public class Resources {
     public String getResourceTypeName(int id) { String n = getResourceName(id); return n.substring(n.indexOf(':') + 1, n.indexOf('/')); }
     public String getResourcePackageName(int id) { String n = getResourceName(id); return n.substring(0, n.indexOf(':')); }
     public int getIdentifier(String name, String type, String pkg) {
+        // A number is an id already, as on Android.
+        try { return Integer.parseInt(name); } catch (NumberFormatException e) { /* a name */ }
         if (name.contains(":")) name = name.substring(name.indexOf(':') + 1);
         if (name.contains("/")) { type = name.substring(0, name.indexOf('/')); name = name.substring(name.indexOf('/') + 1); }
         return "android".equals(pkg) ? 0 : Native.resFind(type, name);
@@ -269,7 +271,11 @@ public class Resources {
             for (int i = 0; i < attrs.length; i++) {
                 TypedValue v = x == null ? null : x.typed(attrs[i]);
                 if (v == null) v = st.get(attrs[i]);
-                out[i] = v != null ? follow(v) : attr(attrs[i]);
+                TypedValue r = v != null ? follow(v) : attr(attrs[i]);
+                // A theme reference the theme cannot resolve stays a reference, as on Android:
+                // getString gives "?id" (skin libraries look for it).
+                if (r == null && v != null && v.type == TypedValue.TYPE_ATTRIBUTE) r = v;
+                out[i] = r;
             }
             return new TypedArray(Resources.this, out, this);
         }

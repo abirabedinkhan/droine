@@ -16,6 +16,8 @@ public class LayoutInflater {
     private final Context ctx;
     private Factory2 mFactory2;
     private Factory mFactory;
+    /** Android's field: [context, attributes] of the view being made; factories set the context. */
+    final Object[] mConstructorArgs = new Object[2];
     public LayoutInflater(Context c) { ctx = c; }
     public static LayoutInflater from(Context c) { return (LayoutInflater) c.getSystemService(Context.LAYOUT_INFLATER_SERVICE); }
     public LayoutInflater cloneInContext(Context c) { LayoutInflater l = new LayoutInflater(c); l.mFactory = mFactory; l.mFactory2 = mFactory2; return l; }
@@ -133,7 +135,9 @@ public class LayoutInflater {
     protected LayoutInflater(LayoutInflater o, Context c) { ctx = c; mFactory = o.mFactory; mFactory2 = o.mFactory2; }
     /** Creates a view by class name; null when the class does not exist. */
     public final View createView(Context c, String name, String prefix, AttributeSet a) throws ClassNotFoundException { Class.forName(prefix == null ? name : prefix + name); return stub(make(prefix == null ? name : prefix + name, c, a), c); }
-    public final View createView(String name, String prefix, AttributeSet a) throws ClassNotFoundException { return createView(ctx, name, prefix, a); }
+    public final View createView(String name, String prefix, AttributeSet a) throws ClassNotFoundException {
+        return createView(mConstructorArgs[0] instanceof Context c ? c : ctx, name, prefix, a);
+    }
     protected View onCreateView(String n, AttributeSet a) throws ClassNotFoundException { for (String p : PACKAGES) { try { return createView(n, p, a); } catch (ClassNotFoundException e) { continue; } } throw new ClassNotFoundException(n); }
     protected View onCreateView(View p, String n, AttributeSet a) throws ClassNotFoundException { return onCreateView(n, a); }
 }

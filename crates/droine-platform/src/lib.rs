@@ -74,6 +74,10 @@ pub fn set_night(on: bool) {
 pub fn night() -> bool {
     static N: OnceLock<bool> = OnceLock::new();
     *N.get_or_init(|| {
+        // DROINE_NIGHT=1 or 0 decides, for tests; otherwise tests are light.
+        if let Some(v) = std::env::var_os("DROINE_NIGHT") {
+            return v == "1";
+        }
         if std::env::var_os("DROINE_HEADLESS").is_some() {
             return false;
         }

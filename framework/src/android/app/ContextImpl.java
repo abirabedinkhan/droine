@@ -44,6 +44,7 @@ final class ContextImpl extends Context {
     }
     @Override public ClassLoader getClassLoader() { return ContextImpl.class.getClassLoader(); }
     private static final android.location.LocationManager LOCATION = new android.location.LocationManager();
+    private static final android.net.wifi.WifiManager WIFI = new android.net.wifi.WifiManager();
     @Override public Object getSystemService(String n) {
         switch (n) {
             case LAYOUT_INFLATER_SERVICE: return new LayoutInflater(this);
@@ -59,6 +60,7 @@ final class ContextImpl extends Context {
             case "account": return android.accounts.AccountManager.get(this);
             case NOTIFICATION_SERVICE: return new NotificationManager();
             case LOCATION_SERVICE: return LOCATION;
+            case "wifi": return WIFI;
             default: return generated(n);
         }
     }
