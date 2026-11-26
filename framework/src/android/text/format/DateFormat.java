@@ -21,7 +21,18 @@ public class DateFormat {
     public static boolean is24HourLocale(Locale l) {
         return java.text.DateFormat.getTimeInstance(java.text.DateFormat.SHORT, l) instanceof SimpleDateFormat f && f.toPattern().indexOf('H') >= 0;
     }
-    public static String getBestDateTimePattern(Locale l, String skeleton) { return CACHE.computeIfAbsent(l.toLanguageTag() + " " + skeleton, k -> best(l, skeleton)); }
+    public static String getBestDateTimePattern(Locale l, String skeleton) { return CACHE.computeIfAbsent(l.toLanguageTag() + " " + skeleton, k -> plain(best(l, skeleton))); }
+    /** The pattern with only the letters that java.text.SimpleDateFormat knows. */
+    static String plain(String p) {
+        StringBuilder s = new StringBuilder(p.length());
+        boolean quoted = false;
+        for (char c : p.toCharArray()) {
+            if (c == QUOTE) quoted = !quoted;
+            else if (!quoted) c = switch (c) { case 'c', 'e' -> 'E'; case 'B', 'b' -> 'a'; case 'q', 'Q' -> 'M'; case 'v', 'V', 'O' -> 'z'; case 'x' -> 'X'; case 'g' -> 'D'; case 'n' -> 'S'; default -> c; };
+            s.append(c);
+        }
+        return s.toString();
+    }
     private static String best(Locale l, String skeleton) {
         int[] n = new int[128];
         for (char c : skeleton.toCharArray()) {

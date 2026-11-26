@@ -50,6 +50,11 @@ public final class NativeBridge {
         }
     }
 
+    /** ClassLoader.loadClass for native code; as on Android, it also gives array classes. */
+    public static Class<?> loadClass(ClassLoader l, String name) throws ClassNotFoundException {
+        return name.startsWith("[") ? Class.forName(name.replace('/', '.'), false, l) : l.loadClass(name);
+    }
+
     private static long find(String cls, String name, String sig) {
         String k = cls + "." + name + sig;
         Long f = CACHE.get(k);

@@ -53,6 +53,11 @@ fn sigs() -> &'static Mutex<HashMap<u64, String>> {
     static S: OnceLock<Mutex<HashMap<u64, String>>> = OnceLock::new();
     S.get_or_init(Default::default)
 }
+/// Method ids of `ClassLoader.loadClass(String)` and its overrides.
+fn loaders() -> &'static Mutex<std::collections::HashSet<u64>> {
+    static S: OnceLock<Mutex<std::collections::HashSet<u64>>> = OnceLock::new();
+    S.get_or_init(Default::default)
+}
 fn natives() -> &'static Mutex<HashMap<String, u64>> {
     static S: OnceLock<Mutex<HashMap<String, u64>>> = OnceLock::new();
     S.get_or_init(Default::default)
@@ -162,6 +167,33 @@ fn find_class(name: u64) -> Result<u64, Trap> {
     Ok(found.map_or(0, |o| o.into_raw() as u64))
 }
 
+/// ClassLoader.loadClass from native code. Android's loaders also give array classes, which
+/// native code such as Chromium's asks them for; Java's do not.
+fn load_class(loader: u64, name: u64) -> Result<u64, Trap> {
+    // SAFETY: `env` returns the environment of this attached thread; the references are the guest's.
+    let mut e = unsafe { jni::JNIEnv::from_raw(env()?) }
+        .map_err(|e| Trap::Abort(format!("no JNI environment: {e}")))?;
+    if e.exception_check().unwrap_or(true) {
+        return Ok(0);
+    }
+    // SAFETY: both are live references the guest passed.
+    let (l, n) = unsafe {
+        (
+            jni::objects::JObject::from_raw(loader as _),
+            jni::objects::JObject::from_raw(name as _),
+        )
+    };
+    let found = e
+        .call_static_method(
+            "dev/droine/rt/NativeBridge",
+            "loadClass",
+            "(Ljava/lang/ClassLoader;Ljava/lang/String;)Ljava/lang/Class;",
+            &[(&l).into(), (&n).into()],
+        )
+        .and_then(|r| r.l());
+    Ok(found.map_or(0, |o| o.into_raw() as u64))
+}
+
 /// Calls a method of `NativeBridge` or of an object, unless an exception is pending.
 fn java<'a, T>(f: impl FnOnce(&mut jni::JNIEnv<'a>) -> jni::errors::Result<T>) -> Option<T> {
     // SAFETY: `env` returns the environment of this attached thread.
@@ -239,6 +271,20 @@ pub fn call(c: &mut Cpu, i: usize) -> R {
             let mid = if nonvirt { x[3] } else { x[2] };
             let fixed = 3 + nonvirt as usize;
             let args = arg_array(c, form, mid, fixed)?;
+            if base == 34
+                && kind == 0
+                && loaders()
+                    .lock()
+                    .unwrap_or_else(|e| e.into_inner())
+                    .contains(&mid)
+            {
+                let name = match &args {
+                    Args::Own(v) => v.first().copied().unwrap_or(0),
+                    Args::Guest(p) => read(*p),
+                };
+                c.x[0] = load_class(x[1], name)?;
+                return Ok(());
+            }
             let f = base + kind * 3 + 2;
             let a = if nonvirt {
                 [x[1], x[2], x[3], args.ptr(), 0]
@@ -253,6 +299,16 @@ pub fn call(c: &mut Cpu, i: usize) -> R {
         }
         33 | 113 => {
             let id = forward(i, [x[1], x[2], x[3], 0, 0])?;
+            if id != 0
+                && i == 33
+                && cstr(x[2]) == "loadClass"
+                && cstr(x[3]) == "(Ljava/lang/String;)Ljava/lang/Class;"
+            {
+                loaders()
+                    .lock()
+                    .unwrap_or_else(|e| e.into_inner())
+                    .insert(id);
+            }
             if id != 0 {
                 sigs()
                     .lock()
