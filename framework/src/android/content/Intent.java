@@ -101,6 +101,8 @@ public class Intent implements Parcelable, Cloneable {
     public <T extends Parcelable> ArrayList<T> getParcelableArrayListExtra(String k) { return r().getParcelableArrayList(k); }
     public <T> ArrayList<T> getParcelableArrayListExtra(String k, Class<? extends T> c) { return r().getParcelableArrayList(k, c); }
     public <T> T getParcelableExtra(String k, Class<T> c) { return r().getParcelable(k, c); }
+    public <T extends java.io.Serializable> T getSerializableExtra(String k, Class<T> c) { return r().getSerializable(k, c); }
+    public <T> T[] getParcelableArrayExtra(String k, Class<T> c) { return r().getParcelableArray(k, c); }
     public ArrayList<Integer> getIntegerArrayListExtra(String k) { return r().getIntegerArrayList(k); }
     public ArrayList<CharSequence> getCharSequenceArrayListExtra(String k) { return r().getCharSequenceArrayList(k); }
     public Parcelable[] getParcelableArrayExtra(String k) { return r().getParcelableArray(k); }

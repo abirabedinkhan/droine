@@ -58,6 +58,14 @@ public final class Bundle extends BaseBundle implements Parcelable, Cloneable {
     /** A value of another type gives null, as on Android. */
     @SuppressWarnings("unchecked") public <T extends Parcelable> T getParcelable(String k) { return (T) g(k, Parcelable.class, null); }
     public <T> T getParcelable(String k, Class<T> c) { return g(k, c, null); }
+    public <T extends Serializable> T getSerializable(String k, Class<T> c) { return g(k, c, null); }
+    @SuppressWarnings("unchecked") public <T> T[] getParcelableArray(String k, Class<T> c) {
+        Object v = m.get(k);
+        if (!(v instanceof Object[] a)) return null;
+        T[] out = (T[]) java.lang.reflect.Array.newInstance(c, a.length);
+        for (int i = 0; i < a.length; i++) { if (a[i] != null && !c.isInstance(a[i])) return null; out[i] = (T) a[i]; }
+        return out;
+    }
     public Serializable getSerializable(String k) { return g(k, Serializable.class, null); }
     public byte[] getByteArray(String k) { return g(k, byte[].class, null); }
     @SuppressWarnings("unchecked") public ArrayList<String> getStringArrayList(String k) { return g(k, ArrayList.class, null); }
