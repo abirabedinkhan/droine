@@ -29,6 +29,18 @@ public final class NativeBridge {
         if (e != null) throw new UnsatisfiedLinkError(e);
     }
     /** True if the app may record. */
+    /** Native windows: width << 32 | height of a surface's sink, 0 without one. */
+    public static long surfaceSize(android.view.Surface s) {
+        dev.droine.host.Gl.Sink k = s == null ? null : s.hostSink();
+        return k == null ? 0 : (long) k.width() << 32 | (k.height() & 0xffffffffL);
+    }
+    /** Native windows: shows a posted buffer (ARGB, top row first). False once the surface is gone. */
+    public static boolean surfacePost(android.view.Surface s, int[] px, int w, int h) {
+        dev.droine.host.Gl.Sink k = s == null ? null : s.hostSink();
+        if (k == null) return false;
+        k.frame(px, w, h, System.nanoTime());
+        return true;
+    }
     public static boolean microphone() { return android.app.Permissions.check("android.permission.RECORD_AUDIO") == 0; }
     private static boolean inside(File f, String dir) {
         try {

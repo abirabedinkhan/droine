@@ -1136,6 +1136,30 @@ mod tests {
     }
 
     #[test]
+    fn pwrite_writes_at_the_offset_and_keeps_the_position() {
+        let f = |n: &str| crate::libc::symbol(n).expect(n);
+        let dir = std::env::temp_dir().join(format!("droine-pwrite-{}", std::process::id()));
+        std::fs::create_dir_all(&dir).unwrap();
+        let path = dir.join("db");
+        let name = crate::rt::malloc(512, 16, true);
+        crate::rt::write(name, format!("{} ", path.display()).as_bytes());
+        let buf = crate::rt::malloc(16, 16, true);
+        crate::rt::write(buf, b"page");
+        let stack = crate::rt::map(1 << 16, 16);
+        let mut c = Cpu {
+            sp: stack + (1 << 16),
+            ..Cpu::default()
+        };
+        let fd = c.call(f("open"), &[name, 0o102, 0o644]).unwrap();
+        assert!((fd as i64) >= 0);
+        assert_eq!(c.call(f("pwrite64"), &[fd, buf, 4, 4]), Ok(4));
+        assert_eq!(c.call(f("lseek"), &[fd, 0, 1]), Ok(0));
+        assert_eq!(c.call(f("close"), &[fd]), Ok(0));
+        assert_eq!(std::fs::read(&path).unwrap(), b"    page");
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    #[test]
     fn logical_immediates() {
         assert_eq!(bitmask(1, 0, 0, true), Some(1));
         assert_eq!(bitmask(0, 0b111100, 0, true), Some(0x5555_5555_5555_5555));

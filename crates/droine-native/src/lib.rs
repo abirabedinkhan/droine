@@ -19,6 +19,7 @@ mod net;
 mod opensl;
 pub mod rt;
 mod simd;
+mod window;
 
 use droine_common::Unsupported;
 

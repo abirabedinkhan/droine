@@ -195,7 +195,9 @@ fn load_class(loader: u64, name: u64) -> Result<u64, Trap> {
 }
 
 /// Calls a method of `NativeBridge` or of an object, unless an exception is pending.
-fn java<'a, T>(f: impl FnOnce(&mut jni::JNIEnv<'a>) -> jni::errors::Result<T>) -> Option<T> {
+pub(crate) fn java<'a, T>(
+    f: impl FnOnce(&mut jni::JNIEnv<'a>) -> jni::errors::Result<T>,
+) -> Option<T> {
     // SAFETY: `env` returns the environment of this attached thread.
     let mut e = unsafe { jni::JNIEnv::from_raw(env().ok()?) }.ok()?;
     if e.exception_check().unwrap_or(true) {

@@ -32,7 +32,10 @@ struct State {
 /// A path of the guest as Windows takes it. Native code that builds Unix paths from Windows
 /// ones (SQLite does, from getcwd) gives "/C:/..." and "/C:"; they are "C:/..." and "C:\\".
 fn hp(a: u64) -> String {
-    let s = cstr(a);
+    hp_str(&cstr(a))
+}
+fn hp_str(s: &str) -> String {
+    let s = s.to_string();
     let b = s.as_bytes();
     if b.len() >= 3 && b[0] == b'/' && b[1].is_ascii_alphabetic() && b[2] == b':' {
         if b.len() == 3 {
@@ -386,6 +389,51 @@ pub fn pread(fd: i32, off: u64, n: usize) -> Option<Vec<u8>> {
     f.seek(SeekFrom::Start(pos)).ok()?;
     Some(v)
 }
+/// Replaces the trailing XXXXXX of the template with a new file's unique name and opens it.
+fn mkstemp(c: &mut Cpu) -> R {
+    let (t, s) = (a(c, 0), cstr(a(c, 0)));
+    let Some(stem) = s.strip_suffix("XXXXXX") else {
+        errno(22);
+        return reti(c, -1);
+    };
+    let seed = std::time::SystemTime::now()
+        .duration_since(std::time::UNIX_EPOCH)
+        .map_or(0, |d| d.as_nanos() as u64);
+    for k in 0..100u64 {
+        let mut x = seed.wrapping_add(k).wrapping_mul(0x9e37_79b9_7f4a_7c15);
+        let tail: String = (0..6)
+            .map(|_| {
+                let ch = b"abcdefghijklmnopqrstuvwxyz0123456789"[(x % 36) as usize] as char;
+                x /= 36;
+                ch
+            })
+            .collect();
+        let path = format!("{stem}{tail}");
+        if let Ok(f) = OpenOptions::new()
+            .read(true)
+            .write(true)
+            .create_new(true)
+            .open(hp_str(&path))
+        {
+            put(t + stem.len() as u64, tail.as_bytes());
+            let fd = st().add(f);
+            return reti(c, fd as i64);
+        }
+    }
+    errno(17);
+    reti(c, -1)
+}
+/// Writes at an offset without moving the file position (SQLite writes its pages so).
+fn pwrite(fd: i32, off: u64, b: &[u8]) -> Result<usize, i32> {
+    let mut s = st();
+    let f = s.fds.get_mut(&fd).ok_or(9)?;
+    let io = |e: std::io::Error| os(&e);
+    let pos = f.stream_position().map_err(io)?;
+    f.seek(SeekFrom::Start(off)).map_err(io)?;
+    let r = f.write_all(b).map(|_| b.len()).map_err(io);
+    f.seek(SeekFrom::Start(pos)).map_err(io)?;
+    r
+}
 fn seek(fd: i32, off: i64, whence: u64) -> Result<u64, i32> {
     let to = match whence {
         0 => SeekFrom::Start(off.max(0) as u64),
@@ -590,6 +638,14 @@ pub const TABLE: &[Entry] = &[
     ("close", |c| { if crate::events::close(a(c, 0) as i32) { return reti(c, 0); } let r = st().fds.remove(&(a(c, 0) as i32)); reti(c, if r.is_some() || a(c, 0) < 3 { 0 } else { -1 }) }),
     ("read", |c| { let (fd, p, n) = (a(c, 0) as i32, a(c, 1), a(c, 2) as usize); let r = read_any(fd, n).map(|b| { put(p, &b); b.len() }); rw(c, r) }),
     ("__read_chk", |c| { let (fd, p, n) = (a(c, 0) as i32, a(c, 1), a(c, 2) as usize); let r = read_any(fd, n).map(|b| { put(p, &b); b.len() }); rw(c, r) }),
+    ("pwrite", |c| { let b = bytes(a(c, 1), a(c, 2) as usize); let r = pwrite(a(c, 0) as i32, a(c, 3), &b); rw(c, r) }),
+    ("pwrite64", |c| { let b = bytes(a(c, 1), a(c, 2) as usize); let r = pwrite(a(c, 0) as i32, a(c, 3), &b); rw(c, r) }),
+    ("truncate", |c| { let r = OpenOptions::new().write(true).open(hp(a(c, 0))).and_then(|f| f.set_len(a(c, 1))); result(c, r) }),
+    // Times of files are left as Windows keeps them.
+    ("utime", |c| { let r = fs::metadata(hp(a(c, 0))).map(drop); result(c, r) }), ("utimensat", |c| reti(c, 0)),
+    // Paths are absolute or relative to the current directory (AT_FDCWD).
+    ("unlinkat", |c| { let p = hp(a(c, 1)); let r = if a(c, 2) & 0x200 != 0 { fs::remove_dir(&p) } else { fs::remove_file(&p) }; result(c, r) }),
+    ("mkstemp", mkstemp),
     ("write", |c| { let b = bytes(a(c, 1), a(c, 2) as usize); let r = write_any(a(c, 0) as i32, &b); rw(c, r) }),
     ("__write_chk", |c| { let b = bytes(a(c, 1), a(c, 2) as usize); let r = write_any(a(c, 0) as i32, &b); rw(c, r) }),
     ("writev", |c| { let mut b = vec![]; for i in 0..a(c, 2) { let p = a(c, 1) + 16 * i; b.extend(bytes(read(p), read::<u64>(p + 8) as usize)); } let r = write_any(a(c, 0) as i32, &b); rw(c, r) }),

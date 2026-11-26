@@ -48,6 +48,12 @@ public final class Choreographer {
         posted = true;
         h.postDelayed(this::run, Math.max(0, last + 16 - SystemClock.uptimeMillis()));
     }
+    /** For view dumps: waiting callbacks and whether a frame is coming. */
+    public synchronized String describe() {
+        StringBuilder b = new StringBuilder(q.size() + " waiting, posted=" + posted + ", last frame " + (SystemClock.uptimeMillis() - last) + " ms ago:");
+        for (Entry e : q) b.append(' ').append((e.f != null ? e.f : e.r).getClass().getName()).append(e.due > SystemClock.uptimeMillis() ? "(+" + (e.due - SystemClock.uptimeMillis()) + ")" : "");
+        return b.toString();
+    }
     private void run() {
         List<Entry> due = new ArrayList<>();
         synchronized (this) {

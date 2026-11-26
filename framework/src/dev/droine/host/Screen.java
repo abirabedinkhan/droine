@@ -338,6 +338,17 @@ public final class Screen {
     public void dumpAll() {
         for (Layer x : layers) dump(x.view, "");
         synchronized (NOTES) { for (String s : NOTES) android.util.Log.i("tree", "event " + s); }
+        android.util.Log.i("tree", "frames " + android.view.Choreographer.getInstance().describe());
+        try {
+            java.lang.reflect.Field f = android.animation.AnimationHandler.class.getDeclaredField("mAnimationCallbacks");
+            f.setAccessible(true);
+            for (Object o : (java.util.List<?>) f.get(android.animation.AnimationHandler.getInstance())) {
+                if (!(o instanceof android.animation.ValueAnimator a)) { android.util.Log.i("tree", "animator " + o); continue; }
+                Object t = a instanceof android.animation.ObjectAnimator x ? x.getTarget() : null;
+                android.util.Log.i("tree", "animator " + a.getClass().getName() + (t == null ? "" : " on " + t.getClass().getName()) + " fraction=" + a.getAnimatedFraction()
+                    + " value=" + a.getAnimatedValue() + " running=" + a.isRunning() + " paused=" + a.isPaused() + " time=" + a.getCurrentPlayTime() + "/" + a.getDuration());
+            }
+        } catch (ReflectiveOperationException | RuntimeException x) { android.util.Log.i("tree", "animators: " + x); }
     }
     private static void dump(View v, String in) {
         ViewGroup.LayoutParams p = v.getLayoutParams();
