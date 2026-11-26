@@ -39,9 +39,11 @@ Execution sits behind `droine_runtime::ExecutionBackend`.
 
 9. **ARM64 is in, x86_64 is not.** The brief put ARM out of scope; the project owner later asked for it.
    An interpreter keeps guest registers explicit, which removes the calling-convention thunks and TLS
-   problems that native x86_64 execution has, and works for far more apps. The cost is speed; a
-   recompiler can replace `Cpu::enter` later. Native methods are rewritten at translation time to call
-   `NativeBridge`.
+   problems that native x86_64 execution has, and works for far more apps. Hot code is translated
+   to x86-64 by a block JIT (`droine-native/src/jit`) that keeps the same explicit guest state and
+   calls the interpreter for instructions it does not translate (SIMD, floating point, atomics), so
+   both always agree; random-instruction tests compare them. `DROINE_JIT=0` turns it off. Native
+   methods are rewritten at translation time to call `NativeBridge`.
 
 ## Milestone status
 
@@ -55,7 +57,7 @@ Execution sits behind `droine_runtime::ExecutionBackend`.
 | M7 window and rendering | Done for the CPU path; no `SurfaceView`/`TextureView` |
 | M8 views | Partial: classic widgets; androidx untested |
 | M9 services, storage, network | Started services, dynamic receivers and JVM HTTP only |
-| M10 native | arm64-v8a works through an interpreter; x86_64 and graphics libraries missing |
+| M10 native | arm64-v8a works through a block JIT and the interpreter; x86_64 and graphics libraries missing |
 | M11 installer | Done; signing and registry entry untested |
 | M12 hardening | Partial: e2e, golden image, doctor, crash reports |
 | M13 release | Not done |
