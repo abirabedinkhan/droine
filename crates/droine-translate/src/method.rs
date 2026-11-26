@@ -1498,17 +1498,22 @@ impl Gen<'_, '_> {
             return self.err("<init> without receiver");
         };
         let old = self.reg(*r as usize)?.ty.clone();
-        // Files of apps open through Droine's FileInputStream, which knows Linux devices.
-        let swap = cls == "java/io/FileInputStream"
+        // Files of apps open through Droine's FileInputStream and FileReader, which know Linux
+        // devices and system files.
+        let by = match cls {
+            "java/io/FileInputStream" => Some("dev/droine/rt/AndroidFileInputStream"),
+            "java/io/FileReader" => Some("dev/droine/rt/AndroidFileReader"),
+            _ => None,
+        };
+        let swap = by.is_some()
             && matches!(
                 proto.descriptor().as_str(),
                 "(Ljava/lang/String;)V" | "(Ljava/io/File;)V"
             )
             && matches!(&old, Ty::Uninit(_, t) if **t == *cls);
-        let cls = if swap {
-            "dev/droine/rt/AndroidFileInputStream"
-        } else {
-            cls
+        let cls = match by {
+            Some(b) if swap => b,
+            _ => cls,
         };
         let new = match &old {
             Ty::UninitThis => {
