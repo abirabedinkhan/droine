@@ -60,6 +60,7 @@ pub fn register(env: &mut JNIEnv) -> jni::errors::Result<()> {
         "cameraOpen" "(II)J" crate::audio::camera_open,
         "cameraRead" "(JII)J" crate::audio::camera_read,
         "cameraClose" "(J)V" crate::audio::camera_close,
+        "location" "()[D" crate::audio::location,
         "videoControl" "(JI)V" crate::audio::video_control,
         "audioOpen" "(III)J" crate::audio::open,
         "audioWrite" "(J[SIIZ)I" crate::audio::write,

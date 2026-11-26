@@ -272,3 +272,25 @@ pub(crate) extern "system" fn camera_close(_: JNIEnv, _: JClass, c: jlong) {
         c.close();
     }
 }
+
+/// The position from Windows: latitude, longitude, altitude (NaN if unknown), accuracy and time;
+/// null without one. It may take seconds, so Java calls it off the main thread.
+pub(crate) extern "system" fn location(env: JNIEnv, _: JClass) -> jni::sys::jdoubleArray {
+    let Some(f) = droine_audio::location::current() else {
+        return std::ptr::null_mut();
+    };
+    let v = [
+        f.latitude,
+        f.longitude,
+        f.altitude.unwrap_or(f64::NAN),
+        f.accuracy,
+        f.time as f64,
+    ];
+    let Ok(a) = env.new_double_array(v.len() as i32) else {
+        return std::ptr::null_mut();
+    };
+    if env.set_double_array_region(&a, 0, &v).is_err() {
+        return std::ptr::null_mut();
+    }
+    a.into_raw()
+}

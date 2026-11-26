@@ -43,6 +43,7 @@ final class ContextImpl extends Context {
         try { return PM.getApplicationInfo(getPackageName(), 0); } catch (PackageManager.NameNotFoundException e) { throw new AssertionError(e); }
     }
     @Override public ClassLoader getClassLoader() { return ContextImpl.class.getClassLoader(); }
+    private static final android.location.LocationManager LOCATION = new android.location.LocationManager();
     @Override public Object getSystemService(String n) {
         switch (n) {
             case LAYOUT_INFLATER_SERVICE: return new LayoutInflater(this);
@@ -57,6 +58,7 @@ final class ContextImpl extends Context {
             case "telephony_subscription_service": return android.telephony.SubscriptionManager.from(this);
             case "account": return android.accounts.AccountManager.get(this);
             case NOTIFICATION_SERVICE: return new NotificationManager();
+            case LOCATION_SERVICE: return LOCATION;
             default: return generated(n);
         }
     }

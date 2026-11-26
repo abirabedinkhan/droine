@@ -9,6 +9,8 @@ public class SystemProperties {
             case "ro.product.cpu.abi", "ro.product.cpu.abilist", "ro.product.cpu.abilist64" -> "arm64-v8a";
             case "ro.product.model" -> Build.MODEL;
             case "ro.product.brand", "ro.product.manufacturer" -> Build.BRAND;
+            case "ro.product.device" -> Build.DEVICE;
+            case "ro.product.name" -> Build.PRODUCT;
             // Says plainly that this is a virtual device.
             case "ro.kernel.qemu", "ro.boot.qemu" -> "1";
             case "ro.hardware" -> Build.HARDWARE;

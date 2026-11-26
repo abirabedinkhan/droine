@@ -7,7 +7,7 @@ public final class AudioDeviceInfo {
     AudioDeviceInfo(int id, int type) { this.id = id; this.type = type; }
     public int getId() { return id; }
     public int getType() { return type; }
-    public CharSequence getProductName() { return "Droine"; }
+    public CharSequence getProductName() { return android.os.Build.MODEL; }
     public String getAddress() { return ""; }
     public boolean isSource() { return type == TYPE_BUILTIN_MIC; }
     public boolean isSink() { return !isSource(); }

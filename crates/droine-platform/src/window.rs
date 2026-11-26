@@ -24,7 +24,60 @@ struct App {
     pos: PhysicalPosition<f64>,
     down: bool,
     mods: ModifiersState,
+    /// The title bar's colour, 0x00RRGGBB, once set.
+    bar: Option<u32>,
 }
+
+/// The colour of the top of the picture: what a phone's status bar would show over it.
+fn top_colour(pm: &Pixmap) -> Option<u32> {
+    let w = pm.width() as usize;
+    let row = pm.pixels().get(..w)?;
+    let (mut r, mut g, mut b) = (0usize, 0usize, 0usize);
+    for p in row {
+        (r, g, b) = (
+            r + p.red() as usize,
+            g + p.green() as usize,
+            b + p.blue() as usize,
+        );
+    }
+    let n = w.max(1);
+    Some(((r / n) as u32) << 16 | ((g / n) as u32) << 8 | (b / n) as u32)
+}
+
+/// Colours the title bar like the app's status bar area, with dark buttons and text on light.
+#[cfg(windows)]
+fn colour_bar(w: &Window, rgb: u32) {
+    use windows_sys::Win32::Graphics::Dwm::{
+        DwmSetWindowAttribute, DWMWA_CAPTION_COLOR, DWMWA_TEXT_COLOR,
+    };
+    use winit::raw_window_handle::{HasWindowHandle, RawWindowHandle};
+    let Ok(h) = w.window_handle() else { return };
+    let RawWindowHandle::Win32(h) = h.as_raw() else {
+        return;
+    };
+    let (r, g, b) = (rgb >> 16 & 0xff, rgb >> 8 & 0xff, rgb & 0xff);
+    let dark = r * 299 + g * 587 + b * 114 < 128_000;
+    w.set_theme(Some(if dark {
+        winit::window::Theme::Dark
+    } else {
+        winit::window::Theme::Light
+    }));
+    let caption: u32 = b << 16 | g << 8 | r;
+    let text: u32 = if dark { 0x00ff_ffff } else { 0 };
+    // SAFETY: the handle is this live window's; the values are COLORREFs of the given size.
+    unsafe {
+        let hwnd = h.hwnd.get() as _;
+        DwmSetWindowAttribute(
+            hwnd,
+            DWMWA_CAPTION_COLOR as u32,
+            &caption as *const u32 as _,
+            4,
+        );
+        DwmSetWindowAttribute(hwnd, DWMWA_TEXT_COLOR as u32, &text as *const u32 as _, 4);
+    }
+}
+#[cfg(not(windows))]
+fn colour_bar(_: &Window, _: u32) {}
 
 /// Android key code for a named key.
 fn key_code(k: &Key) -> Option<i32> {
@@ -85,6 +138,13 @@ impl App {
         }
         if let Err(e) = b.present() {
             tracing::error!("present: {e}");
+        }
+        let top = top_colour(pm);
+        if top.is_some() && top != self.bar {
+            self.bar = top;
+            if let (Some((w, _)), Some(c)) = (&self.win, top) {
+                colour_bar(w, c);
+            }
         }
     }
 }
@@ -218,6 +278,7 @@ pub fn run(title: String, icon_png: Option<Vec<u8>>, ready: impl FnOnce()) -> Re
         pos: PhysicalPosition::new(0.0, 0.0),
         down: false,
         mods: ModifiersState::empty(),
+        bar: None,
     };
     el.run_app(&mut app).map_err(|e| e.to_string())
 }

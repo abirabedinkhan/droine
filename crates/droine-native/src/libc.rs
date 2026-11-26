@@ -1121,7 +1121,7 @@ const CORE: &[Entry] = &[
     ("getauxval", |c| { let v = match a(c, 0) { 6 => 4096, 16 => 0x183, 17 => 100, _ => 0 }; ret(c, v) }),
     ("getpagesize", |c| reti(c, 4096)),
     ("sysconf", |c| { let v: i64 = match a(c, 0) { 39 | 40 => 4096, 96 | 97 => std::thread::available_parallelism().map_or(1, |n| n.get() as i64), 98 => 1 << 20, 99 => 1 << 19, 6 => 100, 4 => 1024, _ => -1 }; ret(c, v as u64) }),
-    ("__system_property_get", |c| { let v = match cstr(a(c, 0)).as_str() { "ro.build.version.sdk" => "34", "ro.build.version.release" => "14", "ro.product.cpu.abi" => "arm64-v8a", "ro.product.model" => "Droine on Windows", "ro.product.manufacturer" | "ro.product.brand" => "Droine", _ => "" }; write(a(c, 1), v.as_bytes()); write(a(c, 1) + v.len() as u64, &[0]); reti(c, v.len() as i32) }),
+    ("__system_property_get", |c| { let v = match cstr(a(c, 0)).as_str() { "ro.build.version.sdk" => "34", "ro.build.version.release" => "14", "ro.product.cpu.abi" => "arm64-v8a", "ro.product.model" => "SM-S942B", "ro.product.manufacturer" | "ro.product.brand" => "samsung", "ro.product.device" | "ro.product.name" => "m1", _ => "" }; write(a(c, 1), v.as_bytes()); write(a(c, 1) + v.len() as u64, &[0]); reti(c, v.len() as i32) }),
     ("__system_property_find", |c| ret(c, 0)), ("android_get_device_api_level", |c| reti(c, 34)),
     ("getrusage", |c| { fill(a(c, 1), 0, 144); reti(c, 0) }), ("getrlimit", |c| { write(a(c, 1), &[0xff; 16]); reti(c, 0) }), ("setrlimit", |c| reti(c, 0)), ("getpriority", |c| reti(c, 0)), ("setpriority", |c| reti(c, 0)), ("prctl", |c| reti(c, 0)),
     ("uname", |c| { let p = a(c, 0); fill(p, 0, 390); for (i, s) in ["Linux", "localhost", "5.10.0", "#1", "aarch64"].iter().enumerate() { write(p + 65 * i as u64, s.as_bytes()); } reti(c, 0) }),

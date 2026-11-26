@@ -10,6 +10,8 @@
 pub mod camera;
 mod decode;
 #[cfg(windows)]
+pub mod location;
+#[cfg(windows)]
 pub mod video;
 #[cfg(windows)]
 mod wave;
