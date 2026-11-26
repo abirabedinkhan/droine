@@ -30,6 +30,8 @@ public class Paint {
     public void setFilterBitmap(boolean b) {}
     public int getColor() { return color; }
     public void setColor(int c) { color = c; }
+    public void setColor(long c) { color = Color.toArgb(c); }
+    public long getColorLong() { return Color.pack(color); }
     public int getAlpha() { return color >>> 24; }
     public void setAlpha(int a) { color = color & 0xffffff | a << 24; }
     public void setARGB(int a, int r, int g, int b) { color = Color.argb(a, r, g, b); }

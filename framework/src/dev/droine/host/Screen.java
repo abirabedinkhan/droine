@@ -323,6 +323,8 @@ public final class Screen {
     }
 
     /** Logs the view tree; bound to F12. */
+    /** Writes every window's view tree to the log (F12, or dump.txt). */
+    public void dumpAll() { for (Layer x : layers) dump(x.view, ""); }
     private static void dump(View v, String in) {
         ViewGroup.LayoutParams p = v.getLayoutParams();
         String id = v.getId() > 0 ? Native.resName(v.getId()) : null;
@@ -336,7 +338,7 @@ public final class Screen {
     }
 
     public void key(KeyEvent e) {
-        if (e.getKeyCode() == 142 && e.getAction() == 0) { for (Layer x : layers) dump(x.view, ""); return; }
+        if (e.getKeyCode() == 142 && e.getAction() == 0) { dumpAll(); return; }
         Layer l = target();
         if (l == null) return;
         if (l.popup != null) {

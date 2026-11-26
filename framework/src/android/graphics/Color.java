@@ -37,5 +37,14 @@ public class Color {
         o[2] = mx;
     }
     /** Colours of other spaces than sRGB are not converted. */
-    public static int toArgb(long c) { return (int) (c >>> 32); }
+    /** sRGB colours are packed as ARGB in the high half; others hold half-float components (converted as if sRGB). */
+    public static int toArgb(long c) {
+        if ((c & 0x3f) == 0) return (int) (c >>> 32);
+        float r = Float.float16ToFloat((short) (c >>> 48)), g = Float.float16ToFloat((short) (c >>> 32)), b = Float.float16ToFloat((short) (c >>> 16));
+        float a = ((c >>> 6) & 0x3ff) / 1023f;
+        java.util.function.DoubleUnaryOperator k = v -> Math.round(Math.max(0, Math.min(1, v)) * 255);
+        return (int) k.applyAsDouble(a) << 24 | (int) k.applyAsDouble(r) << 16 | (int) k.applyAsDouble(g) << 8 | (int) k.applyAsDouble(b);
+    }
+    /** The colour as a long in the sRGB form. */
+    public static long pack(int argb) { return (argb & 0xffffffffL) << 32; }
 }

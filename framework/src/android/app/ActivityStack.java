@@ -22,6 +22,16 @@ import java.util.function.Consumer;
 
 /** The single task: activity lifecycle, results and event routing. */
 public final class ActivityStack {
+    /** Activities whose view tree goes to the log 10 and 30 s after they resume: dump.txt in Droine's folder, one class a line. */
+    private static final java.util.Set<String> DUMP = dumpList();
+    private static java.util.Set<String> dumpList() {
+        try {
+            String home = System.getenv("DROINE_HOME");
+            java.nio.file.Path p = home == null ? null : java.nio.file.Path.of(home, "dump.txt");
+            if (p == null || !java.nio.file.Files.isRegularFile(p)) return java.util.Set.of();
+            return new java.util.HashSet<>(java.nio.file.Files.readAllLines(p).stream().map(String::trim).filter(x -> !x.isEmpty()).toList());
+        } catch (Exception e) { return java.util.Set.of(); }
+    }
     private static final ActivityStack INSTANCE = new ActivityStack();
     private final List<Activity> stack = new ArrayList<>();
     private final Map<String, Integer> themes = new HashMap<>();
@@ -275,6 +285,7 @@ public final class ActivityStack {
         each(a, true, x -> x.onActivityPostResumed(t));
         a.onPostResume();
         Log.i("droine", "resumed " + a.component.getClassName());
+        if (DUMP.contains(a.component.getClassName())) { Activity shown = a; for (int ms : new int[] {10000, 30000}) handler.postDelayed(() -> { if (front == shown) dev.droine.host.Screen.get().dumpAll(); }, ms); }
         a.onWindowFocusChanged(true);
         a.getWindow().getDecorView().getViewTreeObserver().hostWindowFocus(true);
         retitle();

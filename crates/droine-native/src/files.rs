@@ -29,6 +29,21 @@ struct State {
     /// Partial lines written to stdout and stderr.
     line: [Vec<u8>; 2],
 }
+/// A path of the guest as Windows takes it. Native code that builds Unix paths from Windows
+/// ones (SQLite does, from getcwd) gives "/C:/..." and "/C:"; they are "C:/..." and "C:\\".
+fn hp(a: u64) -> String {
+    let s = cstr(a);
+    let b = s.as_bytes();
+    if b.len() >= 3 && b[0] == b'/' && b[1].is_ascii_alphabetic() && b[2] == b':' {
+        if b.len() == 3 {
+            return format!("{}\\", &s[1..]);
+        }
+        if b[3] == b'/' || b[3] == b'\\' {
+            return s[1..].to_string();
+        }
+    }
+    s
+}
 /// readlink: only /proc/self/exe is a link, to the process Android apps run in.
 fn readlink(c: &mut Cpu, path: u64, buf: u64, n: u64) -> R {
     let to: &[u8] = match cstr(path).as_str() {
@@ -301,10 +316,10 @@ fn open(path: &str, flags: u64) -> std::io::Result<File> {
     o.open(path)
 }
 fn do_open(c: &mut Cpu, path: u64, flags: u64) -> R {
-    if let Some(fd) = crate::events::device(&cstr(path)) {
+    if let Some(fd) = crate::events::device(&hp(path)) {
         return reti(c, fd as i64);
     }
-    match open(&cstr(path), flags) {
+    match open(&hp(path), flags) {
         Ok(f) => {
             let fd = st().add(f);
             reti(c, fd as i64)
@@ -316,7 +331,7 @@ fn do_open(c: &mut Cpu, path: u64, flags: u64) -> R {
     }
 }
 fn fopen(c: &mut Cpu) -> R {
-    let (path, mode) = (cstr(a(c, 0)), cstr(a(c, 1)));
+    let (path, mode) = (hp(a(c, 0)), cstr(a(c, 1)));
     if let Some(fd) = crate::events::device(&path) {
         let p = new_stream(&mut st(), fd);
         return ret(c, p);
@@ -453,7 +468,7 @@ fn stat_out(c: &mut Cpu, m: std::io::Result<fs::Metadata>, p: u64) -> R {
     }
 }
 fn stat(c: &mut Cpu) -> R {
-    let (m, p) = (fs::metadata(cstr(a(c, 0))), a(c, 1));
+    let (m, p) = (fs::metadata(hp(a(c, 0))), a(c, 1));
     stat_out(c, m, p)
 }
 fn fstat(c: &mut Cpu) -> R {
@@ -534,7 +549,7 @@ fn readdir(c: &mut Cpu) -> R {
     ret(c, d)
 }
 fn opendir(c: &mut Cpu) -> R {
-    match fs::read_dir(cstr(a(c, 0))) {
+    match fs::read_dir(hp(a(c, 0))) {
         Ok(r) => {
             let mut l = vec![(".".to_owned(), true), ("..".to_owned(), true)];
             l.extend(r.flatten().map(|e| {
@@ -582,17 +597,17 @@ pub const TABLE: &[Entry] = &[
     ("pread64", |c| { let (p, n) = (a(c, 1), a(c, 2) as usize); let r = pread(a(c, 0) as i32, a(c, 3), n).map(|b| { put(p, &b); b.len() }).ok_or(9); rw(c, r) }),
     ("lseek", lseek), ("lseek64", lseek),
     ("stat", stat), ("stat64", stat), ("lstat", stat), ("lstat64", stat), ("fstat", fstat), ("fstat64", fstat),
-    ("access", |c| { let r = fs::metadata(cstr(a(c, 0))).map(drop); result(c, r) }), ("faccessat", |c| { let r = fs::metadata(cstr(a(c, 1))).map(drop); result(c, r) }),
-    ("mkdir", |c| { let r = fs::create_dir(cstr(a(c, 0))); result(c, r) }), ("rmdir", |c| { let r = fs::remove_dir(cstr(a(c, 0))); result(c, r) }),
-    ("unlink", |c| { let r = fs::remove_file(cstr(a(c, 0))); result(c, r) }),
-    ("remove", |c| { let p = cstr(a(c, 0)); let r = fs::remove_file(&p).or_else(|_| fs::remove_dir(&p)); result(c, r) }),
-    ("rename", |c| { let r = fs::rename(cstr(a(c, 0)), cstr(a(c, 1))); result(c, r) }),
+    ("access", |c| { let r = fs::metadata(hp(a(c, 0))).map(drop); result(c, r) }), ("faccessat", |c| { let r = fs::metadata(hp(a(c, 1))).map(drop); result(c, r) }),
+    ("mkdir", |c| { let r = fs::create_dir(hp(a(c, 0))); result(c, r) }), ("rmdir", |c| { let r = fs::remove_dir(hp(a(c, 0))); result(c, r) }),
+    ("unlink", |c| { let r = fs::remove_file(hp(a(c, 0))); result(c, r) }),
+    ("remove", |c| { let p = hp(a(c, 0)); let r = fs::remove_file(&p).or_else(|_| fs::remove_dir(&p)); result(c, r) }),
+    ("rename", |c| { let r = fs::rename(hp(a(c, 0)), hp(a(c, 1))); result(c, r) }),
     ("ftruncate", |c| { let n = a(c, 1); let r = st().fds.get(&(a(c, 0) as i32)).map_or(Err(ErrorKind::InvalidInput.into()), |f| f.set_len(n)); result(c, r) }), ("ftruncate64", |c| { let n = a(c, 1); let r = st().fds.get(&(a(c, 0) as i32)).map_or(Err(ErrorKind::InvalidInput.into()), |f| f.set_len(n)); result(c, r) }),
     ("fsync", |c| { let r = st().fds.get(&(a(c, 0) as i32)).map_or(Ok(()), |f| f.sync_all()); result(c, r) }), ("fdatasync", |c| reti(c, 0)),
     ("dup", |c| { let f = st().fds.get(&(a(c, 0) as i32)).and_then(|f| f.try_clone().ok()); match f { Some(f) => { let fd = st().add(f); reti(c, fd as i64) } None => reti(c, -1) } }),
     ("ioctl", |c| { errno(25); reti(c, -1) }), ("isatty", |c| reti(c, 0)), ("chmod", |c| reti(c, 0)), ("fchmod", |c| reti(c, 0)), ("umask", |c| reti(c, 18)), ("utimes", |c| reti(c, 0)),
     ("getcwd", |c| { let p = std::env::current_dir().map(|p| p.to_string_lossy().into_owned()).unwrap_or_default(); if p.len() as u64 >= a(c, 1) { errno(34); return ret(c, 0); } put(a(c, 0), p.as_bytes()); put(a(c, 0) + p.len() as u64, &[0]); Ok(()) }),
-    ("realpath", |c| { let p = cstr(a(c, 0)); if fs::metadata(&p).is_err() { errno(2); return ret(c, 0); } let d = if a(c, 1) == 0 { malloc(4096, 16, true) } else { a(c, 1) }; put(d, p.as_bytes()); put(d + p.len() as u64, &[0]); ret(c, d) }),
+    ("realpath", |c| { let p = hp(a(c, 0)); if fs::metadata(&p).is_err() { errno(2); return ret(c, 0); } let d = if a(c, 1) == 0 { malloc(4096, 16, true) } else { a(c, 1) }; put(d, p.as_bytes()); put(d + p.len() as u64, &[0]); ret(c, d) }),
     ("readlink", |c| { let (p, b, n) = (a(c, 0), a(c, 1), a(c, 2)); readlink(c, p, b, n) }),
     ("readlinkat", |c| { let (p, b, n) = (a(c, 1), a(c, 2), a(c, 3)); readlink(c, p, b, n) }),
     ("dup2", |c| { let (o, n) = (a(c, 0) as i32, a(c, 1) as i32); if o == n { return reti(c, n as i64) } dup_to(c, o, n) }),
