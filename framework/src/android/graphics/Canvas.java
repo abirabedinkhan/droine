@@ -259,4 +259,13 @@ public class Canvas {
     public boolean quickReject(float l, float t, float r, float m, EdgeType e) { return quickReject(l, t, r, m); }
     public boolean quickReject(RectF r, EdgeType e) { return quickReject(r); }
     public enum EdgeType { BW, AA }
+    public void drawPicture(Picture p) { p.draw(this); }
+    public void drawPicture(Picture p, RectF dst) {
+        save();
+        translate(dst.left, dst.top);
+        if (p.getWidth() > 0 && p.getHeight() > 0) scale(dst.width() / p.getWidth(), dst.height() / p.getHeight());
+        p.draw(this);
+        restore();
+    }
+    public void drawPicture(Picture p, Rect dst) { drawPicture(p, new RectF(dst)); }
 }
