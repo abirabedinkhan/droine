@@ -310,7 +310,12 @@ fn dist() -> Res {
     ]))?;
     for b in ["droine", "droine-host", "droine-installer-stub"] {
         let f = format!("{b}.exe");
-        fs::copy(root().join("target/release").join(&f), home().join(&f))?;
+        fs::copy(root().join("target/release").join(&f), home().join(&f)).map_err(|e| {
+            format!(
+                "error: cannot replace {} ({e}): close running Droine apps, or set DROINE_DIST to another folder",
+                home().join(&f).display()
+            )
+        })?;
     }
     println!("distribution in {}", home().display());
     Ok(())

@@ -286,7 +286,28 @@ public final class Screen {
             while (NOTES.size() > 40) NOTES.poll();
         }
     }
+    /** The last point of the gesture: x, y and time. */
+    private float lastX, lastY;
+    private long lastT;
     public void touch(MotionEvent e) {
+        int a = e.getActionMasked();
+        if (a == MotionEvent.ACTION_MOVE || a == MotionEvent.ACTION_UP) {
+            // Windows merges mouse moves while the window is busy; a finger on a screen reports
+            // every few milliseconds, and drag code (swipes, flings) expects so. Long jumps get
+            // the points between them, spread over the time they took.
+            float dx = e.getRawX() - lastX, dy = e.getRawY() - lastY;
+            int n = Math.min(12, (int) (Math.hypot(dx, dy) / 12));
+            long dt = e.getEventTime() - lastT;
+            for (int i = 1; i < n; i++) {
+                MotionEvent m = new MotionEvent(MotionEvent.ACTION_MOVE, lastX + dx * i / n, lastY + dy * i / n, 0, 0);
+                m.hostTime(lastT + dt * i / n);
+                deliver(m);
+            }
+        }
+        if (a == MotionEvent.ACTION_DOWN || a == MotionEvent.ACTION_MOVE) { lastX = e.getRawX(); lastY = e.getRawY(); lastT = e.getEventTime(); }
+        deliver(e);
+    }
+    private void deliver(MotionEvent e) {
         int a = e.getActionMasked();
         if (a == MotionEvent.ACTION_MOVE) moves++; else if (a != MotionEvent.ACTION_SCROLL) note("touch " + a + " at " + (int) e.getX() + "," + (int) e.getY());
         if (a == MotionEvent.ACTION_DOWN) touched = press(e.getX(), e.getY());

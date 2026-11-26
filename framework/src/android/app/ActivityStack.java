@@ -340,7 +340,8 @@ public final class ActivityStack {
                 case 1 -> {
                     int a = b.getInt();
                     float x = b.getFloat(), y = b.getFloat(), dx = b.getFloat(), dy = b.getFloat();
-                    handler.post(() -> Screen.get().touch(new MotionEvent(a, x, y, dx, dy)));
+                    long t = android.os.SystemClock.uptimeMillis();
+                    handler.post(() -> { MotionEvent m = new MotionEvent(a, x, y, dx, dy); m.hostTime(t); Screen.get().touch(m); });
                 }
                 case 2 -> {
                     KeyEvent k = new KeyEvent(b.getInt(), b.getInt(), b.getInt());

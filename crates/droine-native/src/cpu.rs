@@ -144,6 +144,9 @@ fn crc32(mut crc: u32, v: u64, bytes: u32, poly: u32) -> u32 {
     crc
 }
 
+/// Host calls kept for reports of a thread's end.
+const TRAIL: usize = 24;
+
 impl Cpu {
     /// Reads Xn (31 is zero).
     #[inline(always)]
@@ -1045,7 +1048,7 @@ impl Cpu {
         self.x[30] = RETURN;
         self.pc = f;
         // The last host functions called and where they returned to, for reports of jumps astray.
-        let mut trail = [(0u64, 0u64, 0u64); 8];
+        let mut trail = [(0u64, 0u64, 0u64, 0u64); TRAIL];
         let mut n = 0usize;
         let r = (|| loop {
             if self.pc >= RETURN {
@@ -1056,7 +1059,7 @@ impl Cpu {
                 // Hooks return to lr unless they change pc themselves (longjmp).
                 self.pc = self.x[30];
                 crate::libc::dispatch(self, hook)?;
-                trail[n % 8] = (hook, self.x[30], self.pc);
+                trail[n % TRAIL] = (hook, self.x[30], self.pc, self.x[0]);
                 n += 1;
                 continue;
             }
@@ -1073,7 +1076,7 @@ impl Cpu {
             }
             r?;
         })();
-        if let Err(Trap::Undefined(..)) = r {
+        if let Err(Trap::Undefined(..) | Trap::Abort(_) | Trap::Null(..)) = r {
             self.report(&trail, n);
         }
         r
@@ -1081,7 +1084,7 @@ impl Cpu {
 
     /// Logs the registers and the recent host calls when the guest ran into something that is
     /// not ARM64 code.
-    fn report(&self, trail: &[(u64, u64, u64); 8], n: usize) {
+    fn report(&self, trail: &[(u64, u64, u64, u64); TRAIL], n: usize) {
         let at = crate::bridge::place;
         let mut s = format!("lr={} sp={:#x}", at(self.x[30]), self.sp);
         s += &format!(
@@ -1103,11 +1106,12 @@ impl Cpu {
             }
         }
         s += "; last host calls:";
-        for k in (n.saturating_sub(8)..n).rev() {
-            let (h, lr, to) = trail[k % 8];
+        for k in (n.saturating_sub(TRAIL)..n).rev() {
+            let (h, lr, to, x0) = trail[k % TRAIL];
             s += &format!(
-                " {} (lr {}, to {});",
+                " {} = {:#x} (lr {}, to {});",
                 crate::libc::hook_name(h),
+                x0,
                 at(lr),
                 at(to)
             );
@@ -1126,7 +1130,7 @@ mod tests {
         // A crash reporter's out-of-range branch, as Instagram's breakpad writes.
         crate::rt::write(f, &0xf4cc_ffccu32.to_le_bytes());
         let text = crate::rt::malloc(16, 16, true);
-        crate::rt::write(text, b"droine ");
+        crate::rt::write(text, b"droine\0");
         let stack = crate::rt::map(1 << 16, 16);
         let mut c = Cpu {
             sp: stack + (1 << 16),
@@ -1142,7 +1146,7 @@ mod tests {
         std::fs::create_dir_all(&dir).unwrap();
         let path = dir.join("db");
         let name = crate::rt::malloc(512, 16, true);
-        crate::rt::write(name, format!("{} ", path.display()).as_bytes());
+        crate::rt::write(name, format!("{}\0", path.display()).as_bytes());
         let buf = crate::rt::malloc(16, 16, true);
         crate::rt::write(buf, b"page");
         let stack = crate::rt::map(1 << 16, 16);
@@ -1155,7 +1159,7 @@ mod tests {
         assert_eq!(c.call(f("pwrite64"), &[fd, buf, 4, 4]), Ok(4));
         assert_eq!(c.call(f("lseek"), &[fd, 0, 1]), Ok(0));
         assert_eq!(c.call(f("close"), &[fd]), Ok(0));
-        assert_eq!(std::fs::read(&path).unwrap(), b"    page");
+        assert_eq!(std::fs::read(&path).unwrap(), b"\0\0\0\0page");
         let _ = std::fs::remove_dir_all(&dir);
     }
 

@@ -8,6 +8,8 @@ public final class MotionEvent extends InputEvent {
     private float x, y;
     private final float rx, ry, sx, sy;
     public MotionEvent(int a, float x, float y, float sx, float sy) { action = a; this.x = rx = x; this.y = ry = y; this.sx = sx; this.sy = sy; if (a == 0) down = time; }
+    /** Host hook: when the host saw the event, rather than when it is handled. */
+    public void hostTime(long t) { time = t; if (getActionMasked() == ACTION_DOWN) down = t; }
     public static MotionEvent obtain(MotionEvent e) { MotionEvent m = new MotionEvent(e.action, e.rx, e.ry, e.sx, e.sy); m.x = e.x; m.y = e.y; return m; }
     public static MotionEvent obtain(long d, long t, int a, float x, float y, int meta) { return new MotionEvent(a, x, y, 0, 0); }
     public int getAction() { return action; }
