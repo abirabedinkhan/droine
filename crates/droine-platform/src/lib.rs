@@ -8,6 +8,7 @@ mod gl;
 pub mod render;
 mod sql;
 pub mod text;
+mod web;
 pub mod window;
 
 use droine_apk::{arsc::Config, Apk};
@@ -25,6 +26,8 @@ pub enum Wake {
     Title(String),
     /// Close the window and end the process.
     Quit,
+    /// A command for the web views.
+    Web(web::Web),
 }
 
 type Waker = Box<dyn Fn(Wake) + Send>;
@@ -193,6 +196,10 @@ impl Event {
     /// 5: window closed by the user.
     pub fn close() -> Vec<u8> {
         vec![5]
+    }
+    /// 7: web view id, what happened, a number, and text (see `web::send`).
+    pub fn web(id: i32, what: i32, extra: i32, text: &str) -> Vec<u8> {
+        Self::make(7, &[id, what, extra], &[], text)
     }
     /// 6: focus gained or lost.
     pub fn focus(on: bool) -> Vec<u8> {

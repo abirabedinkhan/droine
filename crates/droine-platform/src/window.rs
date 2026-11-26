@@ -26,6 +26,7 @@ struct App {
     mods: ModifiersState,
     /// The title bar's colour, 0x00RRGGBB, once set.
     bar: Option<u32>,
+    webs: crate::web::Webs,
 }
 
 /// The colour of the top of the picture: what a phone's status bar would show over it.
@@ -197,6 +198,10 @@ impl ApplicationHandler<Wake> for App {
             (Wake::Frame, Some((w, _))) => w.request_redraw(),
             (Wake::Title(t), Some((w, _))) => w.set_title(&t),
             (Wake::Quit, _) => el.exit(),
+            (Wake::Web(c), Some((w, _))) => {
+                let w = w.clone();
+                self.webs.handle(&w, c);
+            }
             _ => {}
         }
     }
@@ -279,6 +284,7 @@ pub fn run(title: String, icon_png: Option<Vec<u8>>, ready: impl FnOnce()) -> Re
         down: false,
         mods: ModifiersState::empty(),
         bar: None,
+        webs: Default::default(),
     };
     el.run_app(&mut app).map_err(|e| e.to_string())
 }

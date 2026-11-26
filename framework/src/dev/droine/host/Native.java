@@ -17,6 +17,14 @@ public final class Native {
     public static native double[] location();
     /** Compiled XML given by the app, flattened as resXml does; null if it does not parse. */
     public static native byte[] xmlOf(byte[] compiled);
+    /** Web views (WebView2 windows over the app). webInit sets their data folder; false without a window. */
+    public static native boolean webInit(String dataDir);
+    public static native void webOpen(int id, int x, int y, int w, int h, boolean visible);
+    public static native void webBounds(int id, int x, int y, int w, int h, boolean visible);
+    public static native void webUrl(int id, String url);
+    public static native void webHtml(int id, String html);
+    public static native void webEval(int id, String js, int callback);
+    public static native void webClose(int id);
     /** True if Windows shows apps dark. */
     public static native boolean night();
     /** Chooses day or night resources for the whole app. */

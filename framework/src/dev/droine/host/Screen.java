@@ -200,7 +200,13 @@ public final class Screen {
             c.restore();
         }
         Native.submit(c.finish());
+        android.webkit.WebView.afterFrame();
         if (layoutDirty) invalidate();
+    }
+    /** Where the window whose root is `root` lies on the screen; null if it is not shown. */
+    public int[] origin(View root) {
+        for (Layer l : layers) if (l.view == root && !l.ghost && shown(l)) return new int[] {l.x, l.y};
+        return null;
     }
 
     /** Takes in what listeners changed, so that it is not seen half done. */

@@ -425,6 +425,18 @@ fn leak_utc() -> u64 {
     static U: OnceLock<u64> = OnceLock::new();
     *U.get_or_init(|| leak("UTC"))
 }
+/// asctime's "Wed Jun 30 21:49:08 1993\n" of the tm at `p`, written to `b` (26 bytes).
+fn asctime(c: &mut Cpu, p: u64, b: u64) -> R {
+    let mut s = strftime(b"%a %b %e %H:%M:%S %Y\n", p);
+    s.truncate(25);
+    s.push(0);
+    write(b, &s);
+    ret(c, b)
+}
+fn static_text() -> u64 {
+    static U: OnceLock<u64> = OnceLock::new();
+    *U.get_or_init(|| rt::malloc(32, 16, true))
+}
 fn static_tm() -> u64 {
     static U: OnceLock<u64> = OnceLock::new();
     *U.get_or_init(|| rt::malloc(64, 16, true))
@@ -1180,6 +1192,9 @@ const CORE: &[Entry] = &[
     ("gmtime_r", |c| { let (t, p) = (read(a(c, 0)), a(c, 1)); tm(c, t, p) }), ("localtime_r", |c| { let (t, p) = (read(a(c, 0)), a(c, 1)); tm(c, t, p) }),
     ("gmtime", |c| { let t = read(a(c, 0)); tm(c, t, static_tm()) }), ("localtime", |c| { let t = read(a(c, 0)); tm(c, t, static_tm()) }),
     ("mktime", mktime), ("timegm", mktime), ("timelocal", mktime), ("tzset", |_| Ok(())),
+    ("ctime_r", |c| { let (t, b) = (read(a(c, 0)), a(c, 1)); tm(c, t, static_tm())?; asctime(c, static_tm(), b) }),
+    ("ctime", |c| { let t = read(a(c, 0)); tm(c, t, static_tm())?; let b = static_text(); asctime(c, static_tm(), b) }),
+    ("asctime_r", |c| { let (p, b) = (a(c, 0), a(c, 1)); asctime(c, p, b) }), ("asctime", |c| { let p = a(c, 0); let b = static_text(); asctime(c, p, b) }),
     ("difftime", |c| { c.v[0] = ((a(c, 0) as i64 - a(c, 1) as i64) as f64).to_bits() as u128; Ok(()) }),
     ("strftime", |c| { let s = strftime(&cbytes(a(c, 2)), a(c, 3)); let (p, n) = (a(c, 0), a(c, 1)); if s.len() as u64 >= n { return ret(c, 0); } to_buf(c, p, n, &s) }),
     ("strftime_l", |c| { let s = strftime(&cbytes(a(c, 2)), a(c, 3)); let (p, n) = (a(c, 0), a(c, 1)); if s.len() as u64 >= n { return ret(c, 0); } to_buf(c, p, n, &s) }),

@@ -345,6 +345,11 @@ public final class ActivityStack {
                     handler.post(() -> resize(w, h, d));
                 }
                 case 5 -> handler.post(this::finishAll);
+                case 7 -> {
+                    int id = b.getInt(), what = b.getInt(), extra = b.getInt();
+                    String s = StandardCharsets.UTF_8.decode(b).toString();
+                    handler.post(() -> android.webkit.WebView.hostEvent(id, what, extra, s));
+                }
                 case 6 -> {
                     boolean on = b.get() != 0;
                     handler.post(() -> { if (front != null) { front.onWindowFocusChanged(on); front.getWindow().getDecorView().getViewTreeObserver().hostWindowFocus(on); } });

@@ -64,6 +64,13 @@ pub fn register(env: &mut JNIEnv) -> jni::errors::Result<()> {
         "location" "()[D" crate::audio::location,
         "night" "()Z" night,
         "setNight" "(Z)V" set_night,
+        "webInit" "(Ljava/lang/String;)Z" web_init,
+        "webOpen" "(IIIIIZ)V" web_open,
+        "webBounds" "(IIIIIZ)V" web_bounds,
+        "webUrl" "(ILjava/lang/String;)V" web_url,
+        "webHtml" "(ILjava/lang/String;)V" web_html,
+        "webEval" "(ILjava/lang/String;I)V" web_eval,
+        "webClose" "(I)V" web_close,
         "videoControl" "(JI)V" crate::audio::video_control,
         "audioOpen" "(III)J" crate::audio::open,
         "audioWrite" "(J[SIIZ)I" crate::audio::write,
@@ -137,6 +144,57 @@ extern "system" fn set_title(mut env: JNIEnv, _: JClass, t: JString) {
 
 extern "system" fn night(_: JNIEnv, _: JClass) -> jboolean {
     crate::night() as jboolean
+}
+
+/// Web views exist when there is a window; their data goes to `dir`. False in headless runs.
+extern "system" fn web_init(mut env: JNIEnv, _: JClass, dir: JString) -> jboolean {
+    let d = st(&mut env, &dir);
+    let _ = crate::web::DATA.set(d);
+    (std::env::var_os("DROINE_HEADLESS").is_none()) as jboolean
+}
+fn web(c: crate::web::Web) {
+    host().wake(Wake::Web(c));
+}
+#[allow(clippy::too_many_arguments)]
+extern "system" fn web_open(
+    _: JNIEnv,
+    _: JClass,
+    id: jint,
+    x: jint,
+    y: jint,
+    w: jint,
+    h: jint,
+    on: jboolean,
+) {
+    web(crate::web::Web::Open(id, [x, y, w, h], on != 0));
+}
+#[allow(clippy::too_many_arguments)]
+extern "system" fn web_bounds(
+    _: JNIEnv,
+    _: JClass,
+    id: jint,
+    x: jint,
+    y: jint,
+    w: jint,
+    h: jint,
+    on: jboolean,
+) {
+    web(crate::web::Web::Bounds(id, [x, y, w, h], on != 0));
+}
+extern "system" fn web_url(mut env: JNIEnv, _: JClass, id: jint, u: JString) {
+    let u = st(&mut env, &u);
+    web(crate::web::Web::Url(id, u));
+}
+extern "system" fn web_html(mut env: JNIEnv, _: JClass, id: jint, h: JString) {
+    let h = st(&mut env, &h);
+    web(crate::web::Web::Html(id, h));
+}
+extern "system" fn web_eval(mut env: JNIEnv, _: JClass, id: jint, js: JString, cb: jint) {
+    let js = st(&mut env, &js);
+    web(crate::web::Web::Eval(id, js, cb));
+}
+extern "system" fn web_close(_: JNIEnv, _: JClass, id: jint) {
+    web(crate::web::Web::Close(id));
 }
 
 extern "system" fn set_night(_: JNIEnv, _: JClass, on: jboolean) {
