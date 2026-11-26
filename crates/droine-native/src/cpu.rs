@@ -1077,6 +1077,16 @@ impl Cpu {
     fn report(&self, trail: &[(u64, u64, u64); 8], n: usize) {
         let at = crate::bridge::place;
         let mut s = format!("lr={} sp={:#x}", at(self.x[30]), self.sp);
+        s += &format!(
+            " pc in {}",
+            crate::libc::region(self.pc).unwrap_or_else(|| "no mapping".into())
+        );
+        if crate::rt::readable(self.pc) {
+            let w: Vec<String> = (0..4)
+                .map(|i| format!("{:08x}", crate::rt::read::<u32>(self.pc + 4 * i)))
+                .collect();
+            s += &format!(" [{}]", w.join(" "));
+        }
         for (i, r) in self.x.iter().enumerate().take(30) {
             if crate::elf::modules()
                 .iter()

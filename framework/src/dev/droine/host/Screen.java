@@ -276,8 +276,19 @@ public final class Screen {
         return null;
     }
 
+    /** Recent touch events and cancels, written with the view trees (F12, dump.txt). */
+    private static final java.util.ArrayDeque<String> NOTES = new java.util.ArrayDeque<>();
+    private static int moves;
+    public static void note(String s) {
+        synchronized (NOTES) {
+            if (moves > 0) { NOTES.add(moves + " moves"); moves = 0; }
+            NOTES.add(android.os.SystemClock.uptimeMillis() + " " + s);
+            while (NOTES.size() > 40) NOTES.poll();
+        }
+    }
     public void touch(MotionEvent e) {
         int a = e.getActionMasked();
+        if (a == MotionEvent.ACTION_MOVE) moves++; else if (a != MotionEvent.ACTION_SCROLL) note("touch " + a + " at " + (int) e.getX() + "," + (int) e.getY());
         if (a == MotionEvent.ACTION_DOWN) touched = press(e.getX(), e.getY());
         Layer l = a == MotionEvent.ACTION_SCROLL ? target() : touched;
         if (l == null || !layers.contains(l)) return;
@@ -324,7 +335,10 @@ public final class Screen {
 
     /** Logs the view tree; bound to F12. */
     /** Writes every window's view tree to the log (F12, or dump.txt). */
-    public void dumpAll() { for (Layer x : layers) dump(x.view, ""); }
+    public void dumpAll() {
+        for (Layer x : layers) dump(x.view, "");
+        synchronized (NOTES) { for (String s : NOTES) android.util.Log.i("tree", "event " + s); }
+    }
     private static void dump(View v, String in) {
         ViewGroup.LayoutParams p = v.getLayoutParams();
         String id = v.getId() > 0 ? Native.resName(v.getId()) : null;

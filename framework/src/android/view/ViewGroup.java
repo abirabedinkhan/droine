@@ -161,6 +161,7 @@ public abstract class ViewGroup extends View implements ViewParent, ViewManager 
             View t = target;
             if (a == MotionEvent.ACTION_UP || a == MotionEvent.ACTION_CANCEL || steal) target = null;
             if (!steal) return send(t, e);
+            dev.droine.host.Screen.note(getClass().getName() + " took the gesture from " + t.getClass().getName());
             e.setAction(MotionEvent.ACTION_CANCEL);
             send(t, e);
             e.setAction(a);
@@ -193,6 +194,7 @@ public abstract class ViewGroup extends View implements ViewParent, ViewManager 
     private void cancelTouch(View v) {
         if (target != v) return;
         target = null;
+        dev.droine.host.Screen.note("cancel: " + v.getClass().getName() + " removed from " + getClass().getName());
         MotionEvent e = MotionEvent.obtain(0, 0, MotionEvent.ACTION_CANCEL, 0, 0, 0);
         v.dispatchTouchEvent(e);
     }

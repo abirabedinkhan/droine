@@ -194,6 +194,20 @@ fn valid(c: &Cpu, args: &[usize]) -> R {
     Ok(())
 }
 
+/// Logs the first frees of pointers that are not live blocks (Android's allocator would abort).
+fn bad_free(c: &Cpu, p: u64) {
+    static N: std::sync::atomic::AtomicU32 = std::sync::atomic::AtomicU32::new(0);
+    if N.fetch_add(1, std::sync::atomic::Ordering::Relaxed) < 20 {
+        rt_log(
+            5,
+            "droine-native",
+            &format!(
+                "free of {p:#x}, not a live block, ignored (from {})",
+                crate::bridge::place(c.x[30])
+            ),
+        );
+    }
+}
 /// The name of the host function at hook address `pc`.
 pub fn hook_name(pc: u64) -> String {
     let i = (pc.wrapping_sub(HOOK_BASE) / 16) as usize;
@@ -679,6 +693,13 @@ fn mmap(c: &mut Cpu) -> R {
         .insert(p, len);
     ret(c, p)
 }
+/// The guest mapping that holds `p`, as "mmap base+offset", for reports.
+pub fn region(p: u64) -> Option<String> {
+    let m = maps().lock().unwrap_or_else(|e| e.into_inner());
+    m.iter()
+        .find(|(at, n)| p >= **at && p < **at + **n as u64)
+        .map(|(at, n)| format!("mmap {at:#x}+{:#x} of {n:#x}", p - at))
+}
 /// True if the guest has mapped the whole range.
 fn mapped(p: u64, len: usize) -> bool {
     let m = maps().lock().unwrap_or_else(|e| e.into_inner());
@@ -1048,7 +1069,7 @@ const CORE: &[Entry] = &[
     ("calloc", |c| { let r = a(c, 0).checked_mul(a(c, 1)).map_or(0, |n| rt::malloc(n as usize, 16, true)); ret(c, r) }),
     ("realloc", |c| { let r = rt::realloc(a(c, 0), a(c, 1) as usize); ret(c, r) }),
     ("reallocarray", |c| { let r = a(c, 1).checked_mul(a(c, 2)).map_or(0, |n| rt::realloc(a(c, 0), n as usize)); ret(c, r) }),
-    ("free", |c| { rt::free(a(c, 0)); Ok(()) }),
+    ("free", |c| { let p = a(c, 0); if !rt::free(p) { bad_free(c, p) } Ok(()) }),
     ("memalign", |c| { let r = rt::malloc(a(c, 1) as usize, a(c, 0) as usize, false); ret(c, r) }),
     ("aligned_alloc", |c| { let r = rt::malloc(a(c, 1) as usize, a(c, 0) as usize, false); ret(c, r) }),
     ("valloc", |c| { let r = rt::malloc(a(c, 0) as usize, 4096, false); ret(c, r) }),

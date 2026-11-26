@@ -101,23 +101,38 @@ pub fn malloc(size: usize, align: usize, zero: bool) -> u64 {
         }
         let u = p.add(align);
         (u.sub(HEAD) as *mut usize).write(size);
-        (u.sub(8) as *mut usize).write(align);
+        (u.sub(8) as *mut usize).write(align | MAGIC);
         u as u64
     }
 }
-fn head(p: u64) -> (usize, usize) {
-    (read(p - HEAD as u64), read(p - 8))
-}
-/// Size of a block from [`malloc`].
-pub fn msize(p: u64) -> usize {
-    head(p).0
-}
-/// Frees a block.
-pub fn free(p: u64) {
-    if p != 0 {
-        let (s, a) = head(p);
-        unmap(p - a as u64, s + a, a);
+/// Marks the alignment word of a live block, so that frees of other pointers and second frees
+/// are refused instead of handing memory still in use back to the host's heap.
+const MAGIC: usize = 0xd801_a11c << 32;
+/// Size and alignment of a live block from [`malloc`].
+fn head(p: u64) -> Option<(usize, usize)> {
+    if p & 15 != 0 || !readable(p - HEAD as u64) {
+        return None;
     }
+    let (s, a): (usize, usize) = (read(p - HEAD as u64), read(p - 8));
+    (a >> 32 << 32 == MAGIC && (a as u32).is_power_of_two() && a as u32 >= 16 && s < 1 << 47)
+        .then_some((s, a as u32 as usize))
+}
+/// Size of a block from [`malloc`]; 0 for other pointers.
+pub fn msize(p: u64) -> usize {
+    head(p).map_or(0, |h| h.0)
+}
+/// Frees a block. False when `p` is not a live block (freed already, or never allocated by
+/// [`malloc`]); nothing is freed then.
+pub fn free(p: u64) -> bool {
+    if p == 0 {
+        return true;
+    }
+    let Some((s, a)) = head(p) else {
+        return false;
+    };
+    write(p - 8, &(a as u64).to_le_bytes());
+    unmap(p - a as u64, s + a, a);
+    true
 }
 /// Resizes a block.
 pub fn realloc(p: u64, size: usize) -> u64 {
@@ -129,7 +144,7 @@ pub fn realloc(p: u64, size: usize) -> u64 {
         let old = msize(p).min(size);
         // SAFETY: both blocks hold at least `old` bytes and are distinct.
         unsafe { std::ptr::copy_nonoverlapping(p as *const u8, n as *mut u8, old) };
-        free(p);
+        let _ = free(p);
     }
     n
 }
@@ -311,7 +326,9 @@ pub fn thread_exit(dtors: &dyn Fn(u32) -> u64) {
         }
     }
     let blocks: Vec<u64> = T.with(|t| t.modules.borrow_mut().drain().map(|x| x.1).collect());
-    blocks.into_iter().for_each(free);
+    blocks.into_iter().for_each(|b| {
+        free(b);
+    });
 }
 
 #[cfg(test)]
