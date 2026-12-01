@@ -81,10 +81,30 @@ public class SurfaceView extends View {
     @Override protected void onDetachedFromWindow() { super.onDetachedFromWindow(); end(); }
     @Override protected void onDraw(Canvas c) {
         super.onDraw(c);
-        if (texture == null) return;
-        picture = texture.hostBitmap(picture);
-        if (picture != null) c.drawBitmap(picture, null, new RectF(0, 0, getWidth(), getHeight()), null);
+        if (texture != null) {
+            picture = texture.hostBitmap(picture);
+            if (picture != null) c.drawBitmap(picture, null, new RectF(0, 0, getWidth(), getHeight()), null);
+        }
+        // Layers placed under this view's one.
+        if (control == null) return;
+        ArrayList<SurfaceTexture> l = new ArrayList<>();
+        control.collect(l);
+        layers.keySet().retainAll(l);
+        for (SurfaceTexture t : l) {
+            Bitmap b = t.hostBitmap(layers.get(t));
+            if (b == null) continue;
+            layers.put(t, b);
+            c.drawBitmap(b, null, new RectF(0, 0, getWidth(), getHeight()), null);
+        }
     }
+    private SurfaceControl control;
+    private final java.util.IdentityHashMap<SurfaceTexture, Bitmap> layers = new java.util.IdentityHashMap<>();
+    public SurfaceControl getSurfaceControl() {
+        if (control == null) control = new SurfaceControl("SurfaceView", this);
+        return control;
+    }
+    public void setSurfaceLifecycle(int l) {}
+    public void setDesiredHdrHeadroom(float h) {}
     public void setZOrderOnTop(boolean b) { top = b; }
     public boolean isZOrderedOnTop() { return top; }
     public void setZOrderMediaOverlay(boolean b) {}

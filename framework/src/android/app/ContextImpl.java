@@ -24,6 +24,11 @@ final class ContextImpl extends Context {
     private static final PackageManager PM = new PackageManager();
     static Application app;
     private Resources.Theme theme;
+    /** The Application, Activity or Service this is the base of: its inflater works for them. */
+    private final Context outer;
+    private LayoutInflater inflater;
+    ContextImpl() { outer = null; }
+    ContextImpl(Context outer) { this.outer = outer; }
 
     @Override public Context createConfigurationContext(android.content.res.Configuration c) { Resources.night(c); return new ContextImpl(); }
     @Override public Resources getResources() { return Resources.getSystem(); }
@@ -48,7 +53,7 @@ final class ContextImpl extends Context {
     private static final android.os.VibratorManager VIBRATOR = new android.os.VibratorManager();
     @Override public Object getSystemService(String n) {
         switch (n) {
-            case LAYOUT_INFLATER_SERVICE: return new LayoutInflater(this);
+            case LAYOUT_INFLATER_SERVICE: if (inflater == null) inflater = new LayoutInflater(outer != null ? outer : this); return inflater;
             case WINDOW_SERVICE: return new android.view.WindowManagerImpl();
             case CLIPBOARD_SERVICE: return new ClipboardManager();
             case INPUT_METHOD_SERVICE: return new android.view.inputmethod.InputMethodManager();
@@ -125,7 +130,7 @@ final class ContextImpl extends Context {
         Service s = SERVICES.get(n);
         if (s == null) {
             s = (Service) ActivityStack.make(n);
-            s.attachBaseContext(new ContextImpl());
+            s.attachBaseContext(new ContextImpl(s));
             SERVICES.put(n, s);
             s.onCreate();
         }

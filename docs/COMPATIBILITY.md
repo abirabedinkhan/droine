@@ -20,6 +20,8 @@
 | Permissions | Implemented | Prompt per permission; headless runs deny |
 | System services | Partial | inflater, window, clipboard, input method (Stub); others log an error and return null |
 | `android.os.Handler`, `Looper`, `AsyncTask`, `HandlerThread` | Implemented | |
+| `android.os.Messenger` | Implemented | In-process only: its binder carries the Handler |
+| `android.view.SurfaceControl` | Partial | Layers with buffers, reparented under a `SurfaceView`, fill it in layer order; position, crop and hardware buffers are ignored |
 | `android.graphics.Canvas`, `Paint`, `Path`, `Matrix` | Partial | Linear gradients; blend modes except for text; colour filters for one colour; no caps/joins |
 | `Bitmap`, `BitmapFactory` | Partial | Decode PNG, JPEG, WebP, GIF, BMP; no encode |
 | Drawables | Partial | shape, vector, selector, layer-list, ripple (static), bitmap; inset, clip, rotate, frame animation, shapes; no nine-patch |

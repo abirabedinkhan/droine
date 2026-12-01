@@ -64,7 +64,7 @@ public final class ActivityStack {
         String cls = System.getProperty("droine.application");
         Application a = cls.isEmpty() ? new Application() : (Application) make(cls);
         ContextImpl.app = a;
-        a.attach(new ContextImpl());
+        a.attach(new ContextImpl(a));
         var providers = new ArrayList<>(android.content.pm.Manifest.get().providers.values());
         providers.sort((x, y) -> y.initOrder - x.initOrder);
         String main = System.getProperty("droine.package");
@@ -170,7 +170,7 @@ public final class ActivityStack {
             Activity a = (Activity) make(c.getClassName());
             a.caller = caller;
             a.requestCode = req;
-            a.attach(new ContextImpl(), go, c, themes.get(c.getClassName()));
+            a.attach(new ContextImpl(a), go, c, themes.get(c.getClassName()));
             stack.add(a);
             create(a, null);
             changing = top;
@@ -316,7 +316,7 @@ public final class ActivityStack {
             Activity n = (Activity) make(a.component.getClassName());
             n.caller = a.caller;
             n.requestCode = a.requestCode;
-            n.attach(new ContextImpl(), a.intent, a.component, themes.get(a.component.getClassName()));
+            n.attach(new ContextImpl(n), a.intent, a.component, themes.get(a.component.getClassName()));
             stack.add(i, n);
             create(n, b);
             settle();

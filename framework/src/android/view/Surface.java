@@ -23,6 +23,11 @@ public class Surface implements Parcelable {
         if (t.isReleased()) throw new IllegalArgumentException("SurfaceTexture has been released");
         sink = t.hostSink();
     }
+    public Surface(SurfaceControl c) {
+        SurfaceTexture t = c == null ? null : c.texture();
+        if (t == null) throw new IllegalArgumentException("SurfaceControl is not valid");
+        sink = t.hostSink();
+    }
     /** Host hook. */
     public Surface(Gl.Sink s) { sink = s; }
     /** Host hook: null once released. */

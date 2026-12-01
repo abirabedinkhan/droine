@@ -156,12 +156,14 @@ public class View implements Drawable.Callback, KeyEvent.Callback {
 
     // Drawing state.
     public void invalidate() { Screen.get().invalidate(); }
-    public void invalidate(Rect r) { invalidate(); }
-    public void invalidate(int l, int t, int r, int b) { invalidate(); }
+    // As on Android these do not go through invalidate(): views override it to invalidate their
+    // drawables, whose invalidateSelf would come back here.
+    public void invalidate(Rect r) { Screen.get().invalidate(); }
+    public void invalidate(int l, int t, int r, int b) { Screen.get().invalidate(); }
     public void postInvalidate() { HANDLER.post(this::invalidate); }
     public void postInvalidateDelayed(long ms) { HANDLER.postDelayed(this::invalidate, ms); }
     public void postInvalidateOnAnimation() { postInvalidate(); }
-    public void invalidateDrawable(Drawable d) { invalidate(); }
+    public void invalidateDrawable(Drawable d) { Screen.get().invalidate(); }
     public void scheduleDrawable(Drawable d, Runnable r, long when) { HANDLER.postAtTime(r, when); }
     public void unscheduleDrawable(Drawable d, Runnable r) { HANDLER.removeCallbacks(r); }
     protected boolean verifyDrawable(Drawable d) { return d == bg || d == foreground; }
