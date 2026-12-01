@@ -92,16 +92,131 @@ pub fn stub_hook(pc: u64) -> Option<u64> {
 pub fn raw_symbol(n: &str) -> Option<u64> {
     table().by_name.get(n).map(|i| addr(*i))
 }
+/// Where bionic's libc is on Android. The host function stubs are the code of a shared object
+/// that stands for it in /proc/self/maps, dladdr and when the file is read: protection
+/// libraries find libc there and compare its exports with the code in memory.
+pub const LIBC_PATH: &str = "/apex/com.android.runtime/lib64/bionic/libc.so";
+/// Start and end of the libc image in memory.
+pub fn stub_pages() -> (u64, u64) {
+    let (at, len) = libc_image();
+    (at, at + len)
+}
+/// The libc image as the file at [`LIBC_PATH`] holds it.
+pub fn libc_file() -> Vec<u8> {
+    let (at, len) = libc_image();
+    rt::bytes(at, len as usize)
+}
 const STUB: u64 = 32;
+/// Offset of the stubs in the libc image.
+const TEXT: u64 = 0x10000;
 fn stubs() -> u64 {
-    static S: OnceLock<u64> = OnceLock::new();
+    libc_image().0 + TEXT
+}
+/// Builds the libc image: an ELF header, program and section headers, a dynamic section with
+/// the symbols and their hash table, and at [`TEXT`] the stubs, which load the hook address
+/// into x16 with four moves and branch to it.
+fn libc_image() -> (u64, u64) {
+    static S: OnceLock<(u64, u64)> = OnceLock::new();
     *S.get_or_init(|| {
-        let n = table().list.len() as u64;
+        let list = &table().list;
+        let n = list.len() as u64;
+        // Dynamic symbols (the first is null) and their names; the soname comes first.
+        let mut strs = b"\0libc.so\0".to_vec();
+        let mut syms = vec![0u8; 24];
+        for (i, e) in list.iter().enumerate() {
+            let name = strs.len() as u32;
+            strs.extend_from_slice(e.0.as_bytes());
+            strs.push(0);
+            syms.extend_from_slice(&name.to_le_bytes());
+            syms.extend_from_slice(&[0x12, 0, 4, 0]); // global function in section 4 (.text)
+            syms.extend_from_slice(&(TEXT + i as u64 * STUB).to_le_bytes());
+            syms.extend_from_slice(&STUB.to_le_bytes());
+        }
+        // SysV hash table.
+        let buckets = (n / 2).max(1) as u32;
+        let mut bucket = vec![0u32; buckets as usize];
+        let mut chain = vec![0u32; n as usize + 1];
+        for (i, e) in list.iter().enumerate() {
+            let h = e.0.bytes().fold(0u32, |h, b| {
+                let h = (h << 4).wrapping_add(b as u32);
+                (h ^ (h & 0xf000_0000) >> 24) & 0x0fff_ffff
+            });
+            let b = (h % buckets) as usize;
+            chain[i + 1] = bucket[b];
+            bucket[b] = i as u32 + 1;
+        }
+        let mut hash = Vec::new();
+        for v in [buckets, n as u32 + 1].iter().chain(&bucket).chain(&chain) {
+            hash.extend_from_slice(&v.to_le_bytes());
+        }
+        let shstr = b"\0.hash\0.dynsym\0.dynstr\0.text\0.dynamic\0.shstrtab\0";
+        let align = |x: u64| (x + 7) & !7;
+        let o_hash = 0x40 + 2 * 56;
+        let o_sym = align(o_hash + hash.len() as u64);
+        let o_str = o_sym + syms.len() as u64;
+        let o_dyn = align(o_str + strs.len() as u64);
+        let dynamic: [(u64, u64); 7] = [
+            (4, o_hash),
+            (5, o_str),
+            (6, o_sym),
+            (10, strs.len() as u64),
+            (11, 24),
+            (14, 1),
+            (0, 0),
+        ];
+        let o_shstr = o_dyn + dynamic.len() as u64 * 16;
+        let o_sh = align(o_shstr + shstr.len() as u64);
+        assert!(o_sh + 7 * 64 <= TEXT, "libc image headers overflow");
+        let size = TEXT + n * STUB;
+        let total = (size + 4095) & !4095;
         let mem: &'static mut [u64] =
-            Box::leak(vec![0u64; (n * STUB / 8 + 4) as usize].into_boxed_slice());
-        let base = (mem.as_ptr() as u64 + 31) & !31;
+            Box::leak(vec![0u64; (total / 8 + 512) as usize].into_boxed_slice());
+        let base = (mem.as_ptr() as u64 + 4095) & !4095;
+        let put = |o: u64, b: &[u8]| write(base + o, b);
+        let le = |v: &[u64], w: usize| -> Vec<u8> {
+            v.iter().flat_map(|x| x.to_le_bytes()[..w].to_vec()).collect()
+        };
+        // ELF header: 64-bit, little-endian, shared object for AArch64.
+        put(0, b"\x7fELF\x02\x01\x01\0\0\0\0\0\0\0\0\0");
+        put(16, &le(&[3, 183], 2));
+        put(20, &le(&[1], 4));
+        put(24, &le(&[0, 0x40, o_sh], 8));
+        put(48, &le(&[0], 4));
+        put(52, &le(&[64, 56, 2, 64, 7, 6], 2));
+        // Program headers: one read and execute segment over the image, and the dynamic one.
+        put(0x40, &le(&[1, 5], 4));
+        put(0x48, &le(&[0, 0, 0, size, size, 0x1000], 8));
+        put(0x78, &le(&[2, 4], 4));
+        let dyn_len = dynamic.len() as u64 * 16;
+        put(0x80, &le(&[o_dyn, o_dyn, o_dyn, dyn_len, dyn_len, 8], 8));
+        put(o_hash, &hash);
+        put(o_sym, &syms);
+        put(o_str, &strs);
+        for (i, (t, v)) in dynamic.iter().enumerate() {
+            put(o_dyn + i as u64 * 16, &le(&[*t, *v], 8));
+        }
+        put(o_shstr, shstr);
+        // Section headers (the first, null, is left zero). Fields: name offset in .shstrtab,
+        // type, flags, file offset, size, link, info, alignment, entry size. Sections with the
+        // ALLOC flag (2) also carry that offset as their load address.
+        let mut sh = o_sh + 64;
+        let mut section = |name: u64, ty: u64, flags: u64, at: u64, len: u64, link: u64, info: u64, al: u64, ent: u64| {
+            let addr = if flags & 2 != 0 { at } else { 0 };
+            put(sh, &le(&[name, ty], 4));
+            put(sh + 8, &le(&[flags, addr, at, len], 8));
+            put(sh + 40, &le(&[link, info], 4));
+            put(sh + 48, &le(&[al, ent], 8));
+            sh += 64;
+        };
+        section(1, 5, 2, o_hash, hash.len() as u64, 2, 0, 8, 4); // .hash
+        section(7, 11, 2, o_sym, syms.len() as u64, 3, 1, 8, 24); // .dynsym
+        section(15, 3, 2, o_str, strs.len() as u64, 0, 0, 1, 0); // .dynstr
+        section(23, 1, 6, TEXT, n * STUB, 0, 0, 32, 0); // .text
+        section(29, 6, 3, o_dyn, dyn_len, 3, 0, 8, 16); // .dynamic
+        section(38, 3, 0, o_shstr, shstr.len() as u64, 0, 0, 1, 0); // .shstrtab
+        let stubs = base + TEXT;
         for i in 0..n {
-            let (p, h) = (base + i * STUB, addr(i as usize));
+            let (p, h) = (stubs + i * STUB, addr(i as usize));
             let part = |k: u64| (h >> (16 * k) & 0xffff) as u32;
             let code = [
                 0xd280_0010 | part(0) << 5, // movz x16, #h[15:0]
@@ -117,7 +232,7 @@ fn stubs() -> u64 {
                 write(p + 4 * k as u64, &w.to_le_bytes());
             }
         }
-        base
+        (base, size)
     })
 }
 /// True if the host provides a symbol.
@@ -1155,7 +1270,19 @@ fn dlsym(c: &mut Cpu) -> R {
 fn dladdr(c: &mut Cpu) -> R {
     let (p, info) = (a(c, 0), a(c, 1));
     let Some(m) = elf::module_at(p) else {
-        return reti(c, 0);
+        let (lo, hi) = stub_pages();
+        if !(lo..hi).contains(&p) || p < stubs() {
+            return reti(c, 0);
+        }
+        let i = ((p - stubs()) / STUB) as usize;
+        let Some(e) = table().list.get(i) else {
+            return reti(c, 0);
+        };
+        let at = stubs() + i as u64 * STUB;
+        for (k, v) in [leak(LIBC_PATH), lo, leak(e.0), at].iter().enumerate() {
+            write(info + k as u64 * 8, &v.to_le_bytes());
+        }
+        return reti(c, 1);
     };
     let best = m
         .syms

@@ -360,7 +360,116 @@ fn write_any(fd: i32, b: &[u8]) -> Result<usize, i32> {
     }
     st().write(fd, b)
 }
+/// Contents of the /proc files native code reads about its own process. Protection libraries
+/// quit when /proc/self/maps cannot be opened or does not list their own library.
+fn proc_file(path: &str) -> Option<Vec<u8>> {
+    let pid = std::process::id();
+    if path == "/proc/sys/kernel/yama/ptrace_scope" {
+        return Some(b"1\n".to_vec());
+    }
+    let (who, rest) = path.strip_prefix("/proc/")?.split_once('/')?;
+    if !(who == "self" || who == "thread-self" || who == pid.to_string()) {
+        return None;
+    }
+    let package = PRIVATE.get().map_or("app", |(p, _)| p.as_str());
+    let comm = &package[package.len().saturating_sub(15)..];
+    Some(match rest {
+        "maps" | "smaps" => maps().into_bytes(),
+        "cmdline" => format!("{package}\0").into_bytes(),
+        "comm" => format!("{comm}\n").into_bytes(),
+        "status" => format!(
+            "Name:\t{comm}\nUmask:\t0077\nState:\tR (running)\nTgid:\t{pid}\nNgid:\t0\n\
+             Pid:\t{pid}\nPPid:\t1\nTracerPid:\t0\nUid:\t10000\t10000\t10000\t10000\n\
+             Gid:\t10000\t10000\t10000\t10000\nFDSize:\t128\nThreads:\t1\n\
+             SigQ:\t0/31000\nSigPnd:\t0000000000000000\nShdPnd:\t0000000000000000\n\
+             SigBlk:\t0000000000000000\nSigIgn:\t0000000000001000\nSigCgt:\t00000000000084f8\n\
+             CapInh:\t0000000000000000\nCapPrm:\t0000000000000000\nCapEff:\t0000000000000000\n\
+             Seccomp:\t2\n"
+        )
+        .into_bytes(),
+        _ => return None,
+    })
+}
+/// /proc/self/maps: the loaded segments of each library, named by its file, and the stack of
+/// the calling thread.
+fn maps() -> String {
+    let mut lines: Vec<(u64, String)> = Vec::new();
+    for m in crate::elf::modules() {
+        let path = crate::elf::in_dir(&m.name)
+            .to_string_lossy()
+            .replace('\\', "/");
+        let (at, n) = m.phdr;
+        let mut segs = Vec::new();
+        for i in 0..n as u64 {
+            // Type, flags, file offset, address and size in memory of a program header.
+            let (ty, flags, off, va, size) = if m.arm32 {
+                let h = at + i * 32;
+                let r = |o: u64| read::<u32>(h + o) as u64;
+                (r(0), r(24), r(4), r(8), r(20))
+            } else {
+                let h = at + i * 56;
+                let r = |o: u64| read::<u64>(h + o);
+                (r(0) & 0xffff_ffff, r(0) >> 32, r(8), r(16), r(40))
+            };
+            if ty == 1 && size != 0 {
+                segs.push((flags, off & !4095, va & !4095, (va + size + 4095) & !4095));
+            }
+        }
+        if segs.is_empty() {
+            segs.push((5, 0, 0, m.size));
+        }
+        for (flags, off, lo, hi) in segs {
+            let bit = |b: u64, ch: char| if flags & b != 0 { ch } else { '-' };
+            let perm = format!("{}{}{}p", bit(4, 'r'), bit(2, 'w'), bit(1, 'x'));
+            let (lo, hi) = (m.base + lo, m.base + hi);
+            let inode = 100_000 + lines.len();
+            lines.push((lo, format!("{lo:x}-{hi:x} {perm} {off:08x} fd:05 {inode:<10} {path}\n")));
+        }
+    }
+    let (lo, hi) = crate::libc::stub_pages();
+    let hi = (hi + 4095) & !4095;
+    let libc = crate::libc::LIBC_PATH;
+    lines.push((lo, format!("{lo:x}-{hi:x} r-xp 00000000 07:08 21         {libc}\n")));
+    let (lo, n) = crate::rt::stack();
+    if lo != 0 {
+        let hi = lo + n;
+        lines.push((lo, format!("{lo:x}-{hi:x} rw-p 00000000 00:00 0          [stack]\n")));
+    }
+    lines.sort_by_key(|l| l.0);
+    lines.into_iter().map(|l| l.1).collect()
+}
+/// A /proc file or the libc image opened for reading: its contents in a temporary file that
+/// goes when it is closed.
+fn virtual_open(path: &str, flags: u64) -> Option<std::io::Result<File>> {
+    if flags & 3 != 0 {
+        return None;
+    }
+    let body = match path {
+        crate::libc::LIBC_PATH => crate::libc::libc_file(),
+        _ => proc_file(path)?,
+    };
+    static N: std::sync::atomic::AtomicU32 = std::sync::atomic::AtomicU32::new(0);
+    let n = N.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
+    let tmp = std::env::temp_dir().join(format!("droine-proc-{}-{n}", std::process::id()));
+    let mut o = OpenOptions::new();
+    o.read(true).write(true).create(true).truncate(true);
+    // FILE_FLAG_DELETE_ON_CLOSE
+    #[cfg(windows)]
+    std::os::windows::fs::OpenOptionsExt::custom_flags(&mut o, 0x0400_0000);
+    let f = (|| {
+        let mut f = o.open(&tmp)?;
+        #[cfg(not(windows))]
+        let _ = fs::remove_file(&tmp);
+        f.write_all(&body)?;
+        f.seek(SeekFrom::Start(0))?;
+        Ok(f)
+    })();
+    Some(f)
+}
 fn open(path: &str, flags: u64) -> std::io::Result<File> {
+    if let Some(f) = virtual_open(path, flags) {
+        return f;
+    }
     let mut o = OpenOptions::new();
     let w = flags & 3;
     o.read(w != 1).write(w != 0);

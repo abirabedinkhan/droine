@@ -1,6 +1,7 @@
 # Changelog
 
 ## Unreleased
+- Added: native code reads `/proc/self/maps` and `/proc/self/smaps` (the loaded libraries and the thread stack), `/proc/self/status` (`TracerPid` is 0), `/proc/self/cmdline`, `/proc/self/comm` and `/proc/sys/kernel/yama/ptrace_scope`, and the host libc functions appear as a shared object at `/apex/com.android.runtime/lib64/bionic/libc.so` that `dladdr` resolves and that reads of the file parse. Clash of Clans' protection library checks these, finds libc and its stubs, then forks a watchdog to `ptrace` itself and exits when the child never answers: Droine runs an app's libraries in one process and has no Linux `fork`, so the game still does not start.
 - Added: Opus, FLAC, MP3 and ALAC decoding for `MediaCodec`, with the decoders Windows has (16-bit or float output). Ambio played silence: its sounds are Ogg Opus and only AAC could be decoded.
 - Added: `MediaSession`, `MediaController` and `Notification.MediaStyle` within the app; `PendingIntent.isActivity` and the other kind checks; `Service.startForeground`; `Icon`; `RemoteCallbackList`; `CaptioningManager`; `Bundle.putBinder` and the remaining array types. Ambio (Media3) crashed on its session activity, then could not connect to its own player; it now plays.
 - Added: `UserHandle`, `Process.myUserHandle`; Termux crashed at start on `getUserHandleForUid`.

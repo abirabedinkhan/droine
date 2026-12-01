@@ -82,6 +82,17 @@ mod tests {
     }
 
     #[test]
+    fn libc_image_parses() {
+        // The synthetic libc the host presents at LIBC_PATH must read back through the same
+        // ELF parser protection libraries use, with its functions among the exports.
+        let file = libc::libc_file();
+        let (_, exports) = elf::symbols(&file).expect("libc image is a valid AArch64 object");
+        for want in ["malloc", "free", "dlsym", "pthread_create", "open"] {
+            assert!(exports.iter().any(|s| s == want), "libc exports {want}");
+        }
+    }
+
+    #[test]
     fn rejects_garbage() {
         assert!(elf::symbols(b"\x7fELF").is_err());
         let mut b = vec![0u8; 64];

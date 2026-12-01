@@ -67,6 +67,15 @@ and the code screen that follows was then run without a
 network: the code field takes input and its method panel opens. Whether a code is sent is imo's decision; its
 server can ask for a Play Integrity token, which Droine does not provide; Firebase registration is rejected.
 
+Clash of Clans 19.32.4 was run at the owner's request: every class translates and the game's
+libraries load. Its protection layer runs a chain of self-checks at start — it reads
+`/proc/self/maps`, opens libc by path and compares its exports with the code in memory, reads
+`TracerPid` and `ptrace_scope` — which Droine now satisfies. It then `fork`s a child to attach to
+itself as a `ptrace` debugger and talk over a pipe; Droine runs an app's libraries inside one
+process and cannot create a Linux process, so the child never answers and the protection code
+crashes the app. Anti-tamper that depends on a second, debugging process is out of reach for a
+single-process runtime.
+
 YouTube 21.47 and Instagram 458 were run offline after the owner asked: YouTube loads its native code and fails
 while building its main screen (media routing, then video surfaces are missing). Instagram unpacks and loads
 its libraries and runs its native start-up code, then fails in dextricks, which patches ART internals. Methods above

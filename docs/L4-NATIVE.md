@@ -50,8 +50,16 @@ identical results; the native fixture app covers JNI end to end.
 - Linux programs. Libraries run inside the app's process, sharing its memory, so there is no
   `fork`, `exec` or pseudo-terminal (`/dev/ptmx`): they fail, and the first attempt is logged once.
   Apps that are terminals for a Linux userland (Termux) open but cannot start their shell.
+  Anti-tamper that forks a child to `ptrace` the process (Clash of Clans) cannot be satisfied for
+  the same reason.
 - Paths: `/sdcard` and `/data/data/<package>` (also `/data/user/0/<package>`) are mapped to their
   Windows folders.
+- `/proc` about the process is synthesised when `open`/`fopen` it: `self/maps` and `smaps` list the
+  loaded libraries (from their program headers) and the thread stack, `self/status` reports a
+  `TracerPid` of 0, and `self/cmdline`, `self/comm` and `sys/kernel/yama/ptrace_scope` answer.
+  The host's libc functions are exposed as a shared object at `/apex/.../bionic/libc.so`: its stubs
+  are a real ELF image in guest memory with a dynamic symbol table, so `dladdr`, `/proc/self/maps`
+  and reads of the file all place a function in libc. Protection libraries check these.
 
 ## 32-bit ARM (`a32`)
 
