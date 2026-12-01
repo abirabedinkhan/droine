@@ -159,6 +159,12 @@ public class Complete {
     static boolean isCallback(ClassNode c, MethodNode m) {
         return m.name.matches("on[A-Z].*|drawableHotspotChanged|dispatch(Restore|Save|Thaw|Freeze).*") && (m.access & (Opcodes.ACC_STATIC | Opcodes.ACC_FINAL)) == 0 && (c.access & Opcodes.ACC_FINAL) == 0;
     }
+    /** Stub fields whose AOSP value comes from native code. */
+    static final Map<String, Object> FIXED = Map.of(
+        "android/media/AudioSystem.SAMPLE_RATE_HZ_MIN", 4000,
+        "android/media/AudioSystem.SAMPLE_RATE_HZ_MAX", 192000,
+        "android/media/AudioSystem.OUT_CHANNEL_COUNT_MAX", 24,
+        "android/media/AudioSystem.FCC_24", 24);
     /** A field that keeps its constant or becomes a plain default. */
     static FieldNode field(FieldNode f) { f.access &= ~Opcodes.ACC_FINAL | (f.value != null ? Opcodes.ACC_FINAL : 0); return f; }
 
@@ -218,6 +224,8 @@ public class Complete {
             if (anonymous || !vis(c.access) && n.indexOf('$') < 0) { if ((c.access & PUB) == 0) continue; }
             c.fields.removeIf(f -> !vis(f.access));
             if ((c.access & Opcodes.ACC_INTERFACE) == 0) c.fields.forEach(Complete::field);
+            // Values AOSP computes at run time that other classes check against.
+            for (FieldNode f : c.fields) { Object v = FIXED.get(n + "." + f.name); if (v != null && (f.access & Opcodes.ACC_STATIC) != 0) { f.value = v; f.access |= Opcodes.ACC_FINAL; } }
             c.methods.removeIf(m -> m.name.equals("<clinit>") || !vis(m.access) && (m.access & Opcodes.ACC_ABSTRACT) == 0);
             boolean service = (LENIENT.contains(n) || n.matches("android/.*[A-Za-z]Manager|android/app/job/JobScheduler")) && (c.access & Opcodes.ACC_INTERFACE) == 0;
             if (service) { c.access &= ~Opcodes.ACC_ABSTRACT; for (MethodNode m : c.methods) m.access &= ~Opcodes.ACC_ABSTRACT; }
