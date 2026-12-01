@@ -8,7 +8,7 @@ import android.util.AttributeSet;
 import android.view.View;
 
 public class ProgressBar extends View {
-    private static final int[] A = {android.R.attr.max, android.R.attr.progress, android.R.attr.indeterminate, android.R.attr.indeterminateOnly};
+    private static final int[] A = {android.R.attr.max, android.R.attr.progress, android.R.attr.indeterminate, android.R.attr.indeterminateOnly, android.R.attr.indeterminateDrawable, android.R.attr.progressDrawable};
     private int max = 100, progress;
     private boolean spin;
     final boolean bar;
@@ -26,6 +26,33 @@ public class ProgressBar extends View {
             || style == android.R.attr.progressBarStyleHorizontal || style == android.R.style.Widget_DeviceDefault_ProgressBar_Horizontal || a.hasValue(0) || a.hasValue(1);
         spin = a.getBoolean(2, !bar);
         accent = c.obtainStyledAttributes(new int[] {android.R.attr.colorAccent}).getColor(0, 0xff1f7a8c);
+        if (a.hasValue(4)) setIndeterminateDrawable(a.getDrawable(4));
+        if (a.hasValue(5)) setProgressDrawable(a.getDrawable(5));
+        // As on Android, a spinner always has its drawable; apps tint and filter it.
+        if (spinner == null && !bar) setIndeterminateDrawable(new Spinner(accent, dp(4), dp(6)));
+    }
+    /** The default indeterminate drawable: an arc that turns and grows. */
+    static final class Spinner extends android.graphics.drawable.Drawable implements android.graphics.drawable.Animatable {
+        private final Paint p = new Paint(Paint.ANTI_ALIAS_FLAG);
+        private final float inset;
+        private android.content.res.ColorStateList tint;
+        Spinner(int color, float stroke, float inset) { p.setColor(color); p.setStyle(Paint.Style.STROKE); p.setStrokeWidth(stroke); this.inset = inset; }
+        @Override public void draw(Canvas c) {
+            android.graphics.Rect b = getBounds();
+            float phase = SystemClock.uptimeMillis() % 1400 / 1400f;
+            float s = Math.min(b.width(), b.height()) / 2f - inset, cx = b.exactCenterX(), cy = b.exactCenterY();
+            if (s <= 0) return;
+            c.drawArc(new RectF(cx - s, cy - s, cx + s, cy + s), phase * 360, 60 + 200 * (float) Math.abs(Math.sin(phase * Math.PI)), false, p);
+            invalidateSelf();
+        }
+        @Override public void setAlpha(int a) { p.setAlpha(a); invalidateSelf(); }
+        @Override public int getAlpha() { return p.getAlpha(); }
+        @Override public void setColorFilter(android.graphics.ColorFilter f) { p.setColorFilter(f); invalidateSelf(); }
+        @Override public void setTintList(android.content.res.ColorStateList t) { tint = t; if (t != null) p.setColor(t.getColorForState(getState(), t.getDefaultColor())); invalidateSelf(); }
+        @Override public int getOpacity() { return -3; }
+        @Override public void start() {}
+        @Override public void stop() {}
+        @Override public boolean isRunning() { return true; }
     }
     public int getMax() { return max; }
     public void setMax(int m) { max = m; invalidate(); }
@@ -79,5 +106,5 @@ public class ProgressBar extends View {
     public void setMin(int m) { min = m; }
     public final void incrementSecondaryProgressBy(int d) { setSecondaryProgress(secondary + d); }
     public void setProgressTintList(android.content.res.ColorStateList c) {}
-    public void setIndeterminateTintList(android.content.res.ColorStateList c) {}
+    public void setIndeterminateTintList(android.content.res.ColorStateList c) { if (spinner != null) spinner.setTintList(c); }
 }

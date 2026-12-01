@@ -161,6 +161,16 @@ public class TextView extends View {
     }
     public void setTextAppearance(Context c, int res) { setTextAppearance(res); }
     public int getGravity() { return gravity; }
+    /** The gravity with its horizontal part as textAlignment says. */
+    private int textGravity() {
+        int h = switch (getTextAlignment()) {
+            case TEXT_ALIGNMENT_TEXT_START, TEXT_ALIGNMENT_VIEW_START -> Gravity.LEFT;
+            case TEXT_ALIGNMENT_TEXT_END, TEXT_ALIGNMENT_VIEW_END -> Gravity.RIGHT;
+            case TEXT_ALIGNMENT_CENTER -> Gravity.CENTER_HORIZONTAL;
+            default -> -1;
+        };
+        return h < 0 ? gravity : gravity & ~Gravity.HORIZONTAL_GRAVITY_MASK | h;
+    }
     public void setGravity(int g) { gravity = g; invalidate(); }
     public void setMaxLines(int n) { maxLines = n; relayout(); }
     public int getMaxLines() { return maxLines; }
@@ -252,7 +262,7 @@ public class TextView extends View {
         int room = getHeight() - getPaddingTop() - getPaddingBottom() - extraTop();
         return getPaddingTop() + extraTop() + Math.max(0, dev.droine.host.Place.v(gravity, room, Math.round(total))) + i * lh;
     }
-    float lineLeft(Line l) { int room = getWidth() - getPaddingLeft() - getPaddingRight() - extraLeft(); return getPaddingLeft() + extraLeft() + Math.max(0, dev.droine.host.Place.h(gravity, room, Math.round(l.width))); }
+    float lineLeft(Line l) { int room = getWidth() - getPaddingLeft() - getPaddingRight() - extraLeft(); return getPaddingLeft() + extraLeft() + Math.max(0, dev.droine.host.Place.h(textGravity(), room, Math.round(l.width))); }
     @Override protected void onDraw(Canvas c) {
         int avail = getWidth() - getPaddingLeft() - getPaddingRight() - extraLeft();
         if (lineWidth < avail || lineWidth > avail) ensure(avail);
@@ -350,7 +360,7 @@ public class TextView extends View {
             widths[n - 1] = Math.min(widths[n - 1], lineWidth);
             starts[n] = s.length();
         }
-        int h = gravity & Gravity.HORIZONTAL_GRAVITY_MASK;
+        int h = textGravity() & Gravity.HORIZONTAL_GRAVITY_MASK;
         Layout.Alignment a = h == Gravity.CENTER_HORIZONTAL ? Layout.Alignment.ALIGN_CENTER : h == Gravity.RIGHT ? Layout.Alignment.ALIGN_OPPOSITE : Layout.Alignment.ALIGN_NORMAL;
         int room = (getWidth() > 0 ? getWidth() : getMeasuredWidth()) - getPaddingLeft() - getPaddingRight() - extraLeft();
         return Layout.of(s.contentEquals(text) ? text : s, paint, Math.max(0, room), a, spMul, spAdd, starts, widths, from, count);

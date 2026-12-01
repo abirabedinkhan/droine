@@ -45,7 +45,7 @@ public class Paint {
     public Shader setShader(Shader s) { return shader = s; }
     public ColorFilter setColorFilter(ColorFilter f) { return filter = f; }
     int filtered() {
-        if (filter instanceof PorterDuffColorFilter f) return f.apply(color);
+        if (filter != null && filter.tint() != null) return filter.tint().apply(color);
         float[] m = filter == null ? null : filter.matrix();
         if (m == null) return color;
         float[] v = {color >>> 16 & 255, color >>> 8 & 255, color & 255, color >>> 24};

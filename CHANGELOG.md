@@ -1,6 +1,9 @@
 # Changelog
 
 ## Unreleased
+- Fixed: the platform theme names its widget styles (`android:radioButtonStyle` and others), so AppCompat themes resolve them; Material components fell back to styles that demand a Material theme and threw (Instagram).
+- Fixed: progress bars always have an indeterminate drawable, as on Android; Instagram's profile follow button crashed on null.
+- Added: `BlendModeColorFilter` (Compose tints icons with it; they kept their own colour); `textAlignment`.
 - Fixed: Back on an app's first screen moves it to the back (minimises the window) as `moveTaskToBack` does; Instagram recursed until the stack overflowed.
 - Fixed: `MotionEvent.obtain` with pointer arrays (Compose replays hover with it) returned null; `PointerCoords`, `PointerProperties`, `getPointerCoords`.
 - Added: `LayoutTransition` and `animateLayoutChanges` (changes are not animated); `ContentProviderClient` and `acquire(Unstable)ContentProviderClient` for the app's own providers.

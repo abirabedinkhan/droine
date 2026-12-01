@@ -7,6 +7,7 @@ public class PorterDuffColorFilter extends ColorFilter {
     public PorterDuffColorFilter(int c, PorterDuff.Mode m) { color = c; mode = m; }
     public int getColor() { return color; }
     public PorterDuff.Mode getMode() { return mode; }
+    @Override PorterDuffColorFilter tint() { return this; }
     /** True if only the shape of the content remains. */
     boolean covers() { return mode == PorterDuff.Mode.SRC_IN || mode == PorterDuff.Mode.SRC_ATOP && color >>> 24 == 255; }
     /** Host hook: the result for one colour. */

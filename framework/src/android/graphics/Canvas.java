@@ -205,7 +205,7 @@ public class Canvas {
         op(11, 64).putInt(id);
         if (s == null) b.putFloat(0).putFloat(0).putFloat(i.getWidth()).putFloat(i.getHeight());
         else b.putFloat(s.left).putFloat(s.top).putFloat(s.right).putFloat(s.bottom);
-        b.putFloat(d.left).putFloat(d.top).putFloat(d.right).putFloat(d.bottom).putFloat(p == null ? 1 : p.getAlpha() / 255f).putInt(mask ? (p == null ? 0xff000000 : p.filtered() | 0xff000000) : p != null && p.getColorFilter() instanceof PorterDuffColorFilter f && f.covers() ? f.getColor() : 0).put(p == null ? (byte) 3 : p.mode());
+        b.putFloat(d.left).putFloat(d.top).putFloat(d.right).putFloat(d.bottom).putFloat(p == null ? 1 : p.getAlpha() / 255f).putInt(mask ? (p == null ? 0xff000000 : p.filtered() | 0xff000000) : p != null && p.getColorFilter() != null && p.getColorFilter().tint() instanceof PorterDuffColorFilter f && f.covers() ? f.getColor() : 0).put(p == null ? (byte) 3 : p.mode());
     }
     public void drawBitmap(Bitmap i, Matrix x, Paint p) { save(); concat(x); drawBitmap(i, 0, 0, p); restore(); }
     public int getDensity() { return 160; }

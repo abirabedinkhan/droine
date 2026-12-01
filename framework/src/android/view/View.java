@@ -20,7 +20,7 @@ import java.util.concurrent.atomic.AtomicInteger;
 
 public class View implements Drawable.Callback, KeyEvent.Callback {
     public static final int VISIBLE = 0, INVISIBLE = 4, GONE = 8, NO_ID = -1, LAYOUT_DIRECTION_LTR = 0, LAYOUT_DIRECTION_RTL = 1, OVER_SCROLL_NEVER = 2, LAYER_TYPE_NONE = 0, LAYER_TYPE_SOFTWARE = 1, LAYER_TYPE_HARDWARE = 2,
-        TEXT_ALIGNMENT_CENTER = 4, FOCUS_UP = 33, FOCUS_DOWN = 130, FOCUS_LEFT = 17, FOCUS_RIGHT = 66, IMPORTANT_FOR_ACCESSIBILITY_NO = 2, SYSTEM_UI_FLAG_FULLSCREEN = 4, SYSTEM_UI_FLAG_VISIBLE = 0;
+        TEXT_ALIGNMENT_CENTER = 4, TEXT_ALIGNMENT_INHERIT = 0, TEXT_ALIGNMENT_GRAVITY = 1, TEXT_ALIGNMENT_TEXT_START = 2, TEXT_ALIGNMENT_TEXT_END = 3, TEXT_ALIGNMENT_VIEW_START = 5, TEXT_ALIGNMENT_VIEW_END = 6, FOCUS_UP = 33, FOCUS_DOWN = 130, FOCUS_LEFT = 17, FOCUS_RIGHT = 66, IMPORTANT_FOR_ACCESSIBILITY_NO = 2, SYSTEM_UI_FLAG_FULLSCREEN = 4, SYSTEM_UI_FLAG_VISIBLE = 0;
     public interface OnClickListener { void onClick(View v); }
     public interface OnLongClickListener { boolean onLongClick(View v); }
     public interface OnTouchListener { boolean onTouch(View v, MotionEvent e); }
@@ -37,7 +37,7 @@ public class View implements Drawable.Callback, KeyEvent.Callback {
     private static final int[] ATTRS = {android.R.attr.id, android.R.attr.background, android.R.attr.padding, android.R.attr.paddingLeft, android.R.attr.paddingTop, android.R.attr.paddingRight, android.R.attr.paddingBottom,
         android.R.attr.visibility, android.R.attr.onClick, android.R.attr.enabled, android.R.attr.clickable, android.R.attr.focusable, android.R.attr.minWidth, android.R.attr.minHeight, android.R.attr.alpha, android.R.attr.tag,
         android.R.attr.contentDescription, android.R.attr.paddingStart, android.R.attr.paddingEnd, android.R.attr.backgroundTint, android.R.attr.longClickable, android.R.attr.rotation, android.R.attr.scaleX, android.R.attr.scaleY,
-        android.R.attr.translationX, android.R.attr.translationY, android.R.attr.paddingHorizontal, android.R.attr.paddingVertical};
+        android.R.attr.translationX, android.R.attr.translationY, android.R.attr.paddingHorizontal, android.R.attr.paddingVertical, android.R.attr.textAlignment};
     private static final AtomicInteger IDS = new AtomicInteger(1);
     private static final Handler HANDLER = new Handler(Looper.getMainLooper());
     protected final Context mContext;
@@ -92,6 +92,7 @@ public class View implements Drawable.Callback, KeyEvent.Callback {
         scy = a.getFloat(23, 1);
         tx = a.getDimension(24, 0);
         ty = a.getDimension(25, 0);
+        textAlign = a.getInt(28, 0);
         String m = a.getString(8);
         if (m != null) setOnClickListener(v -> call(m));
     }
@@ -484,7 +485,9 @@ public class View implements Drawable.Callback, KeyEvent.Callback {
     public void setVerticalScrollBarEnabled(boolean b) {}
     public void setHorizontalScrollBarEnabled(boolean b) {}
     public void setImportantForAccessibility(int m) {}
-    public void setTextAlignment(int a) {}
+    /** 0 inherits from the parent; 1 follows the gravity (TextView); 2-6 start, end, centre, view start, view end. */
+    private int textAlign;
+    public void setTextAlignment(int a) { if (textAlign != a) { textAlign = a; requestLayout(); invalidate(); } }
     public void setFitsSystemWindows(boolean b) {}
     /** Directional focus search is not implemented; there is never a next view. */
     public View focusSearch(int dir) { return null; }
@@ -705,7 +708,10 @@ public class View implements Drawable.Callback, KeyEvent.Callback {
     protected void onAnimationEnd() {}
     public void startNestedScroll() {}
     public boolean performContextClick() { return false; }
-    public int getTextAlignment() { return 1; }
+    public int getTextAlignment() {
+        for (View v = this; v != null; v = v.getParent() instanceof View p ? p : null) if (v.textAlign != 0) return v.textAlign;
+        return TEXT_ALIGNMENT_GRAVITY;
+    }
     public int getTextDirection() { return 1; }
     public void setLayoutDirection(int d) {}
     public boolean isLayoutDirectionResolved() { return true; }

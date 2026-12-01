@@ -105,6 +105,20 @@ final class FrameworkRes {
     static boolean hasBar(int id) { String s = style(id); return !s.contains("NoActionBar") && !s.contains("NoTitleBar") && !s.contains("Dialog") && !s.contains("Panel"); }
     private static TypedValue color(int c) { return new TypedValue(TypedValue.TYPE_INT_COLOR_ARGB8, c, null); }
     private static TypedValue dp(int n) { return new TypedValue(TypedValue.TYPE_DIMENSION, n << 8 | TypedValue.COMPLEX_UNIT_DIP, null); }
+    private static final int[][] WIDGET_STYLES = {
+        {android.R.attr.radioButtonStyle, android.R.style.Widget_CompoundButton_RadioButton},
+        {android.R.attr.checkboxStyle, android.R.style.Widget_CompoundButton_CheckBox},
+        {android.R.attr.buttonStyle, android.R.style.Widget_Button},
+        {android.R.attr.buttonStyleToggle, android.R.style.Widget_Button_Toggle},
+        {android.R.attr.editTextStyle, android.R.style.Widget_EditText},
+        {android.R.attr.textViewStyle, android.R.style.Widget_TextView},
+        {android.R.attr.seekBarStyle, android.R.style.Widget_SeekBar},
+        {android.R.attr.ratingBarStyle, android.R.style.Widget_RatingBar},
+        {android.R.attr.spinnerStyle, android.R.style.Widget_Spinner},
+        {android.R.attr.autoCompleteTextViewStyle, android.R.style.Widget_AutoCompleteTextView},
+        {android.R.attr.imageButtonStyle, android.R.style.Widget_ImageButton},
+        {android.R.attr.progressBarStyle, android.R.style.Widget_ProgressBar},
+    };
     static TypedValue themeAttr(int a, boolean dark) {
         if (a == android.R.attr.colorPrimary) return color(0xff2b5f75);
         if (a == android.R.attr.colorPrimaryDark) return color(0xff1d4352);
@@ -120,6 +134,10 @@ final class FrameworkRes {
         if (a == android.R.attr.listPreferredItemPaddingLeft || a == android.R.attr.listPreferredItemPaddingRight || a == android.R.attr.listPreferredItemPaddingStart || a == android.R.attr.listPreferredItemPaddingEnd) return dp(16);
         if (a == android.R.attr.actionBarSize) return dp(56);
         if (a == android.R.attr.disabledAlpha) return new TypedValue(TypedValue.TYPE_FLOAT, Float.floatToIntBits(.3f), null);
+        // Widget styles of the platform theme. AppCompat points its own at them
+        // (radioButtonStyle = ?android:attr/radioButtonStyle); left unresolved, components fall back
+        // to their default styles: Material's demand a Material theme and throw.
+        for (int[] w : WIDGET_STYLES) if (a == w[0]) return new TypedValue(TypedValue.TYPE_REFERENCE, w[1], null);
         return null;
     }
 }
