@@ -52,7 +52,11 @@ public class Path {
     public void addCircle(float cx, float cy, float r, Direction d) { addOval(new RectF(cx - r, cy - r, cx + r, cy + r), d); }
     public void addOval(RectF r, Direction d) { addArc(r, 0, d == Direction.CW ? 360 : -360); verb(4); }
     public void addRoundRect(RectF r, float rx, float ry, Direction d) {
-        float a = Math.min(rx, r.width() / 2), c = Math.min(ry, r.height() / 2);
+        // Radii too large shrink together, as Skia does: a huge radius makes a pill, not an ellipse.
+        float k = 1;
+        if (rx * 2 > r.width() && rx > 0) k = Math.min(k, r.width() / (rx * 2));
+        if (ry * 2 > r.height() && ry > 0) k = Math.min(k, r.height() / (ry * 2));
+        float a = Math.max(0, rx * k), c = Math.max(0, ry * k);
         verb(0, r.left + a, r.top);
         verb(1, r.right - a, r.top);
         verb(3, r.right - a + a * K, r.top, r.right, r.top + c - c * K, r.right, r.top + c);

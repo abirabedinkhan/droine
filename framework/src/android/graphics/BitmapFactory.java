@@ -63,5 +63,26 @@ public class BitmapFactory {
     public static Bitmap decodeFile(String p) { return decodeFile(p, null); }
     public static Bitmap decodeFile(String p, Options o) { try (InputStream i = new java.io.FileInputStream(p)) { return decodeStream(i, null, o); } catch (IOException e) { return null; } }
     public static Bitmap decodeResource(Resources r, int id) { return decodeResource(r, id, null); }
-    public static Bitmap decodeResource(Resources r, int id, Options o) { return decodeStream(r.openRawResource(id), null, o); }
+    /** As on Android, pictures made for another density are scaled to the screen's (unless
+     *  inScaled is off): a 64-pixel icon for 640 dpi is 16 pixels at 160. */
+    public static Bitmap decodeResource(Resources r, int id, Options o) {
+        android.util.TypedValue v = new android.util.TypedValue();
+        Bitmap b;
+        try (InputStream in = r.openRawResource(id, v)) {
+            b = decodeStream(in, null, o);
+        } catch (IOException e) {
+            return null;
+        }
+        int from = v.density == 0 ? 160 : v.density;
+        int to = o != null && o.inTargetDensity != 0 ? o.inTargetDensity : r.getDisplayMetrics().densityDpi;
+        if ((o != null && !o.inScaled) || from >= 0xfffe || from == to || to <= 0) return b;
+        float k = to / (float) from;
+        if (o != null) {
+            o.inDensity = from;
+            o.inTargetDensity = to;
+            if (o.outWidth > 0) { o.outWidth = Math.max(1, Math.round(o.outWidth * k)); o.outHeight = Math.max(1, Math.round(o.outHeight * k)); }
+        }
+        if (b == null) return null;
+        return Bitmap.createScaledBitmap(b, Math.max(1, Math.round(b.getWidth() * k)), Math.max(1, Math.round(b.getHeight() * k)), true);
+    }
 }

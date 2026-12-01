@@ -22,6 +22,7 @@ pub fn register(env: &mut JNIEnv) -> jni::errors::Result<()> {
         "submit" "([B)V" submit,
         "setTitle" "(Ljava/lang/String;)V" set_title,
         "quit" "()V" quit,
+        "minimize" "()V" minimize,
         "putImage" "(III[I)V" put_image,
         "rasterize" "([BII[I)V" rasterize,
         "freeImage" "(I)V" free_image,
@@ -211,6 +212,10 @@ extern "system" fn set_night(_: JNIEnv, _: JClass, on: jboolean) {
 
 extern "system" fn quit(_: JNIEnv, _: JClass) {
     host().wake(Wake::Quit);
+}
+
+extern "system" fn minimize(_: JNIEnv, _: JClass) {
+    host().wake(Wake::Minimize);
 }
 
 extern "system" fn put_image(env: JNIEnv, _: JClass, id: jint, w: jint, h: jint, px: JIntArray) {

@@ -72,7 +72,11 @@ public abstract class Drawable implements Cloneable {
             if (bmp == null) throw new Resources.NotFoundException("cannot decode " + f);
             int d = v.density == 0 ? 160 : v.density;
             float k = d >= 0xfffe ? 1 : r.getDisplayMetrics().densityDpi / (float) d;
-            return new BitmapDrawable(bmp, k);
+            // As on Android the bitmap itself is made for the screen: apps (Compose's
+            // painterResource) size pictures by the bitmap's pixels.
+            if (k == 1) return new BitmapDrawable(bmp, 1);
+            Bitmap fit = Bitmap.createScaledBitmap(bmp, Math.max(1, Math.round(bmp.getWidth() * k)), Math.max(1, Math.round(bmp.getHeight() * k)), true);
+            return new BitmapDrawable(fit, 1);
         }
         throw new Resources.NotFoundException("not a drawable: type " + v.type + " " + f);
     }

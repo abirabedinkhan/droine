@@ -120,7 +120,13 @@ public class Activity extends ContextThemeWrapper implements LayoutInflater.Fact
     public boolean isDestroyed() { return destroyed; }
     public boolean isChangingConfigurations() { return false; }
     public boolean isTaskRoot() { return ActivityStack.get().isRoot(this); }
-    public boolean moveTaskToBack(boolean n) { return false; }
+    /** The task is the app's window, which goes to the back by minimising. Apps call this when back
+     *  is pressed on their first screen, and fall back to super.onBackPressed if it fails. */
+    public boolean moveTaskToBack(boolean nonRoot) {
+        if (!nonRoot && !isTaskRoot()) return false;
+        dev.droine.host.Native.minimize();
+        return true;
+    }
     public void recreate() { ActivityStack.get().recreate(this); }
     public void setRequestedOrientation(int o) {}
     public int getRequestedOrientation() { return -1; }

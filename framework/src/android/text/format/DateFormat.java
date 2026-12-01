@@ -42,14 +42,55 @@ public class DateFormat {
         // Java takes the fields in this order.
         StringBuilder s = new StringBuilder();
         for (char c : ORDER.toCharArray()) s.append(String.valueOf(c).repeat(Math.min(n[c], "dhHjCms".indexOf(c) >= 0 ? 2 : 4)));
-        try {
-            return DateTimeFormatterBuilder.getLocalizedDateTimePattern(s.toString(), IsoChronology.INSTANCE, l).replace(' ', ' ').replace('B', 'a');
-        } catch (RuntimeException e) {
-            // No such combination: the date and the time, each as asked for.
-            String date = s.toString().replaceAll("[BhHjCmsvz]", ""), time = s.toString().replaceAll("[GyQMwEd]", "");
-            if (!date.isEmpty() && !time.isEmpty()) return best(l, date) + " " + best(l, time);
-            return s.toString().replaceAll("(.)(?=(?!\1).)", "$1 ").replace("j", "H");
+        // Java matches skeletons only at its own field widths, where ICU on Android matches any
+        // and then widens numeric fields to the widths asked for ("yyyyMMMdd": "MMM dd, yyyy").
+        String asked = s.toString(), loose = asked.replaceAll("y+", "y").replaceAll("d+", "d").replaceAll("([hHjC])+", "$1").replaceAll("m+", "m").replaceAll("s+", "s");
+        for (String k : new String[] {asked, loose}) {
+            try {
+                String p = DateTimeFormatterBuilder.getLocalizedDateTimePattern(k, IsoChronology.INSTANCE, l).replace(' ', ' ').replace('B', 'a');
+                // Java adds the era to years ("y G"); Android shows it only when asked.
+                return widen(p, n);
+            } catch (RuntimeException e) {
+                // Next, the loose form.
+            }
         }
+        // No such combination: the date and the time, each as asked for.
+        String date = asked.replaceAll("[BhHjCmsvz]", ""), time = asked.replaceAll("[GyQMwEd]", "");
+        if (!date.isEmpty() && !time.isEmpty()) return best(l, date) + " " + best(l, time);
+        // Fields apart, each kept whole: "MMM d" rather than "M M M d".
+        StringBuilder apart = new StringBuilder();
+        for (int i = 0; i < asked.length(); i++) {
+            char c = asked.charAt(i);
+            if (i > 0 && c != asked.charAt(i - 1)) apart.append(' ');
+            apart.append(c == 'j' ? 'H' : c);
+        }
+        return apart.toString();
+    }
+    /** Pattern letters outside quotes: the era goes unless asked for (Java adds it to years), and
+     *  numeric fields take the widths asked for, as ICU adjusts them. */
+    private static String widen(String p, int[] n) {
+        StringBuilder o = new StringBuilder(p.length() + 4);
+        boolean quoted = false;
+        for (int i = 0; i < p.length(); ) {
+            char c = p.charAt(i);
+            if (c == QUOTE) { quoted = !quoted; o.append(c); i++; continue; }
+            int j = i;
+            while (j < p.length() && p.charAt(j) == c) j++;
+            if (quoted || c >= 128 || !Character.isLetter(c)) { o.append(p, i, j); i = j; continue; }
+            if (c == 'G' && n['G'] == 0) {
+                // With the separator before it: "MMM d, y G" is "MMM d, y".
+                while (o.length() > 0 && (o.charAt(o.length() - 1) == ' ' || o.charAt(o.length() - 1) == ',')) o.setLength(o.length() - 1);
+                i = j;
+                continue;
+            }
+            int width = j - i;
+            if ("ydHhms".indexOf(c) >= 0 && n[c] > width) width = Math.min(n[c], c == 'y' ? 4 : 2);
+            // Months keep the width asked for while text stays text and numbers numbers.
+            if ((c == 'M' || c == 'L') && n['M'] > 0 && (width >= 3) == (n['M'] >= 3)) width = Math.min(n['M'], 5);
+            o.append(String.valueOf(c).repeat(width));
+            i = j;
+        }
+        return o.toString().trim();
     }
     private static java.text.DateFormat of(String p) { return new SimpleDateFormat(p, Locale.getDefault()); }
     public static java.text.DateFormat getTimeFormat(Context c) { return of(getTimeFormatString(c)); }

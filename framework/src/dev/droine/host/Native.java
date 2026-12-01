@@ -8,6 +8,8 @@ public final class Native {
     public static native void submit(byte[] displayList);
     public static native void setTitle(String title);
     public static native void quit();
+    /** Minimises the window; nothing happens headless. */
+    public static native void minimize();
     public static native void putImage(int id, int w, int h, int[] argb);
     /** Draws a display list over the given pixels. */
     public static native void rasterize(byte[] list, int w, int h, int[] argb);

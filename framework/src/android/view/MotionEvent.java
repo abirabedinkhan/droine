@@ -55,4 +55,56 @@ public final class MotionEvent extends InputEvent {
     public static MotionEvent obtainNoHistory(MotionEvent e) { return obtain(e); }
     public static MotionEvent obtain(long d, long t, int a, float x, float y, float p, float s, int m, float px, float py, int dev, int edge) { return new MotionEvent(a, x, y, 0, 0); }
     public static MotionEvent obtain(long d, long t, int a, int n, float x, float y, float p, float s, int m, float px, float py, int dev, int edge) { return new MotionEvent(a, x, y, 0, 0); }
+    /** Events made from pointer arrays, as Compose makes them to replay hover and touch: the first
+     *  pointer is the one Droine keeps. */
+    public static MotionEvent obtain(long d, long t, int a, int n, PointerProperties[] props, PointerCoords[] coords, int meta, int buttons, float px, float py, int dev, int edge, int source, int flags) {
+        return made(t, a, coords);
+    }
+    public static MotionEvent obtain(long d, long t, int a, int n, PointerProperties[] props, PointerCoords[] coords, int meta, int buttons, float px, float py, int dev, int edge, int source, int display, int flags) {
+        return made(t, a, coords);
+    }
+    public static MotionEvent obtain(long d, long t, int a, int n, int[] ids, PointerCoords[] coords, int meta, float px, float py, int dev, int edge, int source, int flags) {
+        return made(t, a, coords);
+    }
+    private static MotionEvent made(long t, int a, PointerCoords[] coords) {
+        PointerCoords c = coords != null && coords.length > 0 && coords[0] != null ? coords[0] : null;
+        float x = c == null ? 0 : c.x, y = c == null ? 0 : c.y;
+        MotionEvent m = new MotionEvent(a, x, y, 0, 0);
+        m.time = t;
+        return m;
+    }
+    public void getPointerProperties(int i, PointerProperties p) { p.id = 0; p.toolType = getToolType(i); }
+    public void getPointerCoords(int i, PointerCoords c) { c.x = x; c.y = y; c.pressure = 1; c.size = 0; }
+    public void getHistoricalPointerCoords(int i, int pos, PointerCoords c) { getPointerCoords(i, c); }
+
+    public static final class PointerProperties {
+        public int id, toolType;
+        public PointerProperties() {}
+        public PointerProperties(PointerProperties o) { copyFrom(o); }
+        public static PointerProperties[] createArray(int n) { PointerProperties[] a = new PointerProperties[n]; for (int i = 0; i < n; i++) a[i] = new PointerProperties(); return a; }
+        public void clear() { id = -1; toolType = 0; }
+        public void copyFrom(PointerProperties o) { id = o.id; toolType = o.toolType; }
+        @Override public boolean equals(Object o) { return o instanceof PointerProperties p && p.id == id && p.toolType == toolType; }
+        @Override public int hashCode() { return id | toolType << 8; }
+    }
+    public static final class PointerCoords {
+        public float x, y, pressure, size, touchMajor, touchMinor, toolMajor, toolMinor, orientation, relativeX, relativeY;
+        public boolean isResampled;
+        private final java.util.Map<Integer, Float> axes = new java.util.HashMap<>();
+        public PointerCoords() {}
+        public PointerCoords(PointerCoords o) { copyFrom(o); }
+        public static PointerCoords[] createArray(int n) { PointerCoords[] a = new PointerCoords[n]; for (int i = 0; i < n; i++) a[i] = new PointerCoords(); return a; }
+        public void clear() { x = y = pressure = size = touchMajor = touchMinor = toolMajor = toolMinor = orientation = relativeX = relativeY = 0; isResampled = false; axes.clear(); }
+        public void copyFrom(PointerCoords o) {
+            x = o.x; y = o.y; pressure = o.pressure; size = o.size; touchMajor = o.touchMajor; touchMinor = o.touchMinor;
+            toolMajor = o.toolMajor; toolMinor = o.toolMinor; orientation = o.orientation; relativeX = o.relativeX; relativeY = o.relativeY;
+            isResampled = o.isResampled; axes.clear(); axes.putAll(o.axes);
+        }
+        public float getAxisValue(int a) {
+            return switch (a) { case 0 -> x; case 1 -> y; case 2 -> pressure; case 3 -> size; case 4 -> touchMajor; case 5 -> touchMinor; case 6 -> toolMajor; case 7 -> toolMinor; case 8 -> orientation; case 27 -> relativeX; case 28 -> relativeY; default -> axes.getOrDefault(a, 0f); };
+        }
+        public void setAxisValue(int a, float v) {
+            switch (a) { case 0 -> x = v; case 1 -> y = v; case 2 -> pressure = v; case 3 -> size = v; case 4 -> touchMajor = v; case 5 -> touchMinor = v; case 6 -> toolMajor = v; case 7 -> toolMinor = v; case 8 -> orientation = v; case 27 -> relativeX = v; case 28 -> relativeY = v; default -> axes.put(a, v); }
+        }
+    }
 }

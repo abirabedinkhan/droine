@@ -18,6 +18,10 @@ public class GradientDrawable extends Drawable {
     private int alpha = 255;
     private Orientation dir = Orientation.TOP_BOTTOM;
     private Rect pad;
+    /** Ring geometry: absolute sizes (-1 when given as ratios of the width), and whether the
+     *  level sets how much of the ring shows. */
+    private float innerRadius = -1, thickness = -1, innerRatio = 3, thicknessRatio = 9;
+    private boolean ringLevel;
     public GradientDrawable() {}
     public GradientDrawable(Orientation o, int[] c) { dir = o; grad = c; }
     public void setColor(int c) { color = ColorStateList.valueOf(c); grad = null; invalidateSelf(); }
@@ -30,7 +34,16 @@ public class GradientDrawable extends Drawable {
     public float getGradientCenterY() { return cy; }
     public void setGradientRadius(float r) { reach = r; share = false; invalidateSelf(); }
     public float getGradientRadius() { return reach; }
-    public void setUseLevel(boolean b) {}
+    public void setUseLevel(boolean b) { ringLevel = b; invalidateSelf(); }
+    public void setInnerRadius(int r) { innerRadius = r; invalidateSelf(); }
+    public int getInnerRadius() { return (int) innerRadius; }
+    public void setInnerRadiusRatio(float r) { innerRatio = r; innerRadius = -1; invalidateSelf(); }
+    public float getInnerRadiusRatio() { return innerRatio; }
+    public void setThickness(int t) { thickness = t; invalidateSelf(); }
+    public int getThickness() { return (int) thickness; }
+    public void setThicknessRatio(float r) { thicknessRatio = r; thickness = -1; invalidateSelf(); }
+    public float getThicknessRatio() { return thicknessRatio; }
+    @Override protected boolean onLevelChange(int level) { if (shape == RING && ringLevel) { invalidateSelf(); return true; } return false; }
     public void setOrientation(Orientation o) { dir = o; }
     public void setShape(int s) { shape = s; invalidateSelf(); }
     public void setCornerRadius(float r) { radius = r; radii = null; invalidateSelf(); }
@@ -58,6 +71,7 @@ public class GradientDrawable extends Drawable {
         if (r.isEmpty()) return null;
         Path p = new Path();
         if (shape == OVAL) p.addOval(r, Path.Direction.CW);
+        else if (shape == RING) return ring(r);
         else if (radii != null) p.addRoundRect(r, radii, Path.Direction.CW);
         else if (radius > 0) { float k = Math.min(radius, Math.min(r.width(), r.height()) / 2); p.addRoundRect(r, k, k, Path.Direction.CW); }
         else return null;
@@ -83,23 +97,57 @@ public class GradientDrawable extends Drawable {
             p.setColor(strokeColor);
             p.setStyle(Paint.Style.STROKE);
             p.setStrokeWidth(stroke);
-            r.inset(stroke / 2, stroke / 2);
+            if (shape != RING) r.inset(stroke / 2, stroke / 2);
             shape(c, r, p);
         }
     }
     private void shape(Canvas c, RectF r, Paint p) {
-        if (shape == OVAL) c.drawOval(r, p);
+        if (shape == RING) c.drawPath(ring(r), p);
+        else if (shape == OVAL) c.drawOval(r, p);
         else if (shape == LINE) c.drawLine(r.left, r.centerY(), r.right, r.centerY(), p);
         else if (radii != null) { Path q = new Path(); q.addRoundRect(r, radii, Path.Direction.CW); c.drawPath(q, p); }
         else if (radius > 0) c.drawRoundRect(r, radius, radius, p);
         else c.drawRect(r, p);
     }
+    /** A ring centred in the bounds, as Android builds it: a hole of the inner radius, the given
+     *  thickness around it, and with useLevel only the part the level reaches (clockwise from 3 o'clock). */
+    private Path ring(RectF b) {
+        float x = b.centerX(), y = b.centerY();
+        float t = thickness >= 0 ? thickness : b.width() / thicknessRatio;
+        float in = innerRadius >= 0 ? innerRadius : b.width() / innerRatio;
+        RectF inner = new RectF(x - in, y - in, x + in, y + in), outer = new RectF(inner);
+        outer.inset(-t, -t);
+        float sweep = ringLevel ? 360f * getLevel() / 10000f : 360f;
+        Path p = new Path();
+        p.setFillType(Path.FillType.EVEN_ODD);
+        if (sweep < 360f && sweep > -360f) {
+            p.moveTo(x + in, y);
+            p.lineTo(x + in + t, y);
+            p.arcTo(outer, 0, sweep, false);
+            p.arcTo(inner, sweep, -sweep, false);
+            p.close();
+        } else {
+            p.addOval(outer, Path.Direction.CW);
+            p.addOval(inner, Path.Direction.CCW);
+        }
+        return p;
+    }
+    private static final int[] RING_ATTRS = {android.R.attr.innerRadius, android.R.attr.innerRadiusRatio, android.R.attr.thickness, android.R.attr.thicknessRatio, android.R.attr.useLevel};
     private static final int[] A = {android.R.attr.shape, android.R.attr.color, android.R.attr.radius, android.R.attr.width, android.R.attr.height, android.R.attr.startColor, android.R.attr.centerColor, android.R.attr.endColor, android.R.attr.angle,
         android.R.attr.left, android.R.attr.top, android.R.attr.right, android.R.attr.bottom, android.R.attr.topLeftRadius, android.R.attr.topRightRadius, android.R.attr.bottomRightRadius, android.R.attr.bottomLeftRadius, android.R.attr.type, android.R.attr.centerX, android.R.attr.centerY, android.R.attr.gradientRadius};
     static GradientDrawable inflate(Resources r, XmlResourceParser p, Resources.Theme t) {
         GradientDrawable g = new GradientDrawable();
         TypedArray a = t.obtainStyledAttributes(p, A, 0, 0);
         g.shape = a.getInt(0, 0);
+        if (g.shape == RING) {
+            TypedArray k = t.obtainStyledAttributes(p, RING_ATTRS, 0, 0);
+            g.innerRadius = k.getDimensionPixelSize(0, -1);
+            g.innerRatio = k.getFloat(1, 3);
+            g.thickness = k.getDimensionPixelSize(2, -1);
+            g.thicknessRatio = k.getFloat(3, 9);
+            g.ringLevel = k.getBoolean(4, true);
+            k.recycle();
+        }
         int depth = p.getDepth();
         while (next(p, depth)) {
             a = t.obtainStyledAttributes(p, A, 0, 0);

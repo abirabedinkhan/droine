@@ -1,6 +1,12 @@
 # Changelog
 
 ## Unreleased
+- Fixed: Back on an app's first screen moves it to the back (minimises the window) as `moveTaskToBack` does; Instagram recursed until the stack overflowed.
+- Fixed: `MotionEvent.obtain` with pointer arrays (Compose replays hover with it) returned null; `PointerCoords`, `PointerProperties`, `getPointerCoords`.
+- Added: `LayoutTransition` and `animateLayoutChanges` (changes are not animated); `ContentProviderClient` and `acquire(Unstable)ContentProviderClient` for the app's own providers.
+- Fixed: rounded corners too large for their shape shrink together, as on Android: pills, not pointed ovals.
+- Fixed: `ring` shapes (spinners drew a filled square); resource pictures are scaled to the screen density (icons in Compose were drawn huge).
+- Fixed: `getBestDateTimePattern` matches skeletons loosely as ICU does, without an era (dates showed as "2024 2024 2024 2024 4 4 4 24 24").
 - Fixed: image pickers no longer run out of memory (imo): `loadThumbnail` uses the thumbnails Windows keeps for pictures and videos and never reads whole files; `inJustDecodeBounds` reads only the header and `inSampleSize` decodes small; MediaStore is not rescanned for every picture opened.
 - Fixed: Instagram aborted in msys: Windows paths and `file://` URLs made of them reach native code as Unix ones through every JNI string function, not only `GetStringUTFChars`.
 - Changed: Droine is licensed under Apache-2.0 only.

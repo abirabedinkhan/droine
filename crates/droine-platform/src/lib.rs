@@ -26,6 +26,8 @@ pub enum Wake {
     Title(String),
     /// Close the window and end the process.
     Quit,
+    /// Minimise the window, as Android moves a task to the back.
+    Minimize,
     /// A command for the web views.
     Web(web::Web),
 }

@@ -198,6 +198,7 @@ impl ApplicationHandler<Wake> for App {
             (Wake::Frame, Some((w, _))) => w.request_redraw(),
             (Wake::Title(t), Some((w, _))) => w.set_title(&t),
             (Wake::Quit, _) => el.exit(),
+            (Wake::Minimize, Some((w, _))) => w.set_minimized(true),
             (Wake::Web(c), Some((w, _))) => {
                 let w = w.clone();
                 self.webs.handle(&w, c);

@@ -108,7 +108,16 @@ fn read_path(c: &mut Cur) -> Option<Option<Path>> {
 
 fn round_rect([l, t, r, b]: [f32; 4], rx: f32, ry: f32) -> Option<Path> {
     const K: f32 = 0.552_285;
-    let (rx, ry) = (rx.min((r - l) / 2.0), ry.min((b - t) / 2.0));
+    // Radii too large shrink together, as Skia does: a huge radius makes a pill, not an ellipse.
+    let (w, h) = (r - l, b - t);
+    let mut k: f32 = 1.0;
+    if rx * 2.0 > w && rx > 0.0 {
+        k = k.min(w / (rx * 2.0));
+    }
+    if ry * 2.0 > h && ry > 0.0 {
+        k = k.min(h / (ry * 2.0));
+    }
+    let (rx, ry) = ((rx * k).max(0.0), (ry * k).max(0.0));
     let (kx, ky) = (rx * (1.0 - K), ry * (1.0 - K));
     let mut p = PathBuilder::new();
     p.move_to(l + rx, t);
@@ -759,6 +768,21 @@ mod tests {
         v.extend(0f32.to_le_bytes());
         v.push(0);
         v
+    }
+
+    #[test]
+    fn huge_radii_make_pills() {
+        // 100 by 20 with radius 1000: semicircle ends of radius 10, as Skia draws it.
+        let p = round_rect([0.0, 0.0, 100.0, 20.0], 1000.0, 1000.0).unwrap();
+        let pts: Vec<_> = p.points().to_vec();
+        assert!(
+            pts.iter().any(|q| (q.x - 10.0).abs() < 0.01 && q.y == 0.0),
+            "{pts:?}"
+        );
+        assert!(
+            pts.iter().any(|q| (q.x - 90.0).abs() < 0.01 && q.y == 0.0),
+            "{pts:?}"
+        );
     }
 
     #[test]

@@ -30,6 +30,11 @@ public class ContentResolver {
     private static ContentProvider provider(Uri u) {
         return u != null && SCHEME_CONTENT.equals(u.getScheme()) ? ContentProvider.forAuthority(u.getAuthority()) : null;
     }
+    /** The app's own provider of the URI's authority; null if the app has none, as on Android. */
+    public final ContentProviderClient acquireContentProviderClient(Uri u) { ContentProvider p = provider(u); return p == null ? null : new ContentProviderClient(this, p); }
+    public final ContentProviderClient acquireContentProviderClient(String authority) { ContentProvider p = ContentProvider.forAuthority(authority); return p == null ? null : new ContentProviderClient(this, p); }
+    public final ContentProviderClient acquireUnstableContentProviderClient(Uri u) { return acquireContentProviderClient(u); }
+    public final ContentProviderClient acquireUnstableContentProviderClient(String authority) { return acquireContentProviderClient(authority); }
     private static FileNotFoundException none(Uri u) { return new FileNotFoundException("No content provider: " + u); }
 
     public final Cursor query(Uri u, String[] p, String s, String[] a, String o) { return query(u, p, s, a, o, null); }

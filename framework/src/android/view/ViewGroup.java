@@ -51,9 +51,17 @@ public abstract class ViewGroup extends View implements ViewParent, ViewManager 
     private boolean disallow, clip = true;
     private OnHierarchyChangeListener hierarchy;
     public ViewGroup(Context c) { super(c); }
-    public ViewGroup(Context c, AttributeSet a) { super(c, a); }
-    public ViewGroup(Context c, AttributeSet a, int d) { super(c, a, d); }
-    public ViewGroup(Context c, AttributeSet a, int d, int r) { super(c, a, d, r); }
+    public ViewGroup(Context c, AttributeSet a) { this(c, a, 0); }
+    public ViewGroup(Context c, AttributeSet a, int d) { this(c, a, d, 0); }
+    public ViewGroup(Context c, AttributeSet a, int d, int r) {
+        super(c, a, d, r);
+        android.content.res.TypedArray t = c.obtainStyledAttributes(a, new int[] {android.R.attr.animateLayoutChanges}, d, r);
+        if (t.getBoolean(0, false)) transition = new android.animation.LayoutTransition();
+        t.recycle();
+    }
+    private android.animation.LayoutTransition transition;
+    public void setLayoutTransition(android.animation.LayoutTransition t) { transition = t; }
+    public android.animation.LayoutTransition getLayoutTransition() { return transition; }
     @Override protected abstract void onLayout(boolean c, int l, int t, int r, int b);
     public int getChildCount() { return kids.size(); }
     public View getChildAt(int i) { return i >= 0 && i < kids.size() ? kids.get(i) : null; }
@@ -83,6 +91,7 @@ public abstract class ViewGroup extends View implements ViewParent, ViewManager 
         if (isAttachedToWindow()) v.dispatchAttachedToWindow();
         onViewAdded(v);
         if (hierarchy != null) hierarchy.onChildViewAdded(this, v);
+        if (transition != null) transition.addChild(this, v);
     }
     public void onViewAdded(View v) {}
     public void onViewRemoved(View v) {}
@@ -98,6 +107,7 @@ public abstract class ViewGroup extends View implements ViewParent, ViewManager 
         v.parent = null;
         onViewRemoved(v);
         if (hierarchy != null) hierarchy.onChildViewRemoved(this, v);
+        if (transition != null) transition.removeChild(this, v);
     }
     public void removeAllViews() { removeAllViewsInLayout(); requestLayout(); }
     public void removeViews(int s, int n) { removeViewsInLayout(s, n); requestLayout(); }
