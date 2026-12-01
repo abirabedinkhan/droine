@@ -342,6 +342,16 @@ fn getsockopt(c: &mut Cpu) -> R {
         (1, 8) => s.recv_buffer_size().unwrap_or(0) as i32,
         (6, 1) => s.nodelay().unwrap_or(false) as i32,
         (6, 11) => return tcp_info(c, &s),
+        // TCP_CONGESTION: Linux's default algorithm, which programs look up in their tables.
+        (6, 13) => {
+            if c.x[3] != 0 && c.x[4] != 0 {
+                let name = b"cubic\0";
+                let n = (read::<u32>(c.x[4]) as usize).min(name.len());
+                write(c.x[3], &name[..n]);
+                write(c.x[4], &(n as u32).to_le_bytes());
+            }
+            return ret(c, 0);
+        }
         _ => 0,
     };
     if c.x[3] != 0 {

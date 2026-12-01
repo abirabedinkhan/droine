@@ -425,8 +425,26 @@ fn wtype(c: &mut Cpu, f: fn(char) -> bool) -> R {
     let r = char::from_u32(a(c, 0) as u32).is_some_and(f);
     reti(c, r as i32)
 }
+thread_local! {
+    /// The last text this thread formatted: aborts usually follow their message.
+    static FORMATTED: std::cell::RefCell<Vec<u8>> = const { std::cell::RefCell::new(Vec::new()) };
+}
+/// abort(): the report carries the text formatted just before, which is usually the reason.
+fn abort(_: &mut Cpu) -> R {
+    let last = FORMATTED.with(|f| String::from_utf8_lossy(&f.borrow()).into_owned());
+    Err(Trap::Abort(if last.is_empty() {
+        "abort()".into()
+    } else {
+        format!("abort() after formatting {last:?}")
+    }))
+}
 /// Writes formatted output into a sized buffer.
 fn to_buf(c: &mut Cpu, p: u64, n: u64, s: &[u8]) -> R {
+    FORMATTED.with(|f| {
+        let mut f = f.borrow_mut();
+        f.clear();
+        f.extend_from_slice(&s[..s.len().min(400)]);
+    });
     if n > 0 {
         let k = s.len().min(n as usize - 1);
         write(p, &s[..k]);
@@ -1314,7 +1332,7 @@ const CORE: &[Entry] = &[
     ("android_set_abort_message", |c| { let m = cbytes(a(c, 0)); log(c, 7, 0, &m) }),
     ("syslog", |_| Ok(())), ("openlog", |_| Ok(())), ("closelog", |_| Ok(())),
     // Process.
-    ("abort", |_| Err(Trap::Abort("abort()".into()))),
+    ("abort", abort),
     ("exit", |c| Err(Trap::Exit(a(c, 0) as i32))), ("_exit", |c| Err(Trap::Exit(a(c, 0) as i32))), ("_Exit", |c| Err(Trap::Exit(a(c, 0) as i32))),
     ("__assert", |c| Err(Trap::Abort(format!("{}:{}: {}", cstr(a(c, 0)), a(c, 1), cstr(a(c, 2)))))),
     ("__assert2", |c| Err(Trap::Abort(format!("{}:{}: {}: {}", cstr(a(c, 0)), a(c, 1), cstr(a(c, 2)), cstr(a(c, 3)))))),
