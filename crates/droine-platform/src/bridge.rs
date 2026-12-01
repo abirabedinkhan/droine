@@ -26,6 +26,9 @@ pub fn register(env: &mut JNIEnv) -> jni::errors::Result<()> {
         "rasterize" "([BII[I)V" rasterize,
         "freeImage" "(I)V" free_image,
         "decodeImage" "([B)[I" decode_image,
+        "imageSize" "([B)[I" image_size,
+        "decodePixels" "([BI[I)[I" decode_pixels,
+        "thumbnail" "(Ljava/lang/String;II[I)[I" thumbnail,
         "encodeImage" "(II[III)[B" encode_image,
         "pathOp" "([F[IZ[F[IZI)[F" path_op,
         "advances" "(Ljava/lang/String;FI)[F" advances,
@@ -259,20 +262,116 @@ extern "system" fn free_image(_: JNIEnv, _: JClass, id: jint) {
 
 /// Returns `[width, height, argb...]`, or null if the data is not a supported image.
 extern "system" fn decode_image(env: JNIEnv, _: JClass, data: JByteArray) -> jintArray {
-    let img = env
+    let Some((w, h, px)) = env
         .convert_byte_array(&data)
         .ok()
-        .and_then(|b| image::load_from_memory(&b).ok());
-    let Some(img) = img.map(|i| i.to_rgba8()) else {
+        .and_then(|b| decode(&b, 1))
+    else {
         return std::ptr::null_mut();
     };
-    let mut v = vec![img.width() as i32, img.height() as i32];
-    v.extend(img.pixels().map(|p| {
-        let [r, g, b, a] = p.0;
-        i32::from_be_bytes([a, r, g, b])
-    }));
+    let mut v = Vec::with_capacity(px.len() + 2);
+    v.extend([w as i32, h as i32]);
+    v.extend(px);
+    int_array(&env, &v)
+}
+
+/// `[width, height]` of an image, read from its header without decoding it; null if the data is
+/// not a supported image.
+extern "system" fn image_size(env: JNIEnv, _: JClass, data: JByteArray) -> jintArray {
+    let size = env.convert_byte_array(&data).ok().and_then(|b| {
+        image::ImageReader::new(std::io::Cursor::new(b))
+            .with_guessed_format()
+            .ok()?
+            .into_dimensions()
+            .ok()
+    });
+    match size {
+        Some((w, h)) => int_array(&env, &[w as i32, h as i32]),
+        None => std::ptr::null_mut(),
+    }
+}
+
+/// The argb pixels of an image made `sample` times smaller, as `inSampleSize` asks; its size goes
+/// to `size[0..2]`. Only the small pixels reach the Java heap. Null if the data is not an image.
+extern "system" fn decode_pixels(
+    env: JNIEnv,
+    _: JClass,
+    data: JByteArray,
+    sample: jint,
+    size: JIntArray,
+) -> jintArray {
+    let Some((w, h, px)) = env
+        .convert_byte_array(&data)
+        .ok()
+        .and_then(|b| decode(&b, sample.max(1) as u32))
+    else {
+        return std::ptr::null_mut();
+    };
+    if env
+        .set_int_array_region(&size, 0, &[w as i32, h as i32])
+        .is_err()
+    {
+        return std::ptr::null_mut();
+    }
+    int_array(&env, &px)
+}
+
+/// The pixels of the thumbnail Windows has for a file, about `w` by `h`; its size goes to
+/// `size[0..2]`. Null if there is none.
+extern "system" fn thumbnail(
+    mut env: JNIEnv,
+    _: JClass,
+    path: JString,
+    w: jint,
+    h: jint,
+    size: JIntArray,
+) -> jintArray {
+    let Ok(path) = env.get_string(&path).map(String::from) else {
+        return std::ptr::null_mut();
+    };
+    #[cfg(windows)]
+    let t = droine_audio::thumbnail::of(&path, w.max(1) as u32, h.max(1) as u32);
+    #[cfg(not(windows))]
+    let t: Option<(u32, u32, Vec<i32>)> = {
+        let _ = (path, w, h);
+        None
+    };
+    let Some((tw, th, px)) = t else {
+        return std::ptr::null_mut();
+    };
+    if env
+        .set_int_array_region(&size, 0, &[tw as i32, th as i32])
+        .is_err()
+    {
+        return std::ptr::null_mut();
+    }
+    int_array(&env, &px)
+}
+
+/// Decodes an image, scaled down by `sample`, to its size and argb pixels.
+fn decode(b: &[u8], sample: u32) -> Option<(u32, u32, Vec<i32>)> {
+    let mut img = image::load_from_memory(b).ok()?;
+    if sample > 1 {
+        let (w, h) = (
+            (img.width() / sample).max(1),
+            (img.height() / sample).max(1),
+        );
+        img = img.resize_exact(w, h, image::imageops::FilterType::Triangle);
+    }
+    let img = img.to_rgba8();
+    let px = img
+        .pixels()
+        .map(|p| {
+            let [r, g, b, a] = p.0;
+            i32::from_be_bytes([a, r, g, b])
+        })
+        .collect();
+    Some((img.width(), img.height(), px))
+}
+
+fn int_array(env: &JNIEnv, v: &[i32]) -> jintArray {
     match env.new_int_array(v.len() as i32) {
-        Ok(a) if env.set_int_array_region(&a, 0, &v).is_ok() => a.into_raw(),
+        Ok(a) if env.set_int_array_region(&a, 0, v).is_ok() => a.into_raw(),
         _ => std::ptr::null_mut(),
     }
 }

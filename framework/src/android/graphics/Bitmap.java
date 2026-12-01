@@ -29,7 +29,8 @@ public final class Bitmap {
         int n = id;
         CLEANER.register(this, () -> Native.freeImage(n));
     }
-    static Bitmap of(int[] d) { return new Bitmap(d[0], d[1], java.util.Arrays.copyOfRange(d, 2, d.length)); }
+    /** Pixels decoded for this bitmap alone, kept without a copy. */
+    static Bitmap wrap(int w, int h, int[] p) { return new Bitmap(w, h, p); }
     public static Bitmap createBitmap(int w, int h, Config c) { if (w <= 0 || h <= 0) throw new IllegalArgumentException("width and height must be > 0"); return new Bitmap(w, h, room(w, h)).as(c); }
     public static Bitmap createBitmap(int[] p, int w, int h, Config c) { return new Bitmap(w, h, p.clone()); }
     public static Bitmap createBitmap(Bitmap s) { return s; }

@@ -49,7 +49,7 @@ public final class MediaProvider extends ContentProvider {
         FILES.put(id, f);
         return id;
     }
-    static synchronized File file(long id) { return FILES.get(id); }
+    public static synchronized File file(long id) { return FILES.get(id); }
 
     /** 1 picture, 2 sound, 3 video, 0 other. */
     static int kind(String mime) { return mime.startsWith("image/") ? 1 : mime.startsWith("audio/") ? 2 : mime.startsWith("video/") ? 3 : 0; }
@@ -264,7 +264,8 @@ public final class MediaProvider extends ContentProvider {
         String last = u.getLastPathSegment();
         File f = last != null && last.matches("\\d+") ? file(Long.parseLong(last)) : null;
         if (f == null) throw new FileNotFoundException("no media item " + u);
-        built = 0;
+        // Only writing changes the table; galleries open every picture they show.
+        if (!"r".equals(mode)) built = 0;
         return ParcelFileDescriptor.open(f, ParcelFileDescriptor.parseMode(mode));
     }
 }

@@ -113,12 +113,46 @@ public class ContentResolver {
             throw new FileNotFoundException("Unable to create stream: " + e);
         }
     }
-    /** A small picture of an image (or of a video's file, when Windows can decode it). */
+    /** Largest picture decoded for a thumbnail when Windows has none; galleries list videos too. */
+    private static final long THUMBNAIL_BYTES = 64L << 20;
+    /** A small picture of a picture or video: the thumbnail Windows has for its file (as File
+     *  Explorer shows), else the picture decoded small. Files are never read whole for it. */
     public Bitmap loadThumbnail(Uri u, android.util.Size size, CancellationSignal c) throws IOException {
-        Bitmap b;
-        try (InputStream in = openInputStream(u)) { b = BitmapFactory.decodeStream(in); }
+        if (c != null) c.throwIfCanceled();
+        java.io.File f = localFile(u);
+        if (f != null) {
+            int[] wh = new int[2];
+            int[] px = dev.droine.host.Native.thumbnail(f.getPath(), size.getWidth(), size.getHeight(), wh);
+            if (px != null) return fit(Bitmap.createBitmap(px, wh[0], wh[1], Bitmap.Config.ARGB_8888), size);
+            if (f.length() > THUMBNAIL_BYTES) throw new IOException("no thumbnail for " + u);
+        }
+        String type = getType(u);
+        if (type != null && !type.startsWith("image/")) throw new IOException("no thumbnail for " + u);
+        byte[] data;
+        try (InputStream in = openInputStream(u)) {
+            data = in.readNBytes((int) THUMBNAIL_BYTES + 1);
+        }
+        if (data.length > THUMBNAIL_BYTES) throw new IOException("no thumbnail for " + u);
+        if (c != null) c.throwIfCanceled();
+        // Decoded no larger than needed: a photo's thumbnail costs the thumbnail's memory.
+        BitmapFactory.Options o = new BitmapFactory.Options();
+        o.inJustDecodeBounds = true;
+        BitmapFactory.decodeByteArray(data, 0, data.length, o);
+        o.inJustDecodeBounds = false;
+        while (o.outWidth / (o.inSampleSize * 2) >= size.getWidth() && o.outHeight / (o.inSampleSize * 2) >= size.getHeight()) o.inSampleSize *= 2;
+        Bitmap b = BitmapFactory.decodeByteArray(data, 0, data.length, o);
         if (b == null) throw new IOException("cannot decode " + u);
+        return fit(b, size);
+    }
+    private static Bitmap fit(Bitmap b, android.util.Size size) {
         float k = Math.min(1f, Math.max(size.getWidth() / (float) b.getWidth(), size.getHeight() / (float) b.getHeight()));
         return k >= 1f ? b : Bitmap.createScaledBitmap(b, Math.max(1, Math.round(b.getWidth() * k)), Math.max(1, Math.round(b.getHeight() * k)), true);
+    }
+    /** The Windows file behind a file: or media URI; null for other URIs. */
+    private static java.io.File localFile(Uri u) {
+        if (SCHEME_FILE.equals(u.getScheme())) return file(u);
+        if (!SCHEME_CONTENT.equals(u.getScheme()) || !"media".equals(u.getAuthority())) return null;
+        String last = u.getLastPathSegment();
+        return last != null && last.matches("\\d+") ? dev.droine.rt.MediaProvider.file(Long.parseLong(last)) : null;
     }
 }

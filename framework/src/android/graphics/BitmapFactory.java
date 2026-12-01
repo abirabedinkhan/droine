@@ -7,18 +7,33 @@ import java.io.InputStream;
 
 public class BitmapFactory {
     public static class Options { public boolean inJustDecodeBounds, inMutable, inScaled = true; public int inSampleSize = 1, outWidth, outHeight, inDensity, inTargetDensity; public Bitmap.Config inPreferredConfig = Bitmap.Config.ARGB_8888, outConfig; public String outMimeType; public Bitmap inBitmap; public byte[] inTempStorage; public boolean inPremultiplied = true, inDither, inPurgeable, inInputShareable, inPreferQualityOverSpeed, mCancel; public int inScreenDensity; public void requestCancelDecode() { mCancel = true; } }
-    public static Bitmap decodeByteArray(byte[] b, int off, int len) { int[] d = Native.decodeImage(java.util.Arrays.copyOfRange(b, off, off + len)); return d == null ? null : Bitmap.of(d); }
+    public static Bitmap decodeByteArray(byte[] b, int off, int len) { return decodeByteArray(b, off, len, null); }
+    /** Bounds come from the header alone, and sampled images are made small before they reach the
+     *  heap, so pickers and galleries that ask for small pictures of large photos stay small. */
     public static Bitmap decodeByteArray(byte[] b, int off, int len, Options o) {
-        Bitmap x = decodeByteArray(b, off, len);
-        if (o != null && x == null) o.outWidth = o.outHeight = -1;
-        if (o == null || x == null) return x;
-        o.outMimeType = mime(b, off, len);
-        o.outConfig = Bitmap.Config.ARGB_8888;
-        int s = Math.max(1, o.inSampleSize);
-        o.outWidth = Math.max(1, x.getWidth() / s);
-        o.outHeight = Math.max(1, x.getHeight() / s);
-        if (o.inJustDecodeBounds) return null;
-        if (s > 1) x = Bitmap.createScaledBitmap(x, o.outWidth, o.outHeight, true);
+        byte[] d = off == 0 && len == b.length ? b : java.util.Arrays.copyOfRange(b, off, off + len);
+        int s = o == null ? 1 : Math.max(1, o.inSampleSize);
+        if (o != null) {
+            o.outMimeType = mime(b, off, len);
+            o.outConfig = Bitmap.Config.ARGB_8888;
+            if (o.inJustDecodeBounds) {
+                int[] wh = Native.imageSize(d);
+                if (wh == null) { o.outWidth = o.outHeight = -1; o.outMimeType = null; return null; }
+                o.outWidth = Math.max(1, wh[0] / s);
+                o.outHeight = Math.max(1, wh[1] / s);
+                return null;
+            }
+        }
+        int[] size = new int[2];
+        int[] px = Native.decodePixels(d, s, size);
+        if (px == null) {
+            if (o != null) { o.outWidth = o.outHeight = -1; o.outMimeType = null; }
+            return null;
+        }
+        Bitmap x = Bitmap.wrap(size[0], size[1], px);
+        if (o == null) return x;
+        o.outWidth = size[0];
+        o.outHeight = size[1];
         return o.inBitmap == null ? x : x.into(o.inBitmap);
     }
     private static String mime(byte[] b, int off, int len) {

@@ -352,38 +352,63 @@ pub fn call(c: &mut Cpu, i: usize) -> R {
             write(x[1], &vm_block().to_le_bytes());
             0
         }
-        // GetStringUTFLength, GetStringUTFChars, ReleaseStringUTFChars: Windows paths reach
-        // native code as Unix ones ("/C:/Users/..."), as Android's do; file URLs made of them
-        // must parse, and Droine's file functions take them.
-        168 => {
-            let p = forward(169, [x[1], 0, 0, 0, 0])?;
-            let n = unix_path(&cstr(p)).map_or_else(|| cstr(p).len(), |u| u.len());
-            forward(170, [x[1], p, 0, 0, 0])?;
-            n as u64
-        }
-        169 => {
-            let p = forward(i, [x[1], x[2], 0, 0, 0])?;
-            match p {
-                0 => 0,
-                p => match unix_path(&cstr(p)) {
-                    None => p,
-                    Some(u) => {
-                        let q = rt::malloc(u.len() + 1, 16, true);
-                        write(q, u.as_bytes());
-                        paths().insert(q, p);
-                        q
-                    }
-                },
+        // The string functions: Windows paths reach native code as Unix ones ("/C:/Users/..."),
+        // as Android's do, whichever way native code reads them (fbjni reads UTF-16 through
+        // GetStringCritical). File URLs made of them must parse, and Droine's file functions
+        // take them. Lengths and regions agree with the characters given out.
+        164 => match path_view(x[1])? {
+            Some(u) => u.len() as u64,
+            None => forward(i, [x[1], 0, 0, 0, 0])?,
+        },
+        168 => match path_view(x[1])? {
+            Some(u) => String::from_utf16_lossy(&u).len() as u64,
+            None => forward(i, [x[1], 0, 0, 0, 0])?,
+        },
+        165 | 169 | 224 => match path_view(x[1])? {
+            None => forward(i, [x[1], x[2], 0, 0, 0])?,
+            Some(u) => {
+                if x[2] != 0 {
+                    write(x[2], &[1]);
+                }
+                let q = if i == 169 {
+                    let s = String::from_utf16_lossy(&u);
+                    let q = rt::malloc(s.len() + 1, 16, true);
+                    write(q, s.as_bytes());
+                    q
+                } else {
+                    let q = rt::malloc(u.len() * 2 + 2, 16, true);
+                    let b: Vec<u8> = u.iter().flat_map(|c| c.to_le_bytes()).collect();
+                    write(q, &b);
+                    q
+                };
+                ours().insert(q);
+                q
             }
-        }
-        170 => {
-            let ours = paths().remove(&x[2]);
-            forward(i, [x[1], ours.unwrap_or(x[2]), 0, 0, 0])?;
-            if ours.is_some() {
+        },
+        166 | 170 | 225 => {
+            if ours().remove(&x[2]) {
                 rt::free(x[2]);
+            } else {
+                forward(i, [x[1], x[2], 0, 0, 0])?;
             }
             0
         }
+        // GetStringRegion, GetStringUTFRegion(env, string, start, len, buf).
+        220 | 221 => match path_view(x[1])? {
+            Some(u) if x[2] as usize + x[3] as usize <= u.len() => {
+                let part = &u[x[2] as usize..(x[2] + x[3]) as usize];
+                if i == 220 {
+                    let b: Vec<u8> = part.iter().flat_map(|c| c.to_le_bytes()).collect();
+                    write(x[4], &b);
+                } else {
+                    let s = String::from_utf16_lossy(part);
+                    write(x[4], s.as_bytes());
+                    write(x[4] + s.len() as u64, &[0]);
+                }
+                0
+            }
+            _ => forward(i, [x[1], x[2], x[3], x[4], 0])?,
+        },
         11 | 24 | 32 | 228 => forward(i, [x[1], x[2], 0, 0, 0])? & 0xff,
         _ if i < FUNCTIONS => forward(i, [x[1], x[2], x[3], x[4], x[5]])?,
         _ => return Err(Trap::Abort(format!("JNI function {i}"))),
@@ -392,12 +417,41 @@ pub fn call(c: &mut Cpu, i: usize) -> R {
     Ok(())
 }
 
-/// Copies of strings made by GetStringUTFChars, to the JVM's own ones.
-fn paths() -> std::sync::MutexGuard<'static, HashMap<u64, u64>> {
-    static P: OnceLock<Mutex<HashMap<u64, u64>>> = OnceLock::new();
+/// Strings given to native code in place of the JVM's own characters.
+fn ours() -> std::sync::MutexGuard<'static, std::collections::HashSet<u64>> {
+    static P: OnceLock<Mutex<std::collections::HashSet<u64>>> = OnceLock::new();
     P.get_or_init(Default::default)
         .lock()
         .unwrap_or_else(|e| e.into_inner())
+}
+/// The characters native code sees of a Java string that is a Windows absolute path, or a file
+/// URL made of one; `None` for any other string, which native code sees unchanged.
+fn path_view(s: u64) -> Result<Option<Vec<u16>>, Trap> {
+    if s == 0 {
+        return Ok(None);
+    }
+    let n = forward(164, [s, 0, 0, 0, 0])? as usize;
+    if n < 3 {
+        return Ok(None);
+    }
+    let mut head = [0u16; 10];
+    let k = n.min(head.len());
+    forward(220, [s, 0, k as u64, head.as_mut_ptr() as u64, 0])?;
+    // Ten characters decide: "file://C:\" is the longest beginning that marks one.
+    if native_text(&String::from_utf16_lossy(&head[..k])).is_none() {
+        return Ok(None);
+    }
+    let mut all = vec![0u16; n];
+    forward(220, [s, 0, n as u64, all.as_mut_ptr() as u64, 0])?;
+    Ok(native_text(&String::from_utf16_lossy(&all)).map(|u| u.encode_utf16().collect()))
+}
+/// A Windows path, or a file URL made of one ("file://C:\x"), as native code on Android would
+/// see it: "/C:/x", "file:///C:/x".
+fn native_text(s: &str) -> Option<String> {
+    match s.strip_prefix("file://") {
+        Some(rest) => unix_path(rest).map(|u| format!("file://{u}")),
+        None => unix_path(s),
+    }
 }
 /// A Windows absolute path ("C:\x" or "C:/x") as native code on Android sees paths: "/C:/x".
 fn unix_path(s: &str) -> Option<String> {
@@ -787,6 +841,13 @@ mod tests {
         assert_eq!(unix_path("D:/a").as_deref(), Some("/D:/a"));
         for other in ["/data/x", "C:", "hello", "1:\\x", ""] {
             assert_eq!(unix_path(other), None, "{other}");
+        }
+        assert_eq!(
+            native_text(r"file://C:\Users\u\x.db").as_deref(),
+            Some("file:///C:/Users/u/x.db")
+        );
+        for other in ["file:///data/x", "file://", "content://C:/x"] {
+            assert_eq!(native_text(other), None, "{other}");
         }
     }
 

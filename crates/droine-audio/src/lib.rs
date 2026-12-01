@@ -16,6 +16,8 @@ pub mod folders;
 #[cfg(windows)]
 pub mod location;
 #[cfg(windows)]
+pub mod thumbnail;
+#[cfg(windows)]
 pub mod video;
 #[cfg(windows)]
 mod wave;

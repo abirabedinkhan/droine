@@ -13,6 +13,13 @@ public final class Native {
     public static native void rasterize(byte[] list, int w, int h, int[] argb);
     public static native void freeImage(int id);
     public static native int[] decodeImage(byte[] data);
+    /** Width and height from the image's header, without decoding it; null if it is no image. */
+    public static native int[] imageSize(byte[] data);
+    /** The pixels of the image made {@code sample} times smaller; its size goes to size[0..2]. */
+    public static native int[] decodePixels(byte[] data, int sample, int[] size);
+    /** The thumbnail Windows has for a file (pictures and videos), about w by h; its size goes to
+     *  size[0..2]. Null if there is none. Slow the first time for a file; Windows caches them. */
+    public static native int[] thumbnail(String path, int w, int h, int[] size);
     /** Latitude, longitude, altitude (NaN if unknown), accuracy in metres, time in ms; null without a position. Slow. */
     public static native double[] location();
     /** Compiled XML given by the app, flattened as resXml does; null if it does not parse. */

@@ -1,6 +1,8 @@
 # Changelog
 
 ## Unreleased
+- Fixed: image pickers no longer run out of memory (imo): `loadThumbnail` uses the thumbnails Windows keeps for pictures and videos and never reads whole files; `inJustDecodeBounds` reads only the header and `inSampleSize` decodes small; MediaStore is not rescanned for every picture opened.
+- Fixed: Instagram aborted in msys: Windows paths and `file://` URLs made of them reach native code as Unix ones through every JNI string function, not only `GetStringUTFChars`.
 - Changed: Droine is licensed under Apache-2.0 only.
 - Added: annotations of method parameters; Jetpack Compose runs (`RenderNode`, `BlendMode`, `ColorSpace`, `Path.op`, autofill ids, insets controllers); `Bitmap.compress`, `BitmapFactory` with `inBitmap`, `MimeTypeMap`, `ActivityOptions`.
 - Fixed: constants of generated enums were null; `requestLayout` stops at parents that wait for layout; views are told before they detach; the mouse wheel in nested scroll views.
