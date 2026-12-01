@@ -83,8 +83,15 @@ fn run() -> Res<i32> {
         Ok(script) => window::run_headless(&script, start)?,
         Err(_) => window::run(title, icon, start)?,
     }
+    // Crashes end the process themselves; an app that is slow to finish closing is not one.
     let wait = std::time::Duration::from_secs(5);
-    Ok(!rx.recv_timeout(wait).unwrap_or(false) as i32)
+    Ok(match rx.recv_timeout(wait) {
+        Ok(ok) => !ok as i32,
+        Err(_) => {
+            log_line(4, "droine", "the app was still closing after 5 s; ended it");
+            0
+        }
+    })
 }
 
 fn main() {

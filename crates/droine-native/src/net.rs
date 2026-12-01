@@ -341,11 +341,49 @@ fn getsockopt(c: &mut Cpu) -> R {
         (1, 7) => s.send_buffer_size().unwrap_or(0) as i32,
         (1, 8) => s.recv_buffer_size().unwrap_or(0) as i32,
         (6, 1) => s.nodelay().unwrap_or(false) as i32,
+        (6, 11) => return tcp_info(c, &s),
         _ => 0,
     };
     if c.x[3] != 0 {
         write(c.x[3], &v.to_le_bytes());
         write(c.x[4], &4u32.to_le_bytes());
+    }
+    ret(c, 0)
+}
+/// TCP_INFO: the connection's state, which programs check after a connect, and typical
+/// figures for what Windows does not tell.
+fn tcp_info(c: &mut Cpu, s: &socket2::Socket) -> R {
+    const ESTABLISHED: u8 = 1;
+    const SYN_SENT: u8 = 2;
+    const CLOSE: u8 = 7;
+    let state = if s.peer_addr().is_ok() {
+        ESTABLISHED
+    } else if matches!(s.take_error(), Ok(Some(_))) {
+        CLOSE
+    } else {
+        SYN_SENT
+    };
+    // struct tcp_info as Linux lays it out, up to total_retrans.
+    let mut v = [0u8; 104];
+    v[0] = state;
+    let mut put = |at: usize, x: u32| v[at..at + 4].copy_from_slice(&x.to_le_bytes());
+    put(8, 200_000); // rto, microseconds
+    put(12, 40_000); // ato
+    put(16, 1448); // snd_mss
+    put(20, 1448); // rcv_mss
+    put(60, 1500); // pmtu
+    put(64, 65_535); // rcv_ssthresh
+    put(68, 50_000); // rtt
+    put(72, 25_000); // rttvar
+    put(76, 0x7fff_ffff); // snd_ssthresh
+    put(80, 10); // snd_cwnd
+    put(84, 1448); // advmss
+    put(88, 3); // reordering
+    put(96, 65_535); // rcv_space
+    if c.x[3] != 0 && c.x[4] != 0 {
+        let n = (read::<u32>(c.x[4]) as usize).min(v.len());
+        write(c.x[3], &v[..n]);
+        write(c.x[4], &(n as u32).to_le_bytes());
     }
     ret(c, 0)
 }

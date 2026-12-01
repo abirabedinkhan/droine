@@ -1714,7 +1714,14 @@ fn pthread_create(c: &mut Cpu) -> R {
             let mut cpu = rt::cpu();
             let r = match cpu.call(f, &[arg]) {
                 Ok(v) | Err(Trap::ThreadExit(v)) => v,
-                Err(Trap::Exit(n)) => std::process::exit(n),
+                Err(Trap::Exit(n)) => {
+                    rt_log(
+                        4,
+                        "droine-native",
+                        &format!("native code ended the app with exit({n})"),
+                    );
+                    std::process::exit(n)
+                }
                 Err(e @ Trap::Missing(_)) => {
                     // A gap in Droine ends only the thread that ran into it.
                     rt_log(6, "droine-native", &format!("thread ended: {e}"));

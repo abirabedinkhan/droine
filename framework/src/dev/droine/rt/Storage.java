@@ -31,6 +31,9 @@ public final class Storage {
     /** An Android path as a Windows one; other paths stay as they are. */
     public static String windows(String p) {
         if (p == null || p.isEmpty() || p.charAt(0) != '/') return p;
+        // Native code makes Unix paths of Windows ones ("/C:/Users/..."; file URLs give them too).
+        if (p.length() >= 3 && p.charAt(2) == ':' && Character.isLetter(p.charAt(1)) && (p.length() == 3 || p.charAt(3) == '/' || p.charAt(3) == '\\'))
+            return p.length() == 3 ? p.substring(1) + File.separator : p.substring(1);
         String u = p.replace('\\', '/');
         for (String r : ROOTS) {
             if (!u.equals(r) && !u.startsWith(r + "/")) continue;

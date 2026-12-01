@@ -46,6 +46,7 @@ fn text(env: &mut JNIEnv, s: &JString) -> String {
 /// Ends the process on exit, otherwise raises a Java error.
 fn fail(env: &mut JNIEnv, t: Trap) {
     if let Trap::Exit(n) = t {
+        j::rt_log(&format!("native code ended the app with exit({n})"));
         std::process::exit(n);
     }
     if let Trap::Missing(n) = &t {

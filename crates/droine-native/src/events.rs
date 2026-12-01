@@ -131,12 +131,16 @@ impl State {
 pub fn add_socket(s: socket2::Socket, nonblock: bool) -> i32 {
     st().add(Kind::Sock(s), nonblock)
 }
-/// A second handle to a socket, so that blocking calls hold no lock.
+/// A second handle to a socket, so that blocking calls hold no lock. Windows does not carry
+/// non-blocking mode over to a duplicate, so it is set on each one: otherwise a connect that
+/// should report "in progress" waits for the connection.
 pub fn socket(fd: i32) -> Option<socket2::Socket> {
-    match st().fds.get(&fd).map(|f| &f.kind) {
-        Some(Kind::Sock(s)) => s.try_clone().ok(),
-        _ => None,
-    }
+    let s = st();
+    let f = s.fds.get(&fd)?;
+    let Kind::Sock(k) = &f.kind else { return None };
+    let c = k.try_clone().ok()?;
+    let _ = c.set_nonblocking(f.nonblock);
+    Some(c)
 }
 /// True if data can be read now.
 pub fn socket_ready(s: &socket2::Socket) -> bool {
@@ -354,6 +358,61 @@ pub fn fcntl(c: &mut Cpu) -> R {
         _ => 0,
     };
     ret(c, r)
+}
+
+/// ioctl: FIONBIO and FIONREAD on sockets, pipes and event descriptors; files are not
+/// terminals (ENOTTY).
+pub fn ioctl(c: &mut Cpu) -> R {
+    const FIONREAD: u64 = 0x541b;
+    const FIONBIO: u64 = 0x5421;
+    let (fd, req, arg) = (c.x[0] as i32, c.x[1] & 0xffff_ffff, c.x[2]);
+    let mut s = st();
+    let Some(f) = s.fds.get_mut(&fd) else {
+        drop(s);
+        crate::rt::errno(25);
+        return ret(c, -1);
+    };
+    match req {
+        FIONBIO if arg != 0 => {
+            f.nonblock = read::<u32>(arg) != 0;
+            if let Kind::Sock(k) = &f.kind {
+                let _ = k.set_nonblocking(f.nonblock);
+            }
+            ret(c, 0)
+        }
+        FIONREAD if arg != 0 => {
+            let n = match &f.kind {
+                Kind::Read(q) | Kind::Pair(q, _) => q.len(),
+                Kind::Sock(k) => readable_bytes(k),
+                _ => 0,
+            };
+            write(arg, &(n.min(i32::MAX as usize) as i32).to_le_bytes());
+            ret(c, 0)
+        }
+        _ => {
+            drop(s);
+            crate::rt::errno(25);
+            ret(c, -1)
+        }
+    }
+}
+/// Bytes that a socket can read now.
+#[cfg(windows)]
+fn readable_bytes(k: &socket2::Socket) -> usize {
+    use std::os::windows::io::AsRawSocket;
+    use windows_sys::Win32::Networking::WinSock as w;
+    let mut n = 0u32;
+    // SAFETY: a valid socket and a valid out pointer.
+    let r = unsafe { w::ioctlsocket(k.as_raw_socket() as usize, w::FIONREAD, &mut n) };
+    if r == 0 {
+        n as usize
+    } else {
+        0
+    }
+}
+#[cfg(not(windows))]
+fn readable_bytes(_: &socket2::Socket) -> usize {
+    0
 }
 
 fn pipe(c: &mut Cpu, flags: u64) -> R {
@@ -663,7 +722,7 @@ pub const TABLE: &[Entry] = &[
     ("getifaddrs", enosys), ("freeifaddrs", |_| Ok(())), ("android_fdsan_exchange_owner_tag", |_| Ok(())),
     ("socketpair", socketpair), ("pipe", |c| pipe(c, 0)), ("pipe2", |c| { let f = c.x[1]; pipe(c, f) }),
     ("epoll_create", |c| { let fd = st().add(Kind::Epoll(HashMap::new()), false); ret(c, fd as i64) }), ("epoll_create1", |c| { let fd = st().add(Kind::Epoll(HashMap::new()), false); ret(c, fd as i64) }),
-    ("epoll_ctl", epoll_ctl), ("epoll_wait", epoll_wait), ("epoll_pwait", epoll_wait), ("poll", poll), ("ppoll", enosys), ("select", select), ("fcntl", fcntl),
+    ("epoll_ctl", epoll_ctl), ("epoll_wait", epoll_wait), ("epoll_pwait", epoll_wait), ("poll", poll), ("ppoll", enosys), ("select", select), ("fcntl", fcntl), ("ioctl", ioctl),
     ("__FD_SET_chk", |c| { if let Some((a, b)) = fd_bit(c) { write(a, &(read::<u64>(a) | b).to_le_bytes()); } Ok(()) }),
     ("__FD_CLR_chk", |c| { if let Some((a, b)) = fd_bit(c) { write(a, &(read::<u64>(a) & !b).to_le_bytes()); } Ok(()) }),
     ("__FD_ISSET_chk", |c| { let r = fd_bit(c).is_some_and(|(a, b)| read::<u64>(a) & b != 0); ret(c, r as i64) }),
@@ -747,5 +806,26 @@ mod tests {
             IN | OUT | ERR
         );
         assert_eq!(linux_events(false, true, false, true), IN | OUT | RDHUP);
+    }
+}
+
+#[cfg(test)]
+mod socket_tests {
+    use super::*;
+
+    #[test]
+    fn duplicates_keep_non_blocking_mode() {
+        use socket2::{Domain, Protocol, SockAddr, Socket, Type};
+        let s = Socket::new(Domain::IPV4, Type::STREAM, Some(Protocol::TCP)).unwrap();
+        let fd = add_socket(s, true);
+        let c = socket(fd).unwrap();
+        // An address that does not answer: a blocking connect would wait for the timeout.
+        let blocked = std::net::SocketAddr::from(([10, 255, 255, 1], 9));
+        let r = c.connect(&SockAddr::from(blocked));
+        assert!(
+            matches!(&r, Err(e) if e.kind() == std::io::ErrorKind::WouldBlock || e.raw_os_error() == Some(10035)),
+            "{r:?}"
+        );
+        close(fd);
     }
 }

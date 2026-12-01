@@ -754,7 +754,7 @@ pub const TABLE: &[Entry] = &[
     ("ftruncate", |c| { let n = a(c, 1); let r = st().fds.get(&(a(c, 0) as i32)).map_or(Err(ErrorKind::InvalidInput.into()), |f| f.set_len(n)); result(c, r) }), ("ftruncate64", |c| { let n = a(c, 1); let r = st().fds.get(&(a(c, 0) as i32)).map_or(Err(ErrorKind::InvalidInput.into()), |f| f.set_len(n)); result(c, r) }),
     ("fsync", |c| { let r = st().fds.get(&(a(c, 0) as i32)).map_or(Ok(()), |f| f.sync_all().or_else(|e| if e.kind() == ErrorKind::PermissionDenied { Ok(()) } else { Err(e) })); result(c, r) }), ("fdatasync", |c| reti(c, 0)),
     ("dup", |c| { let f = st().fds.get(&(a(c, 0) as i32)).and_then(|f| f.try_clone().ok()); match f { Some(f) => { let fd = st().add(f); reti(c, fd as i64) } None => reti(c, -1) } }),
-    ("ioctl", |c| { errno(25); reti(c, -1) }), ("isatty", |c| reti(c, 0)), ("chmod", |c| reti(c, 0)), ("fchmod", |c| reti(c, 0)), ("umask", |c| reti(c, 18)), ("utimes", |c| reti(c, 0)),
+    ("isatty", |c| reti(c, 0)), ("chmod", |c| reti(c, 0)), ("fchmod", |c| reti(c, 0)), ("umask", |c| reti(c, 18)), ("utimes", |c| reti(c, 0)),
     ("getcwd", |c| { let p = std::env::current_dir().map(|p| p.to_string_lossy().into_owned()).unwrap_or_default(); if p.len() as u64 >= a(c, 1) { errno(34); return ret(c, 0); } put(a(c, 0), p.as_bytes()); put(a(c, 0) + p.len() as u64, &[0]); Ok(()) }),
     ("realpath", |c| { let p = hp(a(c, 0)); if fs::metadata(&p).is_err() { errno(2); return ret(c, 0); } let d = if a(c, 1) == 0 { malloc(4096, 16, true) } else { a(c, 1) }; put(d, p.as_bytes()); put(d + p.len() as u64, &[0]); ret(c, d) }),
     ("readlink", |c| { let (p, b, n) = (a(c, 0), a(c, 1), a(c, 2)); readlink(c, p, b, n) }),
