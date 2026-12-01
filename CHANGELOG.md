@@ -1,6 +1,7 @@
 # Changelog
 
 ## Unreleased
+- Changed: Droine is licensed under Apache-2.0 only.
 - Added: annotations of method parameters; Jetpack Compose runs (`RenderNode`, `BlendMode`, `ColorSpace`, `Path.op`, autofill ids, insets controllers); `Bitmap.compress`, `BitmapFactory` with `inBitmap`, `MimeTypeMap`, `ActivityOptions`.
 - Fixed: constants of generated enums were null; `requestLayout` stops at parents that wait for layout; views are told before they detach; the mouse wheel in nested scroll views.
 - Added: `TableLayout`, `GridLayout`, `GridView`, `Chronometer`, `AutoCompleteTextView`, view switchers, file and asset descriptors; surface, texture and OpenGL views take their place but stay empty.

@@ -1,4 +1,7 @@
-Droine third-party notices
+Droine
+Copyright 2026 Abir Abedin Khan
+
+Third-party notices
 
 - OpenJDK (Eclipse Temurin 21), GPL-2.0 with Classpath Exception. Downloaded by
   `cargo xtask runtime`, trimmed with jlink and shipped beside installed apps.

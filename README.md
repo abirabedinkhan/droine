@@ -2,7 +2,7 @@
 
 **Run Android apps on Windows without an emulator, a VM or a system image.**
 
-![status](https://img.shields.io/badge/status-early%20prototype-orange) ![licence](https://img.shields.io/badge/licence-MIT%20OR%20Apache--2.0-blue)
+![status](https://img.shields.io/badge/status-early%20prototype-orange) ![licence](https://img.shields.io/badge/licence-Apache--2.0-blue)
 
 `droine build my_app.apk` translates an app's DEX code to JVM classes and produces a normal Windows
 installer. The installed app opens in its own window, on a small bundled OpenJDK and an original
@@ -78,6 +78,6 @@ Details: [docs/COMPATIBILITY.md](docs/COMPATIBILITY.md), [docs/ROADMAP.md](docs/
 
 ## Licence and legal
 
-MIT or Apache-2.0, at your option. Third-party notices are in [NOTICE](NOTICE). Droine contains no
+Apache-2.0, see [LICENSE](LICENSE). Third-party notices are in [NOTICE](NOTICE). Droine contains no
 code from Android Translation Layer or WSA. Only translate apps you own or have the right to use.
 Android is a trademark of Google LLC; Droine is not affiliated with Google.
