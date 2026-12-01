@@ -352,12 +352,59 @@ pub fn call(c: &mut Cpu, i: usize) -> R {
             write(x[1], &vm_block().to_le_bytes());
             0
         }
+        // GetStringUTFLength, GetStringUTFChars, ReleaseStringUTFChars: Windows paths reach
+        // native code as Unix ones ("/C:/Users/..."), as Android's do; file URLs made of them
+        // must parse, and Droine's file functions take them.
+        168 => {
+            let p = forward(169, [x[1], 0, 0, 0, 0])?;
+            let n = unix_path(&cstr(p)).map_or_else(|| cstr(p).len(), |u| u.len());
+            forward(170, [x[1], p, 0, 0, 0])?;
+            n as u64
+        }
+        169 => {
+            let p = forward(i, [x[1], x[2], 0, 0, 0])?;
+            match p {
+                0 => 0,
+                p => match unix_path(&cstr(p)) {
+                    None => p,
+                    Some(u) => {
+                        let q = rt::malloc(u.len() + 1, 16, true);
+                        write(q, u.as_bytes());
+                        paths().insert(q, p);
+                        q
+                    }
+                },
+            }
+        }
+        170 => {
+            let ours = paths().remove(&x[2]);
+            forward(i, [x[1], ours.unwrap_or(x[2]), 0, 0, 0])?;
+            if ours.is_some() {
+                rt::free(x[2]);
+            }
+            0
+        }
         11 | 24 | 32 | 228 => forward(i, [x[1], x[2], 0, 0, 0])? & 0xff,
         _ if i < FUNCTIONS => forward(i, [x[1], x[2], x[3], x[4], x[5]])?,
         _ => return Err(Trap::Abort(format!("JNI function {i}"))),
     };
     c.x[0] = r;
     Ok(())
+}
+
+/// Copies of strings made by GetStringUTFChars, to the JVM's own ones.
+fn paths() -> std::sync::MutexGuard<'static, HashMap<u64, u64>> {
+    static P: OnceLock<Mutex<HashMap<u64, u64>>> = OnceLock::new();
+    P.get_or_init(Default::default)
+        .lock()
+        .unwrap_or_else(|e| e.into_inner())
+}
+/// A Windows absolute path ("C:\x" or "C:/x") as native code on Android sees paths: "/C:/x".
+fn unix_path(s: &str) -> Option<String> {
+    let b = s.as_bytes();
+    let drive =
+        b.len() >= 3 && b[0].is_ascii_alphabetic() && b[1] == b':' && matches!(b[2], b'\\' | b'/');
+    drive.then(|| format!("/{}", s.replace('\\', "/")))
 }
 
 /// jvalue arguments: built here, or supplied by the guest.
@@ -730,6 +777,18 @@ pub const EXTRA: &[Entry] = &[
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn windows_paths_look_like_unix_ones() {
+        assert_eq!(
+            unix_path(r"C:\Users\u\db\x.db").as_deref(),
+            Some("/C:/Users/u/db/x.db")
+        );
+        assert_eq!(unix_path("D:/a").as_deref(), Some("/D:/a"));
+        for other in ["/data/x", "C:", "hello", "1:\\x", ""] {
+            assert_eq!(unix_path(other), None, "{other}");
+        }
+    }
 
     #[test]
     fn mangling() {

@@ -77,6 +77,9 @@ public final class ActivityStack {
         start(i, null, -1);
     }
 
+    /** The application, for providers Droine makes itself. */
+    public static android.content.Context appContext() { return ContextImpl.app; }
+
     /** Tells the application's callbacks, then the activity's own; the other way round on the way down. */
     private void each(Activity a, boolean up, Consumer<Application.ActivityLifecycleCallbacks> f) {
         List<Application.ActivityLifecycleCallbacks> app = new ArrayList<>(ContextImpl.app.callbacks), own = new ArrayList<>(a.callbacks);
