@@ -10,7 +10,7 @@ pub mod cpu;
 pub mod elf;
 mod events;
 mod extra;
-mod files;
+pub mod files;
 pub mod fmt;
 mod jit;
 pub mod jni;

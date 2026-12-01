@@ -13,7 +13,7 @@ public final class AndroidFileReader extends FileReader {
     private final Reader v;
 
     public AndroidFileReader(String p) throws FileNotFoundException {
-        super(virtual(p) ? "NUL" : p);
+        super(virtual(p) ? "NUL" : Storage.windows(p));
         v = virtual(p) ? new InputStreamReader(new AndroidFileInputStream(p), java.nio.charset.StandardCharsets.UTF_8) : null;
     }
     public AndroidFileReader(File f) throws FileNotFoundException { this(f.getPath()); }

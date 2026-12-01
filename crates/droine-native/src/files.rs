@@ -35,6 +35,9 @@ fn hp(a: u64) -> String {
     hp_str(&cstr(a))
 }
 fn hp_str(s: &str) -> String {
+    if let Some(w) = shared_storage(s) {
+        return w;
+    }
     let s = s.to_string();
     let b = s.as_bytes();
     if b.len() >= 3 && b[0] == b'/' && b[1].is_ascii_alphabetic() && b[2] == b':' {
@@ -46,6 +49,42 @@ fn hp_str(s: &str) -> String {
         }
     }
     s
+}
+/// Android's shared storage on Windows: the folder and the shared folders kept elsewhere.
+static STORAGE: OnceLock<(String, Vec<(String, String)>)> = OnceLock::new();
+/// Sets where /sdcard and its shared folders (DCIM, Download, ...) are.
+pub fn set_storage(root: String, folders: Vec<(String, String)>) {
+    let _ = STORAGE.set((root, folders));
+}
+/// An Android path into shared storage (/sdcard/...) as a Windows path.
+fn shared_storage(p: &str) -> Option<String> {
+    const ROOTS: [&str; 6] = [
+        "/sdcard",
+        "/storage/emulated/0",
+        "/storage/self/primary",
+        "/mnt/sdcard",
+        "/storage/emulated/legacy",
+        "/mnt/user/0/primary",
+    ];
+    let (root, folders) = STORAGE.get()?;
+    let rest = ROOTS.iter().find_map(|r| {
+        let t = p.strip_prefix(r)?;
+        (t.is_empty() || t.starts_with('/')).then_some(t)
+    })?;
+    let rest = rest.trim_start_matches('/');
+    if rest.is_empty() {
+        return Some(root.clone());
+    }
+    let (top, after) = rest.split_once('/').map_or((rest, ""), |(a, b)| (a, b));
+    let base = folders
+        .iter()
+        .find(|(n, _)| n.eq_ignore_ascii_case(top))
+        .map_or_else(|| format!("{root}\\{top}"), |(_, w)| w.clone());
+    Some(if after.is_empty() {
+        base
+    } else {
+        format!("{base}\\{}", after.replace('/', "\\"))
+    })
 }
 /// readlink: only /proc/self/exe is a link, to the process Android apps run in.
 fn readlink(c: &mut Cpu, path: u64, buf: u64, n: u64) -> R {
@@ -316,7 +355,45 @@ fn open(path: &str, flags: u64) -> std::io::Result<File> {
     if flags & 0x200 != 0 && w != 0 {
         o.truncate(true);
     }
+    // Directories open too, as on Linux (SQLite syncs the folder of a database so).
+    #[cfg(windows)]
+    std::os::windows::fs::OpenOptionsExt::custom_flags(&mut o, 0x0200_0000);
     o.open(path)
+}
+/// Device and inode numbers: the volume serial and file index, which tell files apart as
+/// SQLite needs (it keeps one lock table per file).
+#[cfg(windows)]
+fn identity(f: &File) -> (u64, u64) {
+    use std::os::windows::io::AsRawHandle;
+    use windows_sys::Win32::Storage::FileSystem::{
+        GetFileInformationByHandle, BY_HANDLE_FILE_INFORMATION,
+    };
+    // SAFETY: an all-zero BY_HANDLE_FILE_INFORMATION is valid.
+    let mut i: BY_HANDLE_FILE_INFORMATION = unsafe { std::mem::zeroed() };
+    // SAFETY: the handle stays open during the call and `i` is a valid out pointer.
+    if unsafe { GetFileInformationByHandle(f.as_raw_handle() as _, &mut i) } == 0 {
+        return (0, 0);
+    }
+    (
+        i.dwVolumeSerialNumber as u64,
+        (i.nFileIndexHigh as u64) << 32 | i.nFileIndexLow as u64,
+    )
+}
+#[cfg(not(windows))]
+fn identity(f: &File) -> (u64, u64) {
+    use std::os::unix::fs::MetadataExt;
+    f.metadata().map_or((0, 0), |m| (m.dev(), m.ino()))
+}
+fn path_identity(p: &str) -> (u64, u64) {
+    let mut o = OpenOptions::new();
+    #[cfg(windows)]
+    {
+        use std::os::windows::fs::OpenOptionsExt;
+        o.access_mode(0).custom_flags(0x0200_0000);
+    }
+    #[cfg(not(windows))]
+    o.read(true);
+    o.open(p).map_or((0, 0), |f| identity(&f))
 }
 fn do_open(c: &mut Cpu, path: u64, flags: u64) -> R {
     if let Some(fd) = crate::events::device(&hp(path)) {
@@ -488,10 +565,12 @@ fn ftell(c: &mut Cpu) -> R {
     }
 }
 /// Writes a `struct stat` (arm64 layout).
-fn stat_out(c: &mut Cpu, m: std::io::Result<fs::Metadata>, p: u64) -> R {
+fn stat_out(c: &mut Cpu, m: std::io::Result<fs::Metadata>, id: (u64, u64), p: u64) -> R {
     match m {
         Ok(m) => {
             put(p, &[0; 128]);
+            put(p, &id.0.to_le_bytes());
+            put(p + 8, &id.1.to_le_bytes());
             let mode: u32 = if m.is_dir() { 0o040_755 } else { 0o100_644 };
             let t = m
                 .modified()
@@ -515,17 +594,31 @@ fn stat_out(c: &mut Cpu, m: std::io::Result<fs::Metadata>, p: u64) -> R {
         }
     }
 }
+fn stat_path(c: &mut Cpu, path: &str, p: u64) -> R {
+    let m = fs::metadata(path);
+    let id = if m.is_ok() {
+        path_identity(path)
+    } else {
+        (0, 0)
+    };
+    stat_out(c, m, id, p)
+}
 fn stat(c: &mut Cpu) -> R {
-    let (m, p) = (fs::metadata(hp(a(c, 0))), a(c, 1));
-    stat_out(c, m, p)
+    let (path, p) = (hp(a(c, 0)), a(c, 1));
+    stat_path(c, &path, p)
+}
+/// `fstatat(dirfd, path, buf, flags)`: paths are absolute or relative to the current directory.
+fn fstatat(c: &mut Cpu) -> R {
+    let (path, p) = (hp(a(c, 1)), a(c, 2));
+    stat_path(c, &path, p)
 }
 fn fstat(c: &mut Cpu) -> R {
     let p = a(c, 1);
-    let m = match st().fds.get(&(a(c, 0) as i32)) {
-        Some(f) => f.metadata(),
-        None => Err(ErrorKind::InvalidInput.into()),
+    let (m, id) = match st().fds.get(&(a(c, 0) as i32)) {
+        Some(f) => (f.metadata(), identity(f)),
+        None => (Err(std::io::Error::from_raw_os_error(9)), (0, 0)),
     };
-    stat_out(c, m, p)
+    stat_out(c, m, id, p)
 }
 fn fgets(c: &mut Cpu) -> R {
     let (d, n, p) = (a(c, 0), a(c, 1) as usize, a(c, 2));
@@ -652,14 +745,14 @@ pub const TABLE: &[Entry] = &[
     ("pread", |c| { let (p, n) = (a(c, 1), a(c, 2) as usize); let r = pread(a(c, 0) as i32, a(c, 3), n).map(|b| { put(p, &b); b.len() }).ok_or(9); rw(c, r) }),
     ("pread64", |c| { let (p, n) = (a(c, 1), a(c, 2) as usize); let r = pread(a(c, 0) as i32, a(c, 3), n).map(|b| { put(p, &b); b.len() }).ok_or(9); rw(c, r) }),
     ("lseek", lseek), ("lseek64", lseek),
-    ("stat", stat), ("stat64", stat), ("lstat", stat), ("lstat64", stat), ("fstat", fstat), ("fstat64", fstat),
+    ("stat", stat), ("stat64", stat), ("lstat", stat), ("lstat64", stat), ("fstat", fstat), ("fstat64", fstat), ("fstatat", fstatat), ("fstatat64", fstatat), ("newfstatat", fstatat),
     ("access", |c| { let r = fs::metadata(hp(a(c, 0))).map(drop); result(c, r) }), ("faccessat", |c| { let r = fs::metadata(hp(a(c, 1))).map(drop); result(c, r) }),
     ("mkdir", |c| { let r = fs::create_dir(hp(a(c, 0))); result(c, r) }), ("rmdir", |c| { let r = fs::remove_dir(hp(a(c, 0))); result(c, r) }),
     ("unlink", |c| { let r = fs::remove_file(hp(a(c, 0))); result(c, r) }),
     ("remove", |c| { let p = hp(a(c, 0)); let r = fs::remove_file(&p).or_else(|_| fs::remove_dir(&p)); result(c, r) }),
     ("rename", |c| { let r = fs::rename(hp(a(c, 0)), hp(a(c, 1))); result(c, r) }),
     ("ftruncate", |c| { let n = a(c, 1); let r = st().fds.get(&(a(c, 0) as i32)).map_or(Err(ErrorKind::InvalidInput.into()), |f| f.set_len(n)); result(c, r) }), ("ftruncate64", |c| { let n = a(c, 1); let r = st().fds.get(&(a(c, 0) as i32)).map_or(Err(ErrorKind::InvalidInput.into()), |f| f.set_len(n)); result(c, r) }),
-    ("fsync", |c| { let r = st().fds.get(&(a(c, 0) as i32)).map_or(Ok(()), |f| f.sync_all()); result(c, r) }), ("fdatasync", |c| reti(c, 0)),
+    ("fsync", |c| { let r = st().fds.get(&(a(c, 0) as i32)).map_or(Ok(()), |f| f.sync_all().or_else(|e| if e.kind() == ErrorKind::PermissionDenied { Ok(()) } else { Err(e) })); result(c, r) }), ("fdatasync", |c| reti(c, 0)),
     ("dup", |c| { let f = st().fds.get(&(a(c, 0) as i32)).and_then(|f| f.try_clone().ok()); match f { Some(f) => { let fd = st().add(f); reti(c, fd as i64) } None => reti(c, -1) } }),
     ("ioctl", |c| { errno(25); reti(c, -1) }), ("isatty", |c| reti(c, 0)), ("chmod", |c| reti(c, 0)), ("fchmod", |c| reti(c, 0)), ("umask", |c| reti(c, 18)), ("utimes", |c| reti(c, 0)),
     ("getcwd", |c| { let p = std::env::current_dir().map(|p| p.to_string_lossy().into_owned()).unwrap_or_default(); if p.len() as u64 >= a(c, 1) { errno(34); return ret(c, 0); } put(a(c, 0), p.as_bytes()); put(a(c, 0) + p.len() as u64, &[0]); Ok(()) }),
@@ -685,3 +778,42 @@ pub const TABLE: &[Entry] = &[
     ("feof", |c| { let r = st().streams.get(&a(c, 0)).is_some_and(|s| s.eof); reti(c, r as i64) }), ("ferror", |c| { let r = st().streams.get(&a(c, 0)).is_some_and(|s| s.err); reti(c, r as i64) }), ("clearerr", |c| { if let Some(s) = st().streams.get_mut(&a(c, 0)) { s.eof = false; s.err = false; } Ok(()) }),
     ("fileno", |c| { let r = st().streams.get(&a(c, 0)).map_or(-1, |s| s.fd as i64); reti(c, r) }),
 ];
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn files_have_their_own_identity() {
+        let d = std::env::temp_dir().join(format!("droine-ident-{}", std::process::id()));
+        fs::create_dir_all(&d).unwrap();
+        let (x, y) = (d.join("a.db"), d.join("b.db"));
+        fs::write(&x, b"a").unwrap();
+        fs::write(&y, b"b").unwrap();
+        let s = |p: &std::path::Path| p.to_string_lossy().into_owned();
+        let a1 = identity(&File::open(&x).unwrap());
+        let a2 = path_identity(&s(&x));
+        let b = identity(&File::open(&y).unwrap());
+        assert_ne!(a1.1, 0);
+        assert_eq!(a1, a2);
+        assert_ne!(a1, b);
+        // Folders open read-only, as SQLite opens them to sync.
+        assert!(open(&s(&d), 0).is_ok());
+        fs::remove_dir_all(&d).unwrap();
+    }
+    #[test]
+    fn shared_storage_paths() {
+        set_storage(
+            r"C:\S".into(),
+            vec![("DCIM".into(), r"C:\Users\u\Pictures".into())],
+        );
+        assert_eq!(hp_str("/sdcard"), r"C:\S");
+        assert_eq!(
+            hp_str("/storage/emulated/0/DCIM/Camera/a.jpg"),
+            r"C:\Users\u\Pictures\Camera\a.jpg"
+        );
+        assert_eq!(hp_str("/sdcard/Music/b.mp3"), r"C:\S\Music\b.mp3");
+        assert_eq!(hp_str("/sdcardx/c"), "/sdcardx/c");
+        assert_eq!(hp_str("/C:/data/x"), "C:/data/x");
+    }
+}

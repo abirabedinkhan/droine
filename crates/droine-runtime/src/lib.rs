@@ -53,6 +53,32 @@ pub fn jvm_library(home: &Path) -> PathBuf {
     }
 }
 
+/// Applies config.toml (and the command line's overrides) to this process; returns the
+/// system properties that tell the framework.
+fn settings() -> Result<Vec<(String, String)>, Box<dyn std::error::Error>> {
+    #[cfg(windows)]
+    let known = |n: &str| droine_audio::folders::known(n);
+    #[cfg(not(windows))]
+    let known = |_: &str| None;
+    let c = droine_common::config::Config::load(&known)?;
+    #[cfg(windows)]
+    droine_audio::video::set_hardware(c.hardware_acceleration);
+    std::fs::create_dir_all(&c.storage)
+        .map_err(|e| format!("shared storage {}: {e}", c.storage.display()))?;
+    let mut props = vec![
+        ("hwaccel".to_string(), c.hardware_acceleration.to_string()),
+        ("storage".to_string(), c.storage.display().to_string()),
+    ];
+    let mut folders = vec![];
+    for (name, _) in droine_common::config::SHARED_FOLDERS {
+        let p = c.folder(name).display().to_string();
+        props.push((format!("storage.{name}"), p.clone()));
+        folders.push((name.to_string(), p));
+    }
+    droine_native::files::set_storage(c.storage.display().to_string(), folders);
+    Ok(props)
+}
+
 impl ExecutionBackend for JvmBackend {
     fn run(&self, s: &LaunchSpec) -> Result<(), Box<dyn std::error::Error>> {
         let dll = jvm_library(&s.home);
@@ -75,6 +101,7 @@ impl ExecutionBackend for JvmBackend {
             // Files that libraries read with Class.getResource.
             s.app.join("base.apk").display()
         );
+        let settings = settings()?;
         let m = &s.meta;
         let acts: Vec<String> = m
             .activities
@@ -107,6 +134,9 @@ impl ExecutionBackend for JvmBackend {
             .option("-Dfile.encoding=UTF-8")
             .option("-Djava.awt.headless=true");
         for (k, v) in props {
+            b = b.option(format!("-Ddroine.{k}={v}"));
+        }
+        for (k, v) in settings {
             b = b.option(format!("-Ddroine.{k}={v}"));
         }
         let vm = JavaVM::with_libjvm(b.build()?, || Ok(dll.clone()))?;

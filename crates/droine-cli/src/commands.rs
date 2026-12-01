@@ -103,3 +103,38 @@ pub fn translate(files: &[PathBuf], out: &Path) -> Res {
     fs::write(out, droine_translate::pack(&t.classes)?)?;
     Ok(())
 }
+
+/// The user's known folders, for the default settings.
+pub(crate) fn known(name: &str) -> Option<PathBuf> {
+    #[cfg(windows)]
+    return droine_audio::folders::known(name);
+    #[cfg(not(windows))]
+    return {
+        let _ = name;
+        None
+    };
+}
+
+/// `droine config`: writes config.toml if there is none, then shows it and what it decides.
+pub fn config() -> Res {
+    use droine_common::config::Config;
+    let p = Config::defaults(&known).create_file()?;
+    let c = Config::load(&known)?;
+    println!("settings file: {}", p.display());
+    println!();
+    print!("{}", fs::read_to_string(&p)?);
+    println!();
+    println!(
+        "video decoding: {}",
+        if c.hardware_acceleration {
+            "graphics card where possible"
+        } else {
+            "processor only"
+        }
+    );
+    println!("/sdcard: {}", c.storage.display());
+    for (name, _) in droine_common::config::SHARED_FOLDERS {
+        println!("/sdcard/{name}: {}", c.folder(name).display());
+    }
+    Ok(())
+}

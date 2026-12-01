@@ -146,9 +146,16 @@ public final class MediaCodec {
             if (b == null) continue;
             byte[] d = new byte[b.duplicate().rewind().remaining()];
             b.duplicate().rewind().get(d);
-            Native.videoSend(h, d, 0);
+            d = parameters(d);
+            if (d.length > 0) Native.videoSend(h, d, 0);
         }
         tell();
+    }
+    /** Codec data as the decoder takes it: of an AV1 configuration record (av1C), only the
+     *  sequence header that may follow its four bytes. */
+    private byte[] parameters(byte[] d) {
+        if (MediaFormat.MIMETYPE_VIDEO_AV1.equals(mime) && d.length >= 4 && (d[0] & 0xff) == 0x81) return java.util.Arrays.copyOfRange(d, 4, d.length);
+        return d;
     }
     private void clear() {
         for (int i = 0; i < INPUTS; i++) used[i] = false;
@@ -231,6 +238,7 @@ public final class MediaCodec {
             tell();
             return;
         }
+        if ((flags & BUFFER_FLAG_CODEC_CONFIG) != 0) { d = parameters(d); n = d.length; }
         while (n > 0 && h != 0 && !Native.videoSend(h, d, us)) {
             int before = ready.size();
             pull();

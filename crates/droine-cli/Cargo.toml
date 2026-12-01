@@ -12,6 +12,7 @@ droine-apk.workspace = true
 droine-translate.workspace = true
 droine-installer.workspace = true
 droine-native.workspace = true
+droine-audio.workspace = true
 clap.workspace = true
 tracing.workspace = true
 serde.workspace = true

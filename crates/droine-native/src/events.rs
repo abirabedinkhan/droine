@@ -332,7 +332,7 @@ pub fn close(fd: i32) -> bool {
     }
     s.fds.remove(&fd).is_some()
 }
-/// F_GETFL and F_SETFL; other commands succeed without effect.
+/// F_GETFL, F_SETFL and lock queries; other commands succeed without effect.
 pub fn fcntl(c: &mut Cpu) -> R {
     let (fd, cmd, arg) = (c.x[0] as i32, c.x[1], c.x[2]);
     let mut s = st();
@@ -343,6 +343,12 @@ pub fn fcntl(c: &mut Cpu) -> R {
             if let Kind::Sock(s) = &f.kind {
                 let _ = s.set_nonblocking(f.nonblock);
             }
+            0
+        }
+        // F_GETLK, F_OFD_GETLK: there is one process, so no other one holds a lock. SQLite
+        // reads l_type back and would otherwise see its own request as a conflict.
+        (_, 5 | 36) if arg != 0 => {
+            write(arg, &2u16.to_le_bytes());
             0
         }
         _ => 0,

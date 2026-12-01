@@ -40,6 +40,19 @@ out\demo_installer.exe                 # or /S for silent
 
 `cargo install --path crates/droine-cli` also works; set `DROINE_HOME` to the `.tools/home` folder.
 
+### Settings
+
+`droine config` writes `%LOCALAPPDATA%\Droine\config.toml` if it does not exist and shows what it
+decides. Installed apps read the same file.
+
+- `[video] hardware_acceleration`: decode video with the graphics card where Windows can
+  (default `true`). `droine run --hwaccel on|off` overrides it for one run.
+- `[storage]`: Android's shared storage (`/sdcard`, shared by all apps) is `root`. `DCIM`,
+  `Pictures`, `Download`, `Movies`, `Music` and `Documents` open the matching Windows folders
+  (DCIM and Pictures both open Pictures); `""` keeps a folder inside `root`.
+
+`droine run --config <file>` uses another settings file.
+
 ## Status
 
 | Area | State |

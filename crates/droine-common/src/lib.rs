@@ -4,6 +4,8 @@
 
 use serde::{Deserialize, Serialize};
 
+pub mod config;
+
 /// A feature Droine does not implement. Reported, logged and tallied; never hidden.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, thiserror::Error)]
 #[error("Unsupported: {api}: {reason} (see {tracking_doc})")]

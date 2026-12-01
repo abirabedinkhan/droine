@@ -12,6 +12,8 @@ pub mod aac;
 pub mod camera;
 mod decode;
 #[cfg(windows)]
+pub mod folders;
+#[cfg(windows)]
 pub mod location;
 #[cfg(windows)]
 pub mod video;

@@ -11,8 +11,10 @@ public final class MediaCodecInfo {
     public boolean isAlias() { return false; }
     public boolean isEncoder() { return false; }
     public boolean isVendor() { return true; }
-    public boolean isSoftwareOnly() { return false; }
-    public boolean isHardwareAccelerated() { return true; }
+    /** Video decoders use the graphics card unless hardware acceleration is off. */
+    private boolean hardware() { return !mime.startsWith("audio/") && !"false".equals(System.getProperty("droine.hwaccel")); }
+    public boolean isSoftwareOnly() { return !hardware(); }
+    public boolean isHardwareAccelerated() { return hardware(); }
     public String[] getSupportedTypes() { return new String[] {mime}; }
     public CodecCapabilities getCapabilitiesForType(String t) {
         if (!mime.equalsIgnoreCase(t)) throw new IllegalArgumentException("codec does not support type");

@@ -933,6 +933,7 @@ version = "0.1.0"
 dependencies = [
  "clap",
  "droine-apk",
+ "droine-audio",
  "droine-common",
  "droine-installer",
  "droine-native",
@@ -1017,6 +1018,7 @@ name = "droine-runtime"
 version = "0.1.0"
 dependencies = [
  "droine-apk",
+ "droine-audio",
  "droine-common",
  "droine-native",
  "droine-platform",

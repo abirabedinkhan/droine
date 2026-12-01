@@ -11,8 +11,9 @@ public final class MediaCodecList {
     static synchronized ArrayList<MediaCodecInfo> all() {
         if (list == null) {
             list = new ArrayList<>();
-            for (String m : new String[] {"video/avc", "video/hevc", "video/x-vnd.on2.vp9"})
-                if (Native.videoSupported(m)) list.add(new MediaCodecInfo("OMX.droine." + (m.endsWith("vp9") ? "vp9" : m.substring(6)) + ".decoder", m));
+            String[][] video = {{"video/avc", "avc"}, {"video/hevc", "hevc"}, {"video/x-vnd.on2.vp9", "vp9"}, {"video/av01", "av1"}};
+            for (String[] m : video)
+                if (Native.videoSupported(m[0])) list.add(new MediaCodecInfo("OMX.droine." + m[1] + ".decoder", m[0]));
             if (Native.aacSupported()) list.add(new MediaCodecInfo("OMX.droine.aac.decoder", MediaFormat.MIMETYPE_AUDIO_AAC));
         }
         return list;

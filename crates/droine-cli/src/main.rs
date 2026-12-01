@@ -37,7 +37,16 @@ enum Cmd {
     Run {
         /// APK to run.
         apk: PathBuf,
+        /// Decode video with the graphics card (on) or the processor only (off); overrides
+        /// config.toml for this run.
+        #[arg(long, value_name = "on|off", value_parser = ["on", "off"])]
+        hwaccel: Option<String>,
+        /// Settings file to use instead of %LOCALAPPDATA%\Droine\config.toml.
+        #[arg(long, value_name = "FILE")]
+        config: Option<PathBuf>,
     },
+    /// Show the settings and where config.toml is; writes the file if there is none.
+    Config,
     /// Check that everything Droine needs is present.
     Doctor,
     /// Show what an APK contains and whether it can work.
@@ -83,7 +92,24 @@ fn main() -> std::process::ExitCode {
                 sign,
             },
         ),
-        Cmd::Run { apk } => build::run(&apk),
+        Cmd::Run {
+            apk,
+            hwaccel,
+            config,
+        } => {
+            // The app process reads these; so does an installed app, from config.toml alone.
+            if let Some(c) = config {
+                std::env::set_var("DROINE_CONFIG", c);
+            }
+            if let Some(h) = hwaccel {
+                std::env::set_var("DROINE_HWACCEL", h);
+            }
+            match droine_common::config::Config::load(&commands::known) {
+                Ok(_) => build::run(&apk),
+                Err(e) => Err(e.into()),
+            }
+        }
+        Cmd::Config => commands::config(),
         Cmd::Doctor => build::doctor(),
         Cmd::Translate { files, o } => commands::translate(&files, &o),
     };

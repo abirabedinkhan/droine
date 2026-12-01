@@ -33,7 +33,7 @@ public final class AndroidFileInputStream extends FileInputStream {
             if (Proc.read(u) == null) throw new FileNotFoundException(p + ": open failed: ENOENT (No such file or directory)");
             return "NUL";
         }
-        return p;
+        return Storage.windows(p);
     }
 
     @Override public int read() throws java.io.IOException {

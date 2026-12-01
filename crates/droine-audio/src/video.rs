@@ -1,10 +1,67 @@
 //! Video decoding with the decoders of Windows.
 
 use crate::lock;
-use std::sync::{Mutex, Once};
+use std::sync::atomic::{AtomicBool, Ordering};
+use std::sync::{Mutex, Once, OnceLock};
 use windows::core::{Interface, Result, GUID};
+use windows::Win32::Graphics::Direct3D::D3D_DRIVER_TYPE_HARDWARE;
+use windows::Win32::Graphics::Direct3D11::{
+    D3D11CreateDevice, ID3D11Device, ID3D11Multithread, ID3D11Texture2D,
+    D3D11_CREATE_DEVICE_BGRA_SUPPORT, D3D11_CREATE_DEVICE_VIDEO_SUPPORT, D3D11_SDK_VERSION,
+    D3D11_TEXTURE2D_DESC,
+};
 use windows::Win32::Media::MediaFoundation::*;
 use windows::Win32::System::Com::{CoIncrementMTAUsage, CoTaskMemFree};
+
+static HARDWARE: AtomicBool = AtomicBool::new(true);
+/// Lets decoders use the graphics card (the default) or not.
+pub fn set_hardware(on: bool) {
+    HARDWARE.store(on, Ordering::Relaxed);
+}
+/// True if decoders may use the graphics card.
+pub fn hardware() -> bool {
+    HARDWARE.load(Ordering::Relaxed)
+}
+/// A Direct3D 11 device that decoders share, if the graphics card can decode video.
+struct Gpu(IMFDXGIDeviceManager);
+// SAFETY: the device is multithread-protected and the manager serialises access to it.
+unsafe impl Send for Gpu {}
+// SAFETY: as above.
+unsafe impl Sync for Gpu {}
+fn gpu() -> Option<&'static IMFDXGIDeviceManager> {
+    static G: OnceLock<Option<Gpu>> = OnceLock::new();
+    G.get_or_init(|| {
+        let make = || -> Result<Gpu> {
+            // SAFETY: plain creation of owned objects.
+            unsafe {
+                let mut d: Option<ID3D11Device> = None;
+                D3D11CreateDevice(
+                    None,
+                    D3D_DRIVER_TYPE_HARDWARE,
+                    Default::default(),
+                    D3D11_CREATE_DEVICE_VIDEO_SUPPORT | D3D11_CREATE_DEVICE_BGRA_SUPPORT,
+                    None,
+                    D3D11_SDK_VERSION,
+                    Some(&mut d),
+                    None,
+                    None,
+                )?;
+                let d = d.ok_or_else(windows::core::Error::empty)?;
+                let _ = d.cast::<ID3D11Multithread>()?.SetMultithreadProtected(true);
+                let (mut token, mut m) = (0, None);
+                MFCreateDXGIDeviceManager(&mut token, &mut m)?;
+                let m = m.ok_or_else(windows::core::Error::empty)?;
+                m.ResetDevice(&d, token)?;
+                Ok(Gpu(m))
+            }
+        };
+        make()
+            .map_err(|e| tracing::warn!("video decoding stays on the processor: {e}"))
+            .ok()
+    })
+    .as_ref()
+    .map(|g| &g.0)
+}
 
 /// A decoded picture: NV12 without padding.
 pub struct Frame {
@@ -53,6 +110,8 @@ struct State {
     lines: u32,
     out_size: u32,
     own_samples: bool,
+    /// Decoding on the graphics card.
+    on_gpu: bool,
 }
 /// A video decoder. Methods may be called from any thread.
 pub struct Video(Mutex<State>);
@@ -127,8 +186,17 @@ impl Video {
         let make = || -> Result<State> {
             // SAFETY: plain use of an owned transform.
             unsafe {
+                let mut on_gpu = false;
                 if let Ok(a) = t.GetAttributes() {
                     let _ = a.SetUINT32(&MF_LOW_LATENCY, 1);
+                    // Decoders that can use Direct3D 11 do so when given a device.
+                    if hardware() && a.GetUINT32(&MF_SA_D3D11_AWARE).unwrap_or(0) != 0 {
+                        if let Some(g) = gpu() {
+                            on_gpu = t
+                                .ProcessMessage(MFT_MESSAGE_SET_D3D_MANAGER, g.as_raw() as usize)
+                                .is_ok();
+                        }
+                    }
                 }
                 let m = MFCreateMediaType()?;
                 m.SetGUID(&MF_MT_MAJOR_TYPE, &MFMediaType_Video)?;
@@ -148,6 +216,7 @@ impl Video {
                     lines: 0,
                     out_size: 0,
                     own_samples: false,
+                    on_gpu,
                 };
                 s.negotiate()?;
                 t.ProcessMessage(MFT_MESSAGE_NOTIFY_BEGIN_STREAMING, 0)?;
@@ -156,7 +225,17 @@ impl Video {
             }
         };
         match make() {
-            Ok(s) => Some(Video(Mutex::new(s))),
+            Ok(s) => {
+                tracing::info!(
+                    "{mime} decoder on the {}",
+                    if s.on_gpu {
+                        "graphics card"
+                    } else {
+                        "processor"
+                    }
+                );
+                Some(Video(Mutex::new(s)))
+            }
             Err(e) => {
                 tracing::warn!("no decoder for {mime}: {e}");
                 None
@@ -304,7 +383,26 @@ impl State {
     /// Copies the visible part.
     fn copy(&self, b: &IMFMediaBuffer) -> Result<Vec<u8>> {
         let (w, h) = (self.width as usize, self.height as usize);
-        rows(b, w, h, self.stride as usize, self.lines as usize)
+        rows(
+            b,
+            w,
+            h,
+            self.stride as usize,
+            texture_lines(b).unwrap_or(self.lines) as usize,
+        )
+    }
+}
+/// Lines of a picture on the graphics card: its colour plane starts after them.
+fn texture_lines(b: &IMFMediaBuffer) -> Option<u32> {
+    // SAFETY: plain queries of owned objects; the description is written by the call.
+    unsafe {
+        let d = b.cast::<IMFDXGIBuffer>().ok()?;
+        let mut t: Option<ID3D11Texture2D> = None;
+        d.GetResource(&ID3D11Texture2D::IID, &mut t as *mut _ as *mut _)
+            .ok()?;
+        let mut desc = D3D11_TEXTURE2D_DESC::default();
+        t?.GetDesc(&mut desc);
+        Some(desc.Height)
     }
 }
 /// Copies an NV12 picture whose buffer has `lines` lines, without padding.
@@ -367,6 +465,127 @@ mod tests {
         assert_eq!(v[0] as u32, 0xffff_ffff);
         assert_eq!(v[1] as u32, 0xff00_0000);
         assert_eq!((v[2] as u32) & 0xff, (v[2] as u32) >> 8 & 0xff);
+    }
+    /// H.264 access units of an Annex B stream with one slice a picture.
+    fn h264_units(b: &[u8]) -> Vec<Vec<u8>> {
+        let mut starts: Vec<usize> = (0..b.len().saturating_sub(3))
+            .filter(|&i| b[i..i + 3] == [0, 0, 1])
+            .collect();
+        starts.push(b.len());
+        let (mut out, mut unit) = (vec![], vec![]);
+        for w in starts.windows(2) {
+            let nal = &b[w[0]..w[1]];
+            unit.extend_from_slice(&[0]);
+            unit.extend_from_slice(nal);
+            if matches!(nal[3] & 31, 1 | 5) {
+                out.push(std::mem::take(&mut unit));
+            }
+        }
+        out
+    }
+    /// AV1 temporal units of a low-overhead OBU stream.
+    fn av1_units(b: &[u8]) -> Vec<Vec<u8>> {
+        let (mut out, mut at) = (Vec::<Vec<u8>>::new(), 0);
+        while at < b.len() {
+            let (kind, ext) = (b[at] >> 3 & 15, b[at] & 4 != 0);
+            let mut p = at + 1 + ext as usize;
+            let (mut size, mut shift) = (0usize, 0);
+            loop {
+                size |= ((b[p] & 127) as usize) << shift;
+                shift += 7;
+                p += 1;
+                if b[p - 1] & 128 == 0 {
+                    break;
+                }
+            }
+            if kind == 2 {
+                out.push(vec![]);
+            }
+            out.last_mut().unwrap().extend_from_slice(&b[at..p + size]);
+            at = p + size;
+        }
+        out
+    }
+    fn decode(mime: &str, units: &[Vec<u8>]) -> (Vec<Frame>, bool) {
+        let v = Video::open(mime, 320, 240).expect("decoder");
+        let gpu = lock(&v.0).on_gpu;
+        let mut frames = vec![];
+        for (i, u) in units.iter().enumerate() {
+            while !v.send(u, i as i64 * 100_000) {
+                frames.extend(v.receive());
+            }
+            while let Some(f) = v.receive() {
+                frames.push(f);
+            }
+        }
+        v.drain();
+        while let Some(f) = v.receive() {
+            frames.push(f);
+        }
+        (frames, gpu)
+    }
+    fn mean(f: &Frame) -> f64 {
+        let n = (f.width * f.height) as usize;
+        f.data[..n].iter().map(|&x| x as f64).sum::<f64>() / n as f64
+    }
+    #[test]
+    fn same_pictures_with_and_without_the_graphics_card() {
+        let data = concat!(env!("CARGO_MANIFEST_DIR"), "/tests/data/");
+        let clips = [
+            (
+                "video/avc",
+                h264_units(&std::fs::read(format!("{data}clip.h264")).unwrap()),
+            ),
+            (
+                "video/av01",
+                av1_units(&std::fs::read(format!("{data}clip.obu")).unwrap()),
+            ),
+            // As MP4 files carry it: without temporal delimiters.
+            (
+                "video/av01",
+                av1_units(&std::fs::read(format!("{data}clip.obu")).unwrap())
+                    .into_iter()
+                    .map(|u| u[2..].to_vec())
+                    .collect(),
+            ),
+        ];
+        for (mime, units) in clips {
+            assert_eq!(units.len(), 6, "{mime}");
+            if !supported(mime) {
+                continue;
+            }
+            set_hardware(false);
+            let (cpu, on) = decode(mime, &units);
+            assert!(!on);
+            set_hardware(true);
+            let (gpu, on) = decode(mime, &units);
+            eprintln!(
+                "{mime}: {} frames on the processor, {} with the graphics card (used: {on})",
+                cpu.len(),
+                gpu.len()
+            );
+            assert_eq!(cpu.len(), 6, "{mime}");
+            assert_eq!(gpu.len(), 6, "{mime}");
+            for (a, b) in cpu.iter().zip(&gpu) {
+                assert_eq!((a.width, a.height), (320, 240));
+                assert_eq!((b.width, b.height), (320, 240));
+                assert!(
+                    (mean(a) - mean(b)).abs() < 2.0,
+                    "{mime}: {} vs {}",
+                    mean(a),
+                    mean(b)
+                );
+                // Colour too: the second plane must not be read from the wrong place.
+                let n = (a.width * a.height) as usize;
+                let d: f64 = a.data[n..]
+                    .iter()
+                    .zip(&b.data[n..])
+                    .map(|(x, y)| (*x as f64 - *y as f64).abs())
+                    .sum::<f64>()
+                    / (a.data.len() - n) as f64;
+                assert!(d < 3.0, "{mime}: colour differs by {d}");
+            }
+        }
     }
     #[test]
     fn unknown_formats() {

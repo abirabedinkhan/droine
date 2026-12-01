@@ -1498,18 +1498,38 @@ impl Gen<'_, '_> {
             return self.err("<init> without receiver");
         };
         let old = self.reg(*r as usize)?.ty.clone();
-        // Files of apps open through Droine's FileInputStream and FileReader, which know Linux
-        // devices and system files.
-        let by = match cls {
-            "java/io/FileInputStream" => Some("dev/droine/rt/AndroidFileInputStream"),
-            "java/io/FileReader" => Some("dev/droine/rt/AndroidFileReader"),
-            _ => None,
+        // Files of apps go through Droine's classes, which know Linux devices and system files
+        // and where Android's shared storage (/sdcard) is on Windows.
+        let (by, forms): (_, &[&str]) = match cls {
+            "java/io/FileInputStream" => (
+                Some("dev/droine/rt/AndroidFileInputStream"),
+                &["(Ljava/lang/String;)V", "(Ljava/io/File;)V"],
+            ),
+            "java/io/FileReader" => (
+                Some("dev/droine/rt/AndroidFileReader"),
+                &["(Ljava/lang/String;)V", "(Ljava/io/File;)V"],
+            ),
+            "java/io/FileOutputStream" => (
+                Some("dev/droine/rt/AndroidFileOutputStream"),
+                &[
+                    "(Ljava/lang/String;)V",
+                    "(Ljava/lang/String;Z)V",
+                    "(Ljava/io/File;)V",
+                    "(Ljava/io/File;Z)V",
+                ],
+            ),
+            "java/io/File" => (
+                Some("dev/droine/rt/AndroidFile"),
+                &[
+                    "(Ljava/lang/String;)V",
+                    "(Ljava/lang/String;Ljava/lang/String;)V",
+                    "(Ljava/io/File;Ljava/lang/String;)V",
+                ],
+            ),
+            _ => (None, &[]),
         };
         let swap = by.is_some()
-            && matches!(
-                proto.descriptor().as_str(),
-                "(Ljava/lang/String;)V" | "(Ljava/io/File;)V"
-            )
+            && forms.contains(&proto.descriptor().as_str())
             && matches!(&old, Ty::Uninit(_, t) if **t == *cls);
         let cls = match by {
             Some(b) if swap => b,
