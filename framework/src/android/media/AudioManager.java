@@ -87,5 +87,5 @@ public class AudioManager {
     public Spatializer getSpatializer() { return SPATIALIZER; }
     public java.util.List<AudioRecordingConfiguration> getActiveRecordingConfigurations() { return new ArrayList<>(); }
     public java.util.List<AudioPlaybackConfiguration> getActivePlaybackConfigurations() { return new ArrayList<>(); }
-    public int getPlaybackOffloadSupport(AudioFormat f, AudioAttributes a) { return PLAYBACK_OFFLOAD_NOT_SUPPORTED; }
+    public static int getPlaybackOffloadSupport(AudioFormat f, AudioAttributes a) { return PLAYBACK_OFFLOAD_NOT_SUPPORTED; }
 }

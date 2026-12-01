@@ -51,15 +51,36 @@ public class BitmapFactory {
         try {
             java.io.FileInputStream i = new java.io.FileInputStream(f);
             long at = i.getChannel().position();
-            byte[] b = i.readAllBytes();
+            byte[] b = readImage(i, o);
             i.getChannel().position(at);
-            return decodeByteArray(b, 0, b.length, o);
+            return b == null ? null : decodeByteArray(b, 0, b.length, o);
         } catch (IOException e) {
             return null;
         }
     }
     public static Bitmap decodeStream(InputStream i) { return decodeStream(i, null, null); }
-    public static Bitmap decodeStream(InputStream i, Rect pad, Options o) { try { byte[] b = i.readAllBytes(); return decodeByteArray(b, 0, b.length, o); } catch (IOException e) { return null; } }
+    public static Bitmap decodeStream(InputStream i, Rect pad, Options o) {
+        try {
+            byte[] b = readImage(i, o);
+            return b == null ? null : decodeByteArray(b, 0, b.length, o);
+        } catch (IOException e) {
+            return null;
+        }
+    }
+    /** The whole of a stream that starts like an image, or null after reading only its header:
+     *  apps that scan a folder hand videos and other large files to the decoder, and on Android
+     *  those come back null without being read into memory. */
+    private static byte[] readImage(InputStream i, Options o) throws IOException {
+        byte[] head = i.readNBytes(12);
+        if (mime(head, 0, head.length) == null) {
+            if (o != null) { o.outWidth = o.outHeight = -1; o.outMimeType = null; }
+            return null;
+        }
+        byte[] rest = i.readAllBytes();
+        byte[] b = java.util.Arrays.copyOf(head, head.length + rest.length);
+        System.arraycopy(rest, 0, b, head.length, rest.length);
+        return b;
+    }
     public static Bitmap decodeFile(String p) { return decodeFile(p, null); }
     public static Bitmap decodeFile(String p, Options o) { try (InputStream i = new java.io.FileInputStream(p)) { return decodeStream(i, null, o); } catch (IOException e) { return null; } }
     public static Bitmap decodeResource(Resources r, int id) { return decodeResource(r, id, null); }

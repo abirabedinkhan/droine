@@ -30,7 +30,7 @@ public class SubscriptionManager {
     public static int getDefaultSmsSubscriptionId() { return 1; }
     public static int getActiveDataSubscriptionId() { return 1; }
     public static int getSlotIndex(int id) { return id == 1 ? 0 : -1; }
-    public static int[] getSubscriptionIds(int s) { return s == 0 ? new int[] {1} : null; }
+    public int[] getSubscriptionIds(int s) { return s == 0 ? new int[] {1} : null; }
     public static boolean isValidSubscriptionId(int id) { return id >= 0; }
     public static boolean isUsableSubscriptionId(int id) { return id >= 0; }
     public void addOnSubscriptionsChangedListener(OnSubscriptionsChangedListener l) { new android.os.Handler(android.os.Looper.getMainLooper()).post(l::onSubscriptionsChanged); }

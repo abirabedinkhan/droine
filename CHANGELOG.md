@@ -1,6 +1,8 @@
 # Changelog
 
 ## Unreleased
+- Fixed: `AudioManager.getPlaybackOffloadSupport` is static and `SubscriptionManager.getSubscriptionIds` is not, as on Android; ExoPlayer in imo threw `IncompatibleClassChangeError` when it played audio.
+- Fixed: `BitmapFactory` reads a file's header before the rest and returns null for anything that is not an image, as on Android; imo's gallery scan read a 2.7 GB video into memory and ran out.
 - Fixed: the platform theme names its widget styles (`android:radioButtonStyle` and others), so AppCompat themes resolve them; Material components fell back to styles that demand a Material theme and threw (Instagram).
 - Fixed: progress bars always have an indeterminate drawable, as on Android; Instagram's profile follow button crashed on null.
 - Added: `BlendModeColorFilter` (Compose tints icons with it; they kept their own colour); `textAlignment`.
