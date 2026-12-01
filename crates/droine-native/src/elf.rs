@@ -43,6 +43,8 @@ pub struct Module {
     pub tls: Option<(u64, u64, u64)>,
     /// Names of the libraries it depends on.
     pub needed: Vec<String>,
+    /// A 32-bit ARM library, run by [`crate::a32`].
+    pub arm32: bool,
 }
 
 #[derive(Default)]
@@ -73,8 +75,12 @@ pub fn modules() -> Vec<Arc<Module>> {
 pub fn find(name: &str) -> Option<u64> {
     lock().list.iter().find_map(|m| m.syms.get(name).copied())
 }
+/// Adds a module to the list of loaded ones.
+pub(crate) fn register(m: Arc<Module>) {
+    lock().list.push(m);
+}
 /// A module and what it depends on, nearest first.
-fn scope(m: &Arc<Module>) -> Vec<Arc<Module>> {
+pub(crate) fn scope(m: &Arc<Module>) -> Vec<Arc<Module>> {
     let l = lock();
     let mut v = vec![m.clone()];
     let mut i = 0;
@@ -200,13 +206,27 @@ pub fn symbols(b: &[u8]) -> Result<(Vec<String>, Vec<String>), &'static str> {
 /// Symbols that neither the given libraries nor Droine provide.
 pub fn missing(libs: &[Vec<u8>]) -> Vec<String> {
     let (mut imp, mut exp) = (vec![], std::collections::HashSet::new());
+    let mut arm32 = false;
     for l in libs {
-        if let Ok((i, e)) = symbols(l) {
+        let r = if crate::a32::elf::is_arm32(l) {
+            arm32 = true;
+            crate::a32::elf::symbols(l)
+        } else {
+            symbols(l)
+        };
+        if let Ok((i, e)) = r {
             imp.extend(i);
             exp.extend(e);
         }
     }
-    imp.retain(|s| !exp.contains(s) && !libc::provides(s));
+    let provides = |s: &str| {
+        if arm32 {
+            crate::a32::libc::provides(s)
+        } else {
+            libc::provides(s)
+        }
+    };
+    imp.retain(|s| !exp.contains(s) && !provides(s));
     imp.sort();
     imp.dedup();
     imp
@@ -223,6 +243,23 @@ pub fn load(path: &Path) -> R<Arc<Module>> {
     }
     let b = std::fs::read(path).map_err(|e| LoadError::Io(name.clone(), e))?;
     let bad = |s| LoadError::Format(name.clone(), s);
+    let arm32 = crate::a32::elf::is_arm32(&b);
+    let loaded = lock().list.iter().map(|m| m.arm32).next();
+    match (arm32, loaded) {
+        (true, Some(false)) => {
+            return Err(bad("is 32-bit, but this process runs 64-bit libraries"))
+        }
+        (false, Some(true)) => {
+            return Err(bad("is 64-bit, but this process runs 32-bit libraries"))
+        }
+        (true, _) => {
+            if !crate::a32::active() && !crate::a32::activate() {
+                return Err(bad("32-bit libraries cannot run: no memory below 4 GiB"));
+            }
+            return crate::a32::elf::load(path);
+        }
+        _ => {}
+    }
     check(&b).map_err(bad)?;
     let t = "truncated";
     let (pho, phs, phn) = (
@@ -309,6 +346,7 @@ pub fn load(path: &Path) -> R<Arc<Module>> {
         syms,
         tls,
         needed: needed.clone(),
+        arm32: false,
     });
     // TLS descriptors identify modules by position, counted from 1.
     let module = {

@@ -1,10 +1,11 @@
-//! L4: runs AArch64 native libraries.
+//! L4: runs ARM native libraries: AArch64, and 32-bit ARM in [`a32`].
 //!
 //! [`cpu`] interprets guest code, [`elf`] loads shared objects, [`libc`] replaces the system
 //! libraries and [`jni`] connects the guest with the JVM. See `docs/L4-NATIVE.md`.
 #![warn(missing_docs)]
 #![allow(clippy::chunks_exact_to_as_chunks)]
 
+pub mod a32;
 pub mod bridge;
 pub mod cpu;
 pub mod elf;
@@ -24,18 +25,26 @@ mod window;
 
 use droine_common::Unsupported;
 
-/// The ABI Droine executes.
+/// The ABI Droine prefers.
 pub const ABI: &str = "arm64-v8a";
+
+/// The ABI whose libraries Droine runs for an app that ships `abis`: arm64-v8a, else 32-bit
+/// ARM. None if there is none of them.
+pub fn choose_abi(abis: &[String]) -> Option<&'static str> {
+    [ABI, a32::ABIS[0], a32::ABIS[1]]
+        .into_iter()
+        .find(|x| abis.iter().any(|a| a == x))
+}
 
 /// Explains why an app's native libraries cannot run, or `None` if they can be tried.
 pub fn check_abis(abis: &[String]) -> Option<Unsupported> {
-    if abis.is_empty() || abis.iter().any(|a| a == ABI) {
+    if abis.is_empty() || choose_abi(abis).is_some() {
         return None;
     }
     Some(Unsupported {
         api: "native libraries".into(),
         reason: format!(
-            "app ships only {}; Droine executes {ABI} libraries",
+            "app ships only {}; Droine executes arm64-v8a, armeabi-v7a and armeabi libraries",
             abis.join(", ")
         ),
         tracking_doc: "docs/L4-NATIVE.md".into(),
@@ -63,7 +72,13 @@ mod tests {
         let v = |l: &[&str]| l.iter().map(|s| s.to_string()).collect::<Vec<_>>();
         assert_eq!(check_abis(&[]), None);
         assert_eq!(check_abis(&v(&["arm64-v8a", "armeabi-v7a"])), None);
-        assert!(check_abis(&v(&["armeabi-v7a"])).is_some());
+        assert_eq!(check_abis(&v(&["armeabi-v7a"])), None);
+        assert_eq!(choose_abi(&v(&["armeabi", "x86", "mips"])), Some("armeabi"));
+        assert_eq!(
+            choose_abi(&v(&["armeabi-v7a", "arm64-v8a"])),
+            Some("arm64-v8a")
+        );
+        assert!(check_abis(&v(&["x86", "mips"])).is_some());
     }
 
     #[test]

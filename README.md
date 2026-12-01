@@ -65,7 +65,8 @@ decides. Installed apps read the same file.
 | androidx / Material / Compose apps | Not yet: about 1100 missing APIs in a typical androidx app |
 | SQLite, WebView, media, notifications, content providers, fragments | Missing |
 | arm64-v8a native libraries | Interpreted: integer, FP, NEON, JNI, libc, threads. About 140 million instructions/s, so heavy code is slow |
-| armeabi-v7a and x86 libraries; games, OpenGL ES, Vulkan | Not supported |
+| armeabi-v7a and armeabi native libraries | Translated to x86-64: integer, VFP, JNI, libc, threads; no NEON yet |
+| x86 libraries; games, OpenGL ES, Vulkan | Not supported |
 | Google Play Services, Play Integrity, FCM, DRM | Not supported, and no bypass is attempted |
 
 `droine build --report r.json` lists every API an app uses that Droine lacks, before you run it.

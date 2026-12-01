@@ -60,7 +60,9 @@ struct Heap {
     large: HashMap<u32, (u64, u64)>,
 }
 
-const CLASSES: usize = 10; // blocks of 16 .. 8192 bytes, header included
+const CLASSES: usize = 9; // blocks of 32 .. 8192 bytes, header included
+/// Bytes in front of a small block; its last eight hold size and kind.
+const HEAD: u32 = 16;
 const MAGIC: u32 = 0xa320_0000;
 const FREED: u32 = 0xa32f_0000;
 const LARGE: u32 = 0xffff;
@@ -147,33 +149,33 @@ pub fn unmap(a: u32, len: u32) {
 }
 
 fn class(size: u32) -> Option<usize> {
-    let total = size.checked_add(8)?.max(16);
+    let total = size.checked_add(HEAD)?.max(32);
     let k = (32 - (total - 1).leading_zeros()) as usize;
-    (k - 4 < CLASSES).then_some(k - 4)
+    (k - 5 < CLASSES).then_some(k - 5)
 }
 
-/// A heap block of `size` bytes aligned to `align` (at least 8); 0 if memory is exhausted.
+/// A heap block of `size` bytes aligned to `align` (at least 16); 0 if memory is exhausted.
 /// The eight bytes in front of it hold its size and kind.
 pub fn malloc(size: u32, align: u32, zero: bool) -> u32 {
-    let align = align.max(8);
+    let align = align.max(16);
     let mut h = heap();
-    match class(size).filter(|_| align <= 8) {
+    match class(size).filter(|_| align <= 16) {
         Some(k) => {
             if h.lists[k].is_empty() {
-                let bs = 16u32 << k;
+                let bs = 32u32 << k;
                 let slab = h.pages(64 * 1024, PAGE);
                 if slab == 0 {
                     return 0;
                 }
                 for i in (0..64 * 1024 / bs).rev() {
-                    h.lists[k].push(slab as u32 + i * bs + 8);
+                    h.lists[k].push(slab as u32 + i * bs + HEAD);
                 }
             }
             let Some(p) = h.lists[k].pop() else { return 0 };
             write_head(p, size, MAGIC | k as u32);
             if zero {
-                // SAFETY: the block holds 16 << k bytes, header included.
-                unsafe { std::ptr::write_bytes(p as *mut u8, 0, (16usize << k) - 8) };
+                // SAFETY: the block holds 32 << k bytes, header included.
+                unsafe { std::ptr::write_bytes(p as *mut u8, 0, (32usize << k) - HEAD as usize) };
             }
             p
         }

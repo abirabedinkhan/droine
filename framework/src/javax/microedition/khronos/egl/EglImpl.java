@@ -9,7 +9,7 @@ final class EglImpl implements EGL11 {
     static final class Surface extends EGLSurface { Gl.Surf s; }
     static final class Context extends EGLContext {
         Gl.Ctx c;
-        public javax.microedition.khronos.opengles.GL getGL() { return null; }
+        public javax.microedition.khronos.opengles.GL getGL() { return (javax.microedition.khronos.opengles.GL) Gl10.get(); }
     }
     private static final Display DISPLAY = new Display();
     private static final Config CONFIG = new Config();

@@ -108,6 +108,17 @@ try {
         'fields=4.5 3.25', 'fail=boom', 'registered=6 squared is 36', 'eglGetDisplay is not implemented', 'notThere=UnsatisfiedLinkError', 'sync=2199023255553', 'thread=true') {
         Assert ($log -match $want) "native: $want"
     }
+    # The same app with an armeabi-v7a library: the 32-bit ARM engine.
+    & $droine build "$repo/tests/fixtures/nativedemo32.apk" -o $work | Out-Null
+    Assert ($LASTEXITCODE -eq 0) 'build app with armeabi-v7a library'
+    Run "$work/nativedemo32_installer.exe" @('/S')
+    # Only this run's output counts.
+    Remove-Item "$work/root/data/dev.droine.nativedemo/logcat.log" -ErrorAction Ignore
+    $log = App "frame;quit;wait:500" 'dev.droine.nativedemo'
+    foreach ($want in 'OnLoad ok 7', 'add=42', 'many=4252.0', 'from ARM \(32 bits, pi=3.1416\)', 'doubled=\[2, -4, 60\]', 'callbacks=pre81.0',
+        'fields=4.5 3.25', 'fail=boom', 'registered=6 squared is 36', 'eglGetDisplay is not implemented', 'notThere=UnsatisfiedLinkError', 'sync=2199023255553', 'thread=true') {
+        Assert ($log -match $want) "native 32-bit: $want"
+    }
     Write-Host 'e2e passed'
 } finally {
     Remove-Item -Recurse -Force $work -ErrorAction Ignore

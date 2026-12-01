@@ -1,4 +1,4 @@
-//! Variable arguments (AAPCS64), printf and scanf.
+//! Variable arguments (AAPCS64 and AAPCS32), printf and scanf.
 
 use crate::cpu::Cpu;
 use crate::rt::{cbytes, read, write};
@@ -12,6 +12,38 @@ pub struct Va {
     vr: i32,
     /// Register save area for `...` functions.
     _save: Option<Box<([u64; 8], [u128; 8])>>,
+    /// Arguments of 32-bit code instead.
+    w32: Option<W32>,
+}
+
+/// AAPCS32 arguments: words in r0-r3 (`regs` of them saved) followed by memory at `mem`, read
+/// from byte offset `off`. 64-bit values are 8-byte aligned.
+struct W32 {
+    save: [u32; 4],
+    regs: u64,
+    mem: u64,
+    off: u64,
+}
+impl W32 {
+    fn word(&mut self) -> u32 {
+        let o = self.off;
+        self.off += 4;
+        if o < self.regs {
+            self.save[(o / 4) as usize]
+        } else {
+            read(self.mem + o - self.regs)
+        }
+    }
+    fn dword(&mut self) -> u64 {
+        let pos = if self.regs > 0 {
+            self.off
+        } else {
+            self.mem + self.off
+        };
+        self.off += ((pos + 7) & !7) - pos;
+        let lo = self.word() as u64;
+        lo | (self.word() as u64) << 32
+    }
 }
 
 impl Va {
@@ -27,7 +59,63 @@ impl Va {
             gr: fixed as i32 * 8 - 64,
             vr: -128,
             _save: Some(s),
+            w32: None,
         }
+    }
+    /// Arguments of a 32-bit `...` function: `fixed` bytes of named arguments come first in
+    /// r0-r3, then the stack at `sp`.
+    pub fn regs32(r: [u32; 4], sp: u64, fixed: u64) -> Va {
+        Va {
+            stack: 0,
+            gr_top: 0,
+            vr_top: 0,
+            gr: 0,
+            vr: 0,
+            _save: None,
+            w32: Some(W32 {
+                save: r,
+                regs: 16,
+                mem: sp,
+                off: fixed,
+            }),
+        }
+    }
+    /// A 32-bit `va_list`, which points at the next argument.
+    pub fn list32(p: u64) -> Va {
+        Va {
+            stack: 0,
+            gr_top: 0,
+            vr_top: 0,
+            gr: 0,
+            vr: 0,
+            _save: None,
+            w32: Some(W32 {
+                save: [0; 4],
+                regs: 0,
+                mem: p,
+                off: 0,
+            }),
+        }
+    }
+    /// Size of `long`, `size_t` and pointers.
+    pub fn long(&self) -> usize {
+        if self.w32.is_some() {
+            4
+        } else {
+            8
+        }
+    }
+    /// Next integer of `size` bytes (64-bit code passes all of them in 8).
+    pub fn sized(&mut self, size: usize) -> u64 {
+        match &mut self.w32 {
+            Some(w) if size == 8 => w.dword(),
+            Some(w) => w.word() as u64,
+            None => self.int(),
+        }
+    }
+    /// Where a 32-bit `va_list` stands after the arguments read so far.
+    pub fn next32(&self) -> u64 {
+        self.w32.as_ref().map_or(0, |w| w.mem + w.off - w.regs)
     }
     /// An existing `va_list`.
     pub fn list(p: u64) -> Va {
@@ -38,6 +126,7 @@ impl Va {
             gr: read(p + 24),
             vr: read(p + 28),
             _save: None,
+            w32: None,
         }
     }
     fn stacked(&mut self) -> u64 {
@@ -47,6 +136,9 @@ impl Va {
     }
     /// Next integer or pointer.
     pub fn int(&mut self) -> u64 {
+        if let Some(w) = &mut self.w32 {
+            return w.word() as u64;
+        }
         if self.gr < 0 {
             let a = self.gr_top.wrapping_add(self.gr as i64 as u64);
             self.gr += 8;
@@ -57,6 +149,9 @@ impl Va {
     }
     /// Next double.
     pub fn f64(&mut self) -> f64 {
+        if let Some(w) = &mut self.w32 {
+            return f64::from_bits(w.dword());
+        }
         if self.vr < 0 {
             let a = self.vr_top.wrapping_add(self.vr as i64 as u64);
             self.vr += 16;
@@ -67,6 +162,9 @@ impl Va {
     }
     /// Next long double, converted from binary128.
     fn quad(&mut self) -> f64 {
+        if self.w32.is_some() {
+            return self.f64();
+        }
         let b: u128 = if self.vr < 0 {
             let a = self.vr_top.wrapping_add(self.vr as i64 as u64);
             self.vr += 16;
@@ -202,11 +300,16 @@ pub fn printf(f: &[u8], va: &mut Va) -> Vec<u8> {
             prec = (p >= 0).then_some(p.min(1 << 20) as usize);
         }
         // Size in bytes of an integer argument.
-        let (mut size, mut long_double) = (4, false);
+        let (mut size, mut long_double, mut ls) = (4, false, 0);
         while let Some(c) = f.get(i) {
             match c {
                 b'h' => size = if size == 2 { 1 } else { 2 },
-                b'l' | b'j' | b'z' | b't' | b'q' => size = 8,
+                b'l' => {
+                    ls += 1;
+                    size = if ls >= 2 { 8 } else { va.long() };
+                }
+                b'z' | b't' => size = va.long(),
+                b'j' | b'q' => size = 8,
                 b'L' => long_double = true,
                 _ => break,
             }
@@ -264,7 +367,7 @@ pub fn printf(f: &[u8], va: &mut Va) -> Vec<u8> {
                 (String::new(), s, false)
             }
             b'd' | b'i' => {
-                let v = va.int();
+                let v = va.sized(size);
                 let v = match size {
                     1 => v as i8 as i64,
                     2 => v as i16 as i64,
@@ -275,7 +378,7 @@ pub fn printf(f: &[u8], va: &mut Va) -> Vec<u8> {
                 (sign_of(v < 0).into(), d, prec.is_none())
             }
             b'u' | b'x' | b'X' | b'o' => {
-                let v = va.int();
+                let v = va.sized(size);
                 let v = match size {
                     1 => v as u8 as u64,
                     2 => v as u16 as u64,
@@ -390,11 +493,18 @@ pub fn scanf(s: &[u8], f: &[u8], va: &mut Va) -> i32 {
             .ok()
             .and_then(|w| w.parse().ok())
             .unwrap_or(usize::MAX);
-        let mut size = 4;
+        let (mut size, mut wide_float, mut ls) = (4, false, 0);
         while let Some(c) = f.get(i) {
             match c {
                 b'h' => size = if size == 2 { 1 } else { 2 },
-                b'l' | b'j' | b'z' | b't' | b'q' => size = 8,
+                b'l' => {
+                    wide_float = true;
+                    ls += 1;
+                    size = if ls >= 2 { 8 } else { va.long() };
+                }
+                b'L' => wide_float = true,
+                b'z' | b't' => size = va.long(),
+                b'j' | b'q' => size = 8,
                 _ => break,
             }
             i += 1;
@@ -432,7 +542,7 @@ pub fn scanf(s: &[u8], f: &[u8], va: &mut Va) -> i32 {
                 };
                 let (v, used) = parse_int(rest, base);
                 if used > 0 && !skip {
-                    let sz = if conv == b'p' { 8 } else { size };
+                    let sz = if conv == b'p' { va.long() } else { size };
                     write(va.int(), &(v as i64).to_le_bytes()[..sz]);
                 }
                 used
@@ -441,7 +551,7 @@ pub fn scanf(s: &[u8], f: &[u8], va: &mut Va) -> i32 {
                 let (v, used) = parse_float(rest);
                 if used > 0 && !skip {
                     let a = va.int();
-                    if size == 8 {
+                    if wide_float {
                         write(a, &v.to_le_bytes());
                     } else {
                         write(a, &(v as f32).to_le_bytes());

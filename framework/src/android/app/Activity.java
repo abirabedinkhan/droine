@@ -72,7 +72,7 @@ public class Activity extends ContextThemeWrapper implements LayoutInflater.Fact
         barChecked = true;
         if (noTitle || !getTheme().wantsActionBar()) return;
         bar = new ActionBar(this);
-        window.setBar(bar.bar, (int) (56 * getResources().getDisplayMetrics().density));
+        window.setBar(bar.root, -2);
     }
     public ActionBar getActionBar() { initBar(); return bar; }
     public MenuInflater getMenuInflater() { return new MenuInflater(this); }

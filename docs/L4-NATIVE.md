@@ -1,6 +1,7 @@
 # L4: `droine-native`
 
-**Purpose.** Run an app's `arm64-v8a` libraries on x86-64 Windows.
+**Purpose.** Run an app's `arm64-v8a` libraries on x86-64 Windows, and its `armeabi-v7a` or
+`armeabi` libraries when it ships no `arm64-v8a` ones (see *32-bit ARM* below).
 **Replaces in AOSP.** `bionic/linker`, bionic libc, libm, libdl, liblog, ART's JNI entry points.
 **Inputs/Outputs.** Shared objects and Java calls in; results, callbacks and log lines out.
 
@@ -45,6 +46,47 @@ identical results; the native fixture app covers JNI end to end.
 - Several functions accept calls without effect: signals, scheduling, affinity, `mprotect`,
   `getenv`/`setenv`, exit handlers, stream buffering, `fcntl`, `chmod`.
 - No EGL, OpenGL ES, Vulkan, audio or media libraries, so games do not run.
-- armeabi-v7a, x86 and x86_64 libraries.
+- x86, x86_64 and MIPS libraries.
+
+## 32-bit ARM (`a32`)
+
+**Choice.** `choose_abi` takes `arm64-v8a`, else `armeabi-v7a`, else `armeabi`. A process runs
+libraries of one width, as on Android; loading the other kind fails with a message saying so.
+
+**Memory.** Guest pointers are host pointers here too, so everything a 32-bit guest can address
+lies below 4 GiB: `a32::mem` reserves regions there (from the top down, leaving low addresses to
+the JVM's compressed heap), with a page allocator and a size-class heap. Once a 32-bit library
+is loaded, `rt::malloc` and `rt::map` allocate from it as well, so host functions shared with
+64-bit guests hand out addresses 32-bit code can hold. Host functions are reached through a
+reserved, never-committed range of hook addresses; the kernel's user helpers at `0xffff0fa0` and
+up (used by ARMv5 code) are served too.
+
+**Execution.** `a32::cpu` and `a32::thumb` interpret ARMv7-A user code: A32, 16-bit Thumb and
+Thumb-2, IT blocks, multiplies and divides, parallel and saturating arithmetic, exclusives, and
+VFPv3 (`a32::vfp`). `a32::jit` translates blocks into x86-64 like the AArch64 JIT: state stays in
+`Cpu32`, blocks are keyed by address and instruction set and chain directly, and any instruction
+without a translation runs in the interpreter, after which the block ends if that instruction
+branched or opened an IT block. IT blocks always run in the interpreter. `DROINE_JIT=0` turns
+translation off. On the development machine a 64-bit arithmetic loop runs about 65 million
+iterations/s as Thumb-2 and 85 million as A32, against 4 and 5 million interpreted.
+
+**Loader.** `a32::elf`: REL and RELA, Android packed and RELR relocations, `DT_INIT` and init
+arrays; dependencies from the app's `lib` folder.
+
+**System libraries.** `a32::libc` follows bionic's ILP32 ABI with soft-float calls (`armeabi-v7a`
+passes floating-point arguments in core registers). Functions whose arguments are only integers
+and pointers run Droine's 64-bit implementations (`via`); those that depend on `long`, structure
+layouts (`stat`, `timespec`, `iovec`, pthread types), variable arguments, doubles or callbacks
+are written for 32 bits, as are the ARM EABI helpers (`__aeabi_*`).
+
+**JNI.** References and member ids of the JVM are 64-bit values, so 32-bit code holds handles:
+local ones live in a per-thread table released when the native method returns (and by
+`PopLocalFrame`), global and weak ones in a process table, and member ids are interned. Calls
+are translated to their 64-bit form and served by `jni::call`; strings and array elements the
+JVM hands out are copied below 4 GiB and copied back on release.
+
+**Known gaps (32-bit).** NEON (Advanced SIMD), half-precision conversions, ELF TLS relocations,
+C++ exception unwinding (`__aeabi_unwind_cpp_pr*`), `GetDirectBufferAddress` of buffers the JVM
+allocated above 4 GiB, and system calls through `svc` other than the few listed in `syscall`.
 
 **References.** Arm ARM (DDI 0487), AAPCS64 (IHI 0055), ELF for AArch64 (IHI 0056), JNI specification.

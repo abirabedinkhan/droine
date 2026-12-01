@@ -15,9 +15,9 @@ use std::ffi::c_void;
 use std::sync::{Mutex, OnceLock};
 
 type R = Result<(), Trap>;
-const FUNCTIONS: usize = 235;
+pub(crate) const FUNCTIONS: usize = 235;
 /// Extra hook numbers for the invocation interface.
-const VM_AT: usize = 300;
+pub(crate) const VM_AT: usize = 300;
 
 thread_local! {
     static ENV: Cell<*mut sys::JNIEnv> = const { Cell::new(std::ptr::null_mut()) };
@@ -49,7 +49,7 @@ fn table(n: usize, at: usize, null: usize) -> u64 {
     p
 }
 
-fn sigs() -> &'static Mutex<HashMap<u64, String>> {
+pub(crate) fn sigs() -> &'static Mutex<HashMap<u64, String>> {
     static S: OnceLock<Mutex<HashMap<u64, String>>> = OnceLock::new();
     S.get_or_init(Default::default)
 }
@@ -58,7 +58,7 @@ fn loaders() -> &'static Mutex<std::collections::HashSet<u64>> {
     static S: OnceLock<Mutex<std::collections::HashSet<u64>>> = OnceLock::new();
     S.get_or_init(Default::default)
 }
-fn natives() -> &'static Mutex<HashMap<String, u64>> {
+pub(crate) fn natives() -> &'static Mutex<HashMap<String, u64>> {
     static S: OnceLock<Mutex<HashMap<String, u64>>> = OnceLock::new();
     S.get_or_init(Default::default)
 }
@@ -71,7 +71,7 @@ pub fn registered(key: &str) -> Option<u64> {
         .copied()
 }
 
-fn env() -> Result<*mut sys::JNIEnv, Trap> {
+pub(crate) fn env() -> Result<*mut sys::JNIEnv, Trap> {
     let e = ENV.with(Cell::get);
     if e.is_null() {
         return Err(Trap::Abort(
@@ -81,14 +81,14 @@ fn env() -> Result<*mut sys::JNIEnv, Trap> {
     Ok(e)
 }
 /// Host function `i` of the JNI table.
-fn host(i: usize) -> Result<*const c_void, Trap> {
+pub(crate) fn host(i: usize) -> Result<*const c_void, Trap> {
     let e = env()?;
     // SAFETY: a JNIEnv points to a table of at least FUNCTIONS pointers.
     Ok(unsafe { *(*e as *const *const c_void).add(i) })
 }
 type Fwd = unsafe extern "system" fn(*mut sys::JNIEnv, u64, u64, u64, u64, u64) -> u64;
 /// Calls host function `i` with integer arguments. Surplus arguments are ignored by the callee.
-fn forward(i: usize, x: [u64; 5]) -> Result<u64, Trap> {
+pub(crate) fn forward(i: usize, x: [u64; 5]) -> Result<u64, Trap> {
     let f = host(i)?;
     // SAFETY: the function takes at most five further integer or pointer arguments; under the
     // host convention passing more is harmless. Guest pointers are valid host pointers.
@@ -99,7 +99,7 @@ fn forward(i: usize, x: [u64; 5]) -> Result<u64, Trap> {
 }
 
 /// Parameter type characters of a method signature; references become `L`.
-fn params(sig: &str) -> Vec<u8> {
+pub(crate) fn params(sig: &str) -> Vec<u8> {
     let b = sig.as_bytes();
     let (mut i, mut v) = (1, vec![]);
     while i < b.len() && b[i] != b')' {
@@ -208,6 +208,10 @@ pub(crate) fn java<'a, T>(
         let _ = e.exception_clear();
     }
     r
+}
+/// True if this thread has a JNI environment.
+pub(crate) fn attached() -> bool {
+    !ENV.with(Cell::get).is_null()
 }
 /// True if the app holds the microphone permission.
 pub fn microphone_allowed() -> bool {
@@ -510,7 +514,7 @@ fn register(cls: u64, list: u64, n: u64) -> Result<u64, Trap> {
     }
     Ok(0)
 }
-fn class_name(cls: u64) -> Result<String, Trap> {
+pub(crate) fn class_name(cls: u64) -> Result<String, Trap> {
     let e = env()?;
     // SAFETY: `e` is this thread's JNIEnv and `cls` a class reference from the guest.
     unsafe {
@@ -555,7 +559,7 @@ fn vm_call(c: &mut Cpu, i: usize) -> R {
     };
     Ok(())
 }
-fn attach() -> bool {
+pub(crate) fn attach() -> bool {
     if !ENV.with(Cell::get).is_null() {
         return true;
     }
@@ -605,6 +609,9 @@ pub fn leave(prev: *mut sys::JNIEnv) {
 
 /// Calls `JNI_OnLoad` of a module if present.
 pub fn on_load(m: &crate::elf::Module) -> R {
+    if m.arm32 {
+        return crate::a32::jni::on_load(m);
+    }
     if let Some(f) = m.syms.get("JNI_OnLoad") {
         rt::cpu().call(*f, &[vm_block(), 0])?;
     }
@@ -640,6 +647,9 @@ pub fn mangle(class: &str, name: &str, sig: &str, long: bool) -> String {
 /// Calls a native method. `prims` and `refs` hold the arguments in order of their kind; `sig` is
 /// the method signature. Returns the raw result bits.
 pub fn invoke(f: u64, sig: &str, this: u64, prims: &[i64], refs: &[u64]) -> Result<u64, Trap> {
+    if crate::a32::active() {
+        return crate::a32::jni::invoke(f as u32, sig, this, prims, refs);
+    }
     let mut c = rt::cpu();
     c.x[0] = env_block();
     c.x[1] = this;

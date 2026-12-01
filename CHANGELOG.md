@@ -1,6 +1,9 @@
 # Changelog
 
 ## Unreleased
+- Added: 32-bit ARM native libraries (armeabi-v7a, armeabi), used when an app ships no arm64-v8a ones: A32, Thumb-2 and VFP code is translated into x86-64 (with an interpreter for what is not), memory for 32-bit code lives below 4 GiB, and bionic's ILP32 libc and JNI are served through handles. NEON is not implemented yet. CPU-Z, which ships only armeabi, x86 and MIPS libraries, runs.
+- Added: `ActionBar` navigation tabs; `GLSurfaceView` and `EGLContext.getGL()` give a `GL10` whose calls OpenGL ES 2 shares go to `GLES20` (fixed-function calls throw); `Build.SUPPORTED_32_BIT_ABIS` lists the 32-bit ARM ABIs.
+- Fixed: `RandomAccessFile` of apps opens `/proc` and `/sys` files and Android paths as the other file classes do; CPU-Z divided by a total RAM of zero.
 - Fixed: `AudioManager.getPlaybackOffloadSupport` is static and `SubscriptionManager.getSubscriptionIds` is not, as on Android; ExoPlayer in imo threw `IncompatibleClassChangeError` when it played audio.
 - Fixed: `BitmapFactory` reads a file's header before the rest and returns null for anything that is not an image, as on Android; imo's gallery scan read a 2.7 GB video into memory and ran out.
 - Fixed: the platform theme names its widget styles (`android:radioButtonStyle` and others), so AppCompat themes resolve them; Material components fell back to styles that demand a Material theme and threw (Instagram).

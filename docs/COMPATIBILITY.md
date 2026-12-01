@@ -8,7 +8,7 @@
 | `java.*`, `javax.*` | Implemented | OpenJDK 21, modules in L2; calls into these are not checked by the report |
 | `android.app.Activity`, `Application` | Partial | Full lifecycle, results, recreate, one task. `setRequestedOrientation`, transitions: Stub |
 | `android.app.Dialog`, `AlertDialog` | Partial | Buttons, lists, views; `setIcon`: Stub |
-| `android.app.ActionBar`, menus | Partial | Titles, actions, overflow; no tabs, `Toolbar` missing |
+| `android.app.ActionBar`, menus | Partial | Titles, actions, overflow, navigation tabs; list navigation shows nothing; `Toolbar` missing |
 | `android.app.Service` | Partial | Started and bound, in process |
 | Fragments, `PendingIntent`, notifications, alarms, jobs | Missing | |
 | `android.content.Intent`, `Bundle`, `Parcel`, `Uri` | Implemented | Parcel follows AOSP's layout for primitives, strings and arrays; not verified byte for byte |
@@ -33,9 +33,10 @@
 | `android.database.sqlite` | Partial | Bundled SQLite, one connection per database, cursors read in full |
 | WebView, media, camera, sensors, location | Missing | |
 | `com.google.android.gms` | Missing | The stub package from the brief is not written |
-| JNI, NDK libc/libm/libdl/liblog, AAsset | Partial | arm64-v8a only, interpreted; the build report lists missing native functions |
+| JNI, NDK libc/libm/libdl/liblog, AAsset | Partial | arm64-v8a, armeabi-v7a and armeabi; the build report lists missing native functions |
 | OpenGL ES, EGL, Vulkan, OpenSL ES, AAudio, NDK media, ANativeWindow, bitmaps | Missing | |
-| armeabi-v7a, x86, x86_64 libraries | Missing | Build stops if no arm64-v8a is present |
+| armeabi-v7a, armeabi libraries | Partial | Used when an app ships no arm64-v8a: A32, Thumb-2 and VFP translated to x86-64; NEON missing; ELF TLS missing |
+| x86, x86_64, MIPS libraries | Missing | Build stops if no ARM library is present |
 
 Generated `...Manager` methods, tracing and traffic statistics log once and answer with an empty result;
 generated builder options are ignored (all Stub). Other classes and members not listed exist as generated stubs: they link, log, and throw `UnsupportedError`.

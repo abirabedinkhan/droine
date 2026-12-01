@@ -4,7 +4,7 @@
 |---|---|
 | Unit and property tests | `cargo test --workspace` |
 | Translator execution test | same, after `cargo xtask runtime` (otherwise it skips execution) |
-| ARM64 differential test | `rustup target add aarch64-linux-android`, `cargo xtask guest`, `cargo test --release -p droine-native` |
+| ARM64 and 32-bit ARM differential tests | `rustup target add aarch64-linux-android armv7-linux-androideabi`, `cargo xtask guest`, `cargo test --release -p droine-native` |
 | Rebuild fixtures | `cargo xtask fixtures` |
 | End to end | `cargo xtask dist` then `pwsh tests/e2e/run.ps1` (`-Bless` updates the golden image) |
 
@@ -17,7 +17,10 @@ temporary folder and the registry is not touched.
 `D8 --min-api 34 --no-desugaring`, so that `invoke-custom` and `invoke-polymorphic` survive.
 
 The differential test compiles `tests/native/kernels.rs` for the host and for AArch64 at two
-optimisation levels and requires identical results. If a running app locks `.tools/home`, set
+optimisation levels and requires identical results. `differential32` does the same for ARMv7 as
+Thumb-2 (`-O3`, `-O0`) and as A32 (`-O3`), in a process of its own. The end-to-end run drives the
+native fixture twice: with its arm64-v8a library and, as `nativedemo32.apk`, with an armeabi-v7a
+build of the same code. If a running app locks `.tools/home`, set
 `DROINE_DIST` to another folder.
 
 ## Baseline (12 threads, Windows 11, release build)

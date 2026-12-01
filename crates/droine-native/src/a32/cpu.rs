@@ -125,11 +125,6 @@ impl Op {
             And, Eor, Sub, Rsb, Add, Adc, Sbc, Rsc, Tst, Teq, Cmp, Cmn, Orr, Mov, Bic, Mvn,
         ][op as usize & 15]
     }
-    /// Arithmetic rather than logical flags.
-    pub(crate) fn arith(self) -> bool {
-        use Op::*;
-        matches!(self, Sub | Rsb | Add | Adc | Sbc | Rsc | Cmp | Cmn)
-    }
     pub(crate) fn writes(self) -> bool {
         !matches!(self, Op::Tst | Op::Teq | Op::Cmp | Op::Cmn)
     }
@@ -217,7 +212,12 @@ impl Cpu32 {
     }
     pub(crate) fn set_apsr(&mut self, v: u32, flags: bool, ge: bool) {
         if flags {
-            self.nzcv = [v >> 31 != 0, v >> 30 & 1 != 0, v >> 29 & 1 != 0, v >> 28 & 1 != 0];
+            self.nzcv = [
+                v >> 31 != 0,
+                v >> 30 & 1 != 0,
+                v >> 29 & 1 != 0,
+                v >> 28 & 1 != 0,
+            ];
             self.q = v >> 27 & 1 != 0;
         }
         if ge {
@@ -317,14 +317,21 @@ impl Cpu32 {
     }
 
     /// LDM/STM: `list` of registers at `start`, ascending.
-    pub(crate) fn block(&mut self, load: bool, rn: u32, list: u32, start: u32, wb: Option<u32>) -> R {
+    pub(crate) fn block(
+        &mut self,
+        load: bool,
+        rn: u32,
+        list: u32,
+        start: u32,
+        wb: Option<u32>,
+    ) -> R {
         let mut a = start;
         let base_in_list = list >> rn & 1 != 0;
         if load {
             let mut vals = [0u32; 16];
-            for i in 0..16 {
+            for (i, v) in vals.iter_mut().enumerate() {
                 if list >> i & 1 != 0 {
-                    vals[i] = self.ld(a, 4)?;
+                    *v = self.ld(a, 4)?;
                     a = a.wrapping_add(4);
                 }
             }
@@ -382,7 +389,15 @@ impl Cpu32 {
     }
 
     /// LDRD/STRD.
-    pub(crate) fn dual(&mut self, load: bool, rt: u32, rt2: u32, rn: u32, addr: u32, wb: Option<u32>) -> R {
+    pub(crate) fn dual(
+        &mut self,
+        load: bool,
+        rt: u32,
+        rt2: u32,
+        rn: u32,
+        addr: u32,
+        wb: Option<u32>,
+    ) -> R {
         if load {
             let (a, b) = (self.ld(addr, 4)?, self.ld(addr.wrapping_add(4), 4)?);
             if let Some(w) = wb {
@@ -467,7 +482,11 @@ impl Cpu32 {
         }
     }
     pub(crate) fn usat(v: i64, n: u32) -> (u32, bool) {
-        let hi = if n == 32 { u32::MAX as i64 } else { (1i64 << n) - 1 };
+        let hi = if n == 32 {
+            u32::MAX as i64
+        } else {
+            (1i64 << n) - 1
+        };
         if v < 0 {
             (0, true)
         } else if v > hi {
@@ -520,7 +539,13 @@ impl Cpu32 {
             let s = if add { x + y } else { x - y };
             let r = match mode {
                 1 => {
-                    let set = if signed { s >= 0 } else if add { s >= 1 << w } else { s >= 0 };
+                    let set = if signed {
+                        s >= 0
+                    } else if add {
+                        s >= 1 << w
+                    } else {
+                        s >= 0
+                    };
                     if set {
                         ge |= if w == 8 { 1 << i } else { 3 << (2 * i) };
                     }
@@ -671,7 +696,14 @@ impl Cpu32 {
                         shift_c(self.rr(rm), ty, n, self.c())
                     }
                 };
-                self.dp(Op::a32(bits(w, 21, 4)), w >> 20 & 1 != 0, rd, self.rr(rn), b, sc);
+                self.dp(
+                    Op::a32(bits(w, 21, 4)),
+                    w >> 20 & 1 != 0,
+                    rd,
+                    self.rr(rn),
+                    b,
+                    sc,
+                );
                 Ok(())
             }
             1 => {
@@ -699,7 +731,14 @@ impl Cpu32 {
                 let rot = bits(w, 8, 4) * 2;
                 let b = (w & 0xff).rotate_right(rot);
                 let sc = if rot == 0 { self.c() } else { b >> 31 != 0 };
-                self.dp(Op::a32(bits(w, 21, 4)), w >> 20 & 1 != 0, rd, self.rr(rn), b, sc);
+                self.dp(
+                    Op::a32(bits(w, 21, 4)),
+                    w >> 20 & 1 != 0,
+                    rd,
+                    self.rr(rn),
+                    b,
+                    sc,
+                );
                 Ok(())
             }
             2 | 3 => {
@@ -720,7 +759,11 @@ impl Cpu32 {
                     w >> 20 & 1 != 0,
                 );
                 let base = self.rr(rn);
-                let oa = if u { base.wrapping_add(off) } else { base.wrapping_sub(off) };
+                let oa = if u {
+                    base.wrapping_add(off)
+                } else {
+                    base.wrapping_sub(off)
+                };
                 let addr = if p { oa } else { base };
                 let wb = (!p || wbit).then_some(oa);
                 self.single(l, if b { 1 } else { 4 }, false, rd, rn, addr, wb)
@@ -741,7 +784,13 @@ impl Cpu32 {
                     (false, false) => base.wrapping_sub(4 * n).wrapping_add(4),
                     (true, false) => base.wrapping_sub(4 * n),
                 };
-                let wb = wbit.then(|| if u { base.wrapping_add(4 * n) } else { base.wrapping_sub(4 * n) });
+                let wb = wbit.then(|| {
+                    if u {
+                        base.wrapping_add(4 * n)
+                    } else {
+                        base.wrapping_sub(4 * n)
+                    }
+                });
                 self.block(l, rn, list, start, wb)
             }
             5 => {
@@ -814,9 +863,17 @@ impl Cpu32 {
             w >> 21 & 1 != 0,
             w >> 20 & 1 != 0,
         );
-        let off = if i { bits(w, 8, 4) << 4 | (w & 15) } else { self.rr(rm) };
+        let off = if i {
+            bits(w, 8, 4) << 4 | (w & 15)
+        } else {
+            self.rr(rm)
+        };
         let base = self.rr(rn);
-        let oa = if u { base.wrapping_add(off) } else { base.wrapping_sub(off) };
+        let oa = if u {
+            base.wrapping_add(off)
+        } else {
+            base.wrapping_sub(off)
+        };
         let addr = if p { oa } else { base };
         let wb = (!p || wbit).then_some(oa);
         match (bits(w, 5, 2), l) {
@@ -924,7 +981,8 @@ impl Cpu32 {
                     }
                 }
                 2 => {
-                    let acc = ((self.r[rd as usize] as u64) << 32 | self.r[ra as usize] as u64) as i64;
+                    let acc =
+                        ((self.r[rd as usize] as u64) << 32 | self.r[ra as usize] as u64) as i64;
                     let v = acc.wrapping_add(Self::half(n, x) * Self::half(m, y));
                     self.r[ra as usize] = v as u32;
                     self.r[rd as usize] = (v >> 32) as u32;
@@ -968,7 +1026,10 @@ impl Cpu32 {
                 self.r[rd as usize] = v;
                 Ok(())
             }
-            7 if op == 1 => Err(Trap::Abort(format!("breakpoint (bkpt {:#x})", bits(w, 8, 12) << 4 | (w & 15)))),
+            7 if op == 1 => Err(Trap::Abort(format!(
+                "breakpoint (bkpt {:#x})",
+                bits(w, 8, 12) << 4 | (w & 15)
+            ))),
             _ => self.undef(w),
         }
     }
@@ -1076,7 +1137,7 @@ impl Cpu32 {
             let (n, m) = (self.rr(rn), self.rr(rm));
             let x = w >> 5 & 1 != 0;
             match (op1 & 7, bits(w, 5, 3)) {
-                (0, 0 | 1 | 2 | 3) => {
+                (0, 0..=3) => {
                     let (p1, p2) = self.dual_mul(n, m, x, w >> 6 & 1 != 0);
                     let mut s = p1 + p2;
                     if ra != 15 {
@@ -1092,9 +1153,10 @@ impl Cpu32 {
                     self.r[rd as usize] = if b == 0 { 0 } else { a.wrapping_div(b) as u32 };
                 }
                 (3, 0) => self.r[rd as usize] = n.checked_div(m).unwrap_or(0),
-                (4, 0 | 1 | 2 | 3) => {
+                (4, 0..=3) => {
                     let (p1, p2) = self.dual_mul(n, m, x, w >> 6 & 1 != 0);
-                    let acc = ((self.r[rd as usize] as u64) << 32 | self.r[ra as usize] as u64) as i64;
+                    let acc =
+                        ((self.r[rd as usize] as u64) << 32 | self.r[ra as usize] as u64) as i64;
                     let v = acc.wrapping_add(p1 + p2);
                     self.r[ra as usize] = v as u32;
                     self.r[rd as usize] = (v >> 32) as u32;
@@ -1102,8 +1164,16 @@ impl Cpu32 {
                 (5, 0 | 1 | 6 | 7) => {
                     let r = w >> 5 & 1 != 0;
                     let p = (n as i32 as i64) * (m as i32 as i64);
-                    let acc = if ra == 15 { 0 } else { (self.rr(ra) as i64) << 32 };
-                    let mut v = if w >> 6 & 1 != 0 { acc.wrapping_sub(p) } else { acc.wrapping_add(p) };
+                    let acc = if ra == 15 {
+                        0
+                    } else {
+                        (self.rr(ra) as i64) << 32
+                    };
+                    let mut v = if w >> 6 & 1 != 0 {
+                        acc.wrapping_sub(p)
+                    } else {
+                        acc.wrapping_add(p)
+                    };
                     if r {
                         v = v.wrapping_add(0x8000_0000);
                     }
@@ -1128,14 +1198,26 @@ impl Cpu32 {
                 let (lsb, wm1) = (bits(w, 7, 5), bits(w, 16, 5));
                 let v = self.rr(rm) >> lsb;
                 let width = wm1 + 1;
-                let r = if width >= 32 { v } else { v & ((1 << width) - 1) };
-                self.r[rd as usize] = if op1 & 4 == 0 { sx(r, width.min(32)) } else { r };
+                let r = if width >= 32 {
+                    v
+                } else {
+                    v & ((1 << width) - 1)
+                };
+                self.r[rd as usize] = if op1 & 4 == 0 {
+                    sx(r, width.min(32))
+                } else {
+                    r
+                };
             }
             (0x7c | 0x7d, 1) => {
                 let (lsb, msb) = (bits(w, 7, 5), bits(w, 16, 5));
                 if msb >= lsb {
                     let width = msb - lsb + 1;
-                    let mask = (if width >= 32 { u32::MAX } else { (1 << width) - 1 }) << lsb;
+                    let mask = (if width >= 32 {
+                        u32::MAX
+                    } else {
+                        (1 << width) - 1
+                    }) << lsb;
                     let src = if rm == 15 { 0 } else { self.rr(rm) << lsb };
                     self.r[rd as usize] = self.r[rd as usize] & !mask | src & mask;
                 }

@@ -8,8 +8,8 @@ type Env = *mut *const P;
 extern "C" {
     fn __android_log_print(prio: i32, tag: *const c_char, fmt: *const c_char, ...) -> i32;
     fn snprintf(b: *mut c_char, n: usize, f: *const c_char, ...) -> i32;
-    fn pthread_create(t: *mut u64, a: P, f: extern "C" fn(P) -> P, arg: P) -> i32;
-    fn pthread_detach(t: u64) -> i32;
+    fn pthread_create(t: *mut usize, a: P, f: extern "C" fn(P) -> P, arg: P) -> i32;
+    fn pthread_detach(t: usize) -> i32;
     fn eglGetDisplay(d: P) -> P;
     fn abort() -> !;
 }
@@ -29,6 +29,11 @@ macro_rules! vari {
         f($e, $o, $m $(, $a)*)
     }};
 }
+#[cfg(target_arch = "aarch64")]
+const ARCH: &[u8] = b"ARM64\0";
+#[cfg(not(target_arch = "aarch64"))]
+const ARCH: &[u8] = b"ARM\0";
+
 const fn c(s: &'static [u8]) -> *const c_char {
     s.as_ptr() as *const c_char
 }
@@ -58,7 +63,7 @@ pub unsafe extern "C" fn Java_dev_droine_nativedemo_MainActivity_hello(e: Env, _
     let t = jni!(e, 169, fn(P, P) -> *const c_char, s, core::ptr::null_mut());
     let mut b = [0u8; 128];
     let p = b.as_mut_ptr() as *mut c_char;
-    snprintf(p, 128, c(b"Hello %s from %s (%d bits, pi=%.4f)\0"), t, c(b"ARM64\0"), 64i32, 3.14159265f64);
+    snprintf(p, 128, c(b"Hello %s from %s (%d bits, pi=%.4f)\0"), t, c(ARCH), usize::BITS as i32, 3.14159265f64);
     jni!(e, 170, fn(P, *const c_char), s, t);
     string(e, p)
 }

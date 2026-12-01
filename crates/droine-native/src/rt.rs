@@ -115,6 +115,10 @@ pub fn cstr(a: u64) -> String {
 
 /// Allocates zeroed memory that stays until [`unmap`].
 pub fn map(size: usize, align: usize) -> u64 {
+    if crate::a32::active() {
+        return crate::a32::mem::map(size.min(u32::MAX as usize) as u32, align.max(4096) as u32)
+            as u64;
+    }
     let Ok(l) = Layout::from_size_align(size.max(1), align) else {
         return 0;
     };
@@ -123,6 +127,12 @@ pub fn map(size: usize, align: usize) -> u64 {
 }
 /// Frees memory obtained with the same size and alignment.
 pub fn unmap(a: u64, size: usize, align: usize) {
+    if crate::a32::active() {
+        if a < 1 << 32 {
+            crate::a32::mem::unmap(a as u32, size as u32);
+        }
+        return;
+    }
     if let Ok(l) = Layout::from_size_align(size.max(1), align) {
         // SAFETY: the caller passes back what `map` returned.
         unsafe { dealloc(a as *mut u8, l) }
@@ -133,6 +143,12 @@ const HEAD: usize = 16;
 
 /// Allocates a block. A header in front holds the size and alignment.
 pub fn malloc(size: usize, align: usize, zero: bool) -> u64 {
+    if crate::a32::active() {
+        let Ok(size) = u32::try_from(size) else {
+            return 0;
+        };
+        return crate::a32::mem::malloc(size, align.max(16) as u32, zero) as u64;
+    }
     let align = align.max(16);
     let Some(total) = size.checked_add(align) else {
         return 0;
@@ -166,11 +182,21 @@ fn head(p: u64) -> Option<(usize, usize)> {
 }
 /// Size of a block from [`malloc`]; 0 for other pointers.
 pub fn msize(p: u64) -> usize {
+    if crate::a32::active() {
+        return if p < 1 << 32 {
+            crate::a32::mem::msize(p as u32) as usize
+        } else {
+            0
+        };
+    }
     head(p).map_or(0, |h| h.0)
 }
 /// Frees a block. False when `p` is not a live block (freed already, or never allocated by
 /// [`malloc`]); nothing is freed then.
 pub fn free(p: u64) -> bool {
+    if crate::a32::active() {
+        return p < 1 << 32 && crate::a32::mem::free(p as u32);
+    }
     if p == 0 {
         return true;
     }
@@ -183,6 +209,9 @@ pub fn free(p: u64) -> bool {
 }
 /// Resizes a block.
 pub fn realloc(p: u64, size: usize) -> u64 {
+    if crate::a32::active() {
+        return crate::a32::mem::realloc(p as u32, size.min(u32::MAX as usize) as u32) as u64;
+    }
     if p == 0 {
         return malloc(size, 16, false);
     }

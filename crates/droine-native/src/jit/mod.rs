@@ -9,8 +9,8 @@
 //! Code memory is never freed: a flush only forgets translations and unlinks blocks, since
 //! another thread may still be running in them.
 
-mod emit;
-mod x64;
+pub(crate) mod emit;
+pub(crate) mod x64;
 
 use crate::cpu::{Cpu, Trap};
 use std::cell::{Cell, RefCell};
@@ -46,7 +46,7 @@ struct Code {
     links: Vec<(usize, u32)>,
 }
 
-fn alloc(n: usize) -> Option<usize> {
+pub(crate) fn alloc(n: usize) -> Option<usize> {
     #[cfg(windows)]
     {
         use windows_sys::Win32::System::Memory::{
@@ -212,6 +212,7 @@ pub fn flush() {
 }
 /// Called when memory is unmapped: forgets translations if code lay there.
 pub fn unmapped(at: u64, len: u64) {
+    crate::a32::jit_unmapped(at, len);
     if !enabled() {
         return;
     }

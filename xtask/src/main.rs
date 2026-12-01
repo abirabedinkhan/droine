@@ -250,6 +250,28 @@ fn fixtures() -> Res {
             .args(["--update", "--date=2020-01-01T00:00:00Z", "--no-manifest"])
             .args(["--file", "app.apk", "classes.dex"]))?;
         if dir.join("native.rs").exists() {
+            // The same app with a 32-bit ARM library instead (`rustup target add
+            // armv7-linux-androideabi`).
+            let w32 = w.join("arm32");
+            fresh(&w32)?;
+            fs::copy(&apk, w32.join("app.apk"))?;
+            let so = w32.join("lib/armeabi-v7a");
+            fs::create_dir_all(&so)?;
+            arm32(
+                &dir.join("native.rs"),
+                &so.join(format!("lib{name}.so")),
+                "2",
+                &w,
+                false,
+            )?;
+            run(Command::new(jdk.join("bin/jar"))
+                .current_dir(&w32)
+                .args(["--update", "--date=2020-01-01T00:00:00Z", "--no-manifest"])
+                .args(["--file", "app.apk", "lib"]))?;
+            fs::copy(
+                w32.join("app.apk"),
+                root().join("tests/fixtures").join(format!("{name}32.apk")),
+            )?;
             let so = w.join("lib/arm64-v8a");
             fs::create_dir_all(&so)?;
             let so = so.join(format!("lib{name}.so"));
@@ -281,7 +303,22 @@ fn arm64(src: &Path, out: &Path, opt: &str, libs: &Path) -> Res {
         .arg(out)
         .arg(src))
 }
-/// Cross-compiles the AArch64 test library with the Rust toolchain's own linker.
+/// Cross-compiles a 32-bit ARM test library; `arm` selects A32 instead of Thumb-2.
+fn arm32(src: &Path, out: &Path, opt: &str, libs: &Path, arm: bool) -> Res {
+    let mut c = Command::new("rustc");
+    c.args(["--target", "armv7-linux-androideabi", "--edition", "2021"])
+        .args(["--crate-type", "cdylib", "-C", "panic=abort"])
+        .args(["-C", "linker=rust-lld", "-C", "linker-flavor=ld.lld"])
+        .args(["-C", "strip=symbols", "-C", "overflow-checks=off"])
+        .args(["-C", "debug-assertions=off", "-C"])
+        .arg(format!("opt-level={opt}"));
+    if arm {
+        c.args(["-C", "target-feature=-thumb-mode"]);
+    }
+    run(c.arg("-L").arg(libs).arg("-o").arg(out).arg(src))
+}
+/// Cross-compiles the AArch64 and 32-bit ARM test libraries with the Rust toolchain's own
+/// linker.
 fn guest() -> Res {
     let w = tools().join("guest");
     fresh(&w)?;
@@ -296,6 +333,15 @@ fn guest() -> Res {
     for (name, opt) in [("guest_o3", "3"), ("guest_o0", "0")] {
         let out = w.join(format!("lib{name}.so"));
         arm64(&root().join("tests/native/guest.rs"), &out, opt, &w)?;
+    }
+    // Needs `rustup target add armv7-linux-androideabi`.
+    for (name, opt, arm) in [
+        ("t2_o3", "3", false),
+        ("t2_o0", "0", false),
+        ("a32_o3", "3", true),
+    ] {
+        let out = w.join(format!("libguest32_{name}.so"));
+        arm32(&root().join("tests/native/guest.rs"), &out, opt, &w, arm)?;
     }
     Ok(())
 }

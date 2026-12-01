@@ -6,7 +6,7 @@ import android.util.Log;
 import android.view.SurfaceHolder;
 import android.view.SurfaceView;
 
-/** OpenGL content is not drawn. */
+/** A renderer thread with an EGL context on the view's surface. */
 public class GLSurfaceView extends SurfaceView implements SurfaceHolder.Callback2 {
     public static final int RENDERMODE_WHEN_DIRTY = 0, RENDERMODE_CONTINUOUSLY = 1, DEBUG_CHECK_GL_ERROR = 1, DEBUG_LOG_GL_CALLS = 2;
     private int mode = RENDERMODE_CONTINUOUSLY;
@@ -118,11 +118,12 @@ public class GLSurfaceView extends SurfaceView implements SurfaceHolder.Callback
                     if (s == null || s == javax.microedition.khronos.egl.EGL10.EGL_NO_SURFACE || !egl.eglMakeCurrent(d, s, s, c)) return;
                     w = 0;
                 }
-                if (!created) { created = true; renderer.onSurfaceCreated(null, config); }
+                var gl = (javax.microedition.khronos.opengles.GL10) c.getGL();
+                if (!created) { created = true; renderer.onSurfaceCreated(gl, config); }
                 int nw, nh;
                 synchronized (lock) { nw = sw; nh = sh; dirty = false; }
-                if (nw != w || nh != h) { w = nw; h = nh; renderer.onSurfaceChanged(null, w, h); }
-                renderer.onDrawFrame(null);
+                if (nw != w || nh != h) { w = nw; h = nh; renderer.onSurfaceChanged(gl, w, h); }
+                renderer.onDrawFrame(gl);
                 egl.eglSwapBuffers(d, s);
                 if (mode == RENDERMODE_CONTINUOUSLY) Thread.sleep(12);
             }

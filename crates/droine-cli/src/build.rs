@@ -69,7 +69,8 @@ pub fn prepare(apk_path: &Path, home: &Path) -> Res<App> {
     // Generated stubs satisfy the linker but not the report, which looks at real classes only.
     let real = ApiIndex::from_jar(&fs::read(home.join("droine-api.jar"))?)?;
     let t = droine_translate::translate(&dexes, &api);
-    let prefix = format!("lib/{}/", droine_native::ABI);
+    let abi = droine_native::choose_abi(&apk.abis()).unwrap_or(droine_native::ABI);
+    let prefix = format!("lib/{abi}/");
     let names: Vec<String> = apk
         .names
         .iter()

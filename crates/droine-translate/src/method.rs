@@ -1505,6 +1505,13 @@ impl Gen<'_, '_> {
                 Some("dev/droine/rt/AndroidFileInputStream"),
                 &["(Ljava/lang/String;)V", "(Ljava/io/File;)V"],
             ),
+            "java/io/RandomAccessFile" => (
+                Some("dev/droine/rt/AndroidRandomAccessFile"),
+                &[
+                    "(Ljava/lang/String;Ljava/lang/String;)V",
+                    "(Ljava/io/File;Ljava/lang/String;)V",
+                ],
+            ),
             "java/io/FileReader" => (
                 Some("dev/droine/rt/AndroidFileReader"),
                 &["(Ljava/lang/String;)V", "(Ljava/io/File;)V"],

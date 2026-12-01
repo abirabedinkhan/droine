@@ -1,6 +1,6 @@
 //! T32: 16-bit Thumb and 32-bit Thumb-2 instructions (DDI 0406, chapter A6).
 
-use super::cpu::{bits, imm_shift, shift_c, sx, Cpu32, Op, R};
+use super::cpu::{imm_shift, shift_c, sx, Cpu32, Op, R};
 use crate::cpu::Trap;
 use std::sync::atomic::{fence, Ordering::SeqCst};
 
@@ -16,7 +16,11 @@ pub(crate) fn shift_reg(v: u32, ty: u32, n: u32, c: bool) -> (u32, bool) {
             return (v, c);
         }
         let k = n & 31;
-        return if k == 0 { (v, v >> 31 != 0) } else { shift_c(v, 3, k, c) };
+        return if k == 0 {
+            (v, v >> 31 != 0)
+        } else {
+            shift_c(v, 3, k, c)
+        };
     }
     shift_c(v, ty, n, c)
 }
@@ -32,7 +36,11 @@ pub(crate) fn it_step(c: &mut Cpu32) -> bool {
         return true;
     }
     let pass = c.cond((c.it >> 4) as u32);
-    c.it = if c.it & 7 == 0 { 0 } else { c.it & 0xe0 | (c.it << 1) & 0x1f };
+    c.it = if c.it & 7 == 0 {
+        0
+    } else {
+        c.it & 0xe0 | (c.it << 1) & 0x1f
+    };
     pass
 }
 
@@ -76,7 +84,11 @@ pub(crate) fn exec16(c: &mut Cpu32, h: u32) -> R {
             }
         }
         3 => {
-            let b = if h >> 10 & 1 != 0 { r6 } else { c.r[r6 as usize] };
+            let b = if h >> 10 & 1 != 0 {
+                r6
+            } else {
+                c.r[r6 as usize]
+            };
             let op = if h >> 9 & 1 != 0 { Op::Sub } else { Op::Add };
             c.dp(op, setflags, r0, c.r[r3 as usize], b, false);
         }
@@ -165,7 +177,12 @@ pub(crate) fn exec16(c: &mut Cpu32, h: u32) -> R {
         26 | 27 => {
             let cond = h >> 8 & 15;
             match cond {
-                14 => return Err(Trap::Abort(format!("undefined instruction (udf #{})", h & 0xff))),
+                14 => {
+                    return Err(Trap::Abort(format!(
+                        "undefined instruction (udf #{})",
+                        h & 0xff
+                    )))
+                }
                 15 => return c.svc(),
                 _ => {
                     if c.cond(cond) {
@@ -265,7 +282,13 @@ fn misc16(c: &mut Cpu32, h: u32) -> R {
         12 | 13 => {
             let list = h & 0xff | (h >> 8 & 1) << 15;
             let base = c.r[13];
-            c.block(true, 13, list, base, Some(base.wrapping_add(4 * list.count_ones())))?;
+            c.block(
+                true,
+                13,
+                list,
+                base,
+                Some(base.wrapping_add(4 * list.count_ones())),
+            )?;
         }
         14 => return Err(Trap::Abort(format!("breakpoint (bkpt #{})", h & 0xff))),
         15 => {} // hints; IT was handled before
@@ -351,8 +374,16 @@ fn dual(c: &mut Cpu32, h1: u32, h2: u32, w: u32) -> R {
     if (o1 >> 1 == 0 && o2 >> 1 == 1) || o1 >> 1 == 1 {
         let (p, u, wbit) = (h1 >> 8 & 1 != 0, h1 >> 7 & 1 != 0, h1 >> 5 & 1 != 0);
         let off = (h2 & 0xff) * 4;
-        let base = if rn == 15 { c.rr(15) & !3 } else { c.r[rn as usize] };
-        let oa = if u { base.wrapping_add(off) } else { base.wrapping_sub(off) };
+        let base = if rn == 15 {
+            c.rr(15) & !3
+        } else {
+            c.r[rn as usize]
+        };
+        let oa = if u {
+            base.wrapping_add(off)
+        } else {
+            base.wrapping_sub(off)
+        };
         let addr = if p { oa } else { base };
         return c.dual(o2 & 1 != 0, rt, rt2, rn, addr, wbit.then_some(oa));
     }
@@ -450,11 +481,19 @@ fn dp_plain_imm(c: &mut Cpu32, h1: u32, h2: u32, w: u32) -> R {
     let imm5 = (h2 >> 12 & 7) << 2 | (h2 >> 6 & 3);
     match h1 >> 4 & 31 {
         0 => {
-            let base = if rn == 15 { c.rr(15) & !3 } else { c.r[rn as usize] };
+            let base = if rn == 15 {
+                c.rr(15) & !3
+            } else {
+                c.r[rn as usize]
+            };
             c.r[rd as usize] = base.wrapping_add(imm12);
         }
         10 => {
-            let base = if rn == 15 { c.rr(15) & !3 } else { c.r[rn as usize] };
+            let base = if rn == 15 {
+                c.rr(15) & !3
+            } else {
+                c.r[rn as usize]
+            };
             c.r[rd as usize] = base.wrapping_sub(imm12);
         }
         4 => c.r[rd as usize] = rn << 12 | imm12,
@@ -468,7 +507,11 @@ fn dp_plain_imm(c: &mut Cpu32, h1: u32, h2: u32, w: u32) -> R {
                 let mut out = 0;
                 for i in 0..2 {
                     let x = (v >> (16 * i)) as i16 as i64;
-                    let (r, q) = if unsigned { Cpu32::usat(x, sat & 15) } else { Cpu32::ssat(x, (sat & 15) + 1) };
+                    let (r, q) = if unsigned {
+                        Cpu32::usat(x, sat & 15)
+                    } else {
+                        Cpu32::ssat(x, (sat & 15) + 1)
+                    };
                     c.q |= q;
                     out |= (r & 0xffff) << (16 * i);
                 }
@@ -476,7 +519,11 @@ fn dp_plain_imm(c: &mut Cpu32, h1: u32, h2: u32, w: u32) -> R {
             } else {
                 let (ty, n) = imm_shift((k >> 1 & 1) << 1, imm5);
                 let v = shift_c(c.r[rn as usize], ty, n, false).0 as i32 as i64;
-                let (r, q) = if unsigned { Cpu32::usat(v, sat) } else { Cpu32::ssat(v, sat + 1) };
+                let (r, q) = if unsigned {
+                    Cpu32::usat(v, sat)
+                } else {
+                    Cpu32::ssat(v, sat + 1)
+                };
                 c.q |= q;
                 c.r[rd as usize] = r;
             }
@@ -484,15 +531,27 @@ fn dp_plain_imm(c: &mut Cpu32, h1: u32, h2: u32, w: u32) -> R {
         k @ (20 | 28) => {
             let width = (h2 & 31) + 1;
             let v = c.r[rn as usize] >> imm5;
-            let r = if width >= 32 { v } else { v & ((1 << width) - 1) };
+            let r = if width >= 32 {
+                v
+            } else {
+                v & ((1 << width) - 1)
+            };
             c.r[rd as usize] = if k == 20 { sx(r, width.min(32)) } else { r };
         }
         22 => {
             let msb = h2 & 31;
             if msb >= imm5 {
                 let width = msb - imm5 + 1;
-                let mask = (if width >= 32 { u32::MAX } else { (1 << width) - 1 }) << imm5;
-                let src = if rn == 15 { 0 } else { c.r[rn as usize] << imm5 };
+                let mask = (if width >= 32 {
+                    u32::MAX
+                } else {
+                    (1 << width) - 1
+                }) << imm5;
+                let src = if rn == 15 {
+                    0
+                } else {
+                    c.r[rn as usize] << imm5
+                };
                 c.r[rd as usize] = c.r[rd as usize] & !mask | src & mask;
             }
         }
@@ -584,17 +643,33 @@ fn mem(c: &mut Cpu32, h1: u32, h2: u32, w: u32, load: bool) -> R {
         }
         let base = c.rr(15) & !3;
         let off = h2 & 0xfff;
-        let a = if h1 >> 7 & 1 != 0 { base.wrapping_add(off) } else { base.wrapping_sub(off) };
+        let a = if h1 >> 7 & 1 != 0 {
+            base.wrapping_add(off)
+        } else {
+            base.wrapping_sub(off)
+        };
         return c.single(true, size, signed, rt, rn, a, None);
     }
     let base = c.r[rn as usize];
     if h1 >> 7 & 1 != 0 {
-        return c.single(load, size, signed, rt, rn, base.wrapping_add(h2 & 0xfff), None);
+        return c.single(
+            load,
+            size,
+            signed,
+            rt,
+            rn,
+            base.wrapping_add(h2 & 0xfff),
+            None,
+        );
     }
     if h2 >> 11 & 1 != 0 {
         let (p, u, wbit) = (h2 >> 10 & 1 != 0, h2 >> 9 & 1 != 0, h2 >> 8 & 1 != 0);
         let off = h2 & 0xff;
-        let oa = if u { base.wrapping_add(off) } else { base.wrapping_sub(off) };
+        let oa = if u {
+            base.wrapping_add(off)
+        } else {
+            base.wrapping_sub(off)
+        };
         let addr = if p { oa } else { base };
         return c.single(load, size, signed, rt, rn, addr, (!p || wbit).then_some(oa));
     }
@@ -623,10 +698,11 @@ fn dp_reg(c: &mut Cpu32, h1: u32, h2: u32, w: u32) -> R {
     if o2 & 8 != 0 && o1 < 6 {
         let kind = [3, 7, 0, 4, 2, 6][o1 as usize];
         let add = if rn == 15 { 0 } else { c.r[rn as usize] };
-        c.r[rd as usize] = Cpu32::extend(kind, c.r[rm as usize], (h2 >> 4 & 3) * 8, add).unwrap_or(0);
+        c.r[rd as usize] =
+            Cpu32::extend(kind, c.r[rm as usize], (h2 >> 4 & 3) * 8, add).unwrap_or(0);
         return Ok(());
     }
-    if o1 & 8 != 0 && o2 & 0xc == 0 {
+    if o1 & 8 != 0 && o2 & 8 == 0 {
         let op = match o1 & 7 {
             1 => 0,
             2 => 1,
@@ -704,7 +780,11 @@ fn mul(c: &mut Cpu32, h1: u32, h2: u32, w: u32) -> R {
         (5 | 6, 0 | 1) => {
             let p = (n as i32 as i64) * (m as i32 as i64);
             let a = (acc as i64) << 32;
-            let mut v = if o1 == 6 { a.wrapping_sub(p) } else { a.wrapping_add(p) };
+            let mut v = if o1 == 6 {
+                a.wrapping_sub(p)
+            } else {
+                a.wrapping_add(p)
+            };
             if o2 & 1 != 0 {
                 v = v.wrapping_add(0x8000_0000);
             }
@@ -731,7 +811,11 @@ fn long_mul(c: &mut Cpu32, h1: u32, h2: u32, w: u32) -> R {
     let v: i64 = match (o1, o2) {
         (0, 0) => n as i32 as i64 * m as i32 as i64,
         (1, 15) => {
-            c.r[hi as usize] = if m == 0 { 0 } else { (n as i32).wrapping_div(m as i32) as u32 };
+            c.r[hi as usize] = if m == 0 {
+                0
+            } else {
+                (n as i32).wrapping_div(m as i32) as u32
+            };
             return Ok(());
         }
         (2, 0) => (n as u64 * m as u64) as i64,

@@ -16,7 +16,7 @@ pub const RETURN: u64 = HOOK_BASE - 16;
 #[derive(Debug, Clone, PartialEq, Eq, thiserror::Error)]
 pub enum Trap {
     /// Instruction the interpreter does not know.
-    #[error("unsupported ARM64 instruction {0:#010x} at {1:#x}")]
+    #[error("unsupported ARM instruction {0:#010x} at {1:#x}")]
     Undefined(u32, u64),
     /// Access to the null page or outside user space.
     #[error("bad pointer {0:#x} at {1:#x}")]
