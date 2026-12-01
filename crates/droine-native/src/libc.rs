@@ -375,6 +375,18 @@ fn cmp(x: &[u8], y: &[u8]) -> i32 {
     }
     0
 }
+/// The strcmp family: a pointer into the null page is a fault of the caller, reported where it
+/// happened instead of ending the process inside Droine.
+fn compare(c: &mut Cpu, max: u64, fold: bool) -> R {
+    let (p, q) = (a(c, 0), a(c, 1));
+    if max > 0 {
+        if let Some(bad) = [p, q].into_iter().find(|x| *x < 0x1_0000) {
+            return Err(Trap::Null(bad, c.x[30]));
+        }
+    }
+    let r = strcmp(p, q, max, fold);
+    reti(c, r)
+}
 fn strcmp(p: u64, q: u64, max: u64, fold: bool) -> i32 {
     for i in 0..max {
         let (mut x, mut y): (u8, u8) = (read(p + i), read(q + i));
@@ -1201,11 +1213,11 @@ const CORE: &[Entry] = &[
     ("strlen", |c| { let r = strlen(a(c, 0)); ret(c, r as u64) }),
     ("__strlen_chk", |c| { let r = strlen(a(c, 0)); ret(c, r as u64) }),
     ("strnlen", |c| { let (p, n) = (a(c, 0), a(c, 1)); let r = (0..n).find(|i| read::<u8>(p + i) == 0).unwrap_or(n); ret(c, r) }),
-    ("strcmp", |c| { let r = strcmp(a(c, 0), a(c, 1), u64::MAX, false); reti(c, r) }),
+    ("strcmp", |c| compare(c, u64::MAX, false)),
     ("strcoll", |c| { let r = strcmp(a(c, 0), a(c, 1), u64::MAX, false); reti(c, r) }),
-    ("strncmp", |c| { let r = strcmp(a(c, 0), a(c, 1), a(c, 2), false); reti(c, r) }),
-    ("strcasecmp", |c| { let r = strcmp(a(c, 0), a(c, 1), u64::MAX, true); reti(c, r) }),
-    ("strncasecmp", |c| { let r = strcmp(a(c, 0), a(c, 1), a(c, 2), true); reti(c, r) }),
+    ("strncmp", |c| { let n = a(c, 2); compare(c, n, false) }),
+    ("strcasecmp", |c| compare(c, u64::MAX, true)),
+    ("strncasecmp", |c| { let n = a(c, 2); compare(c, n, true) }),
     ("strcpy", |c| { let s = with_nul(a(c, 1)); write(a(c, 0), &s); Ok(()) }),
     ("__strcpy_chk", |c| { let s = with_nul(a(c, 1)); write(a(c, 0), &s); Ok(()) }),
     ("stpcpy", |c| { let s = with_nul(a(c, 1)); write(a(c, 0), &s); let r = a(c, 0) + s.len() as u64 - 1; ret(c, r) }),

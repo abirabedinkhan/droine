@@ -1047,6 +1047,7 @@ impl Cpu {
     pub fn enter(&mut self, f: u64) -> R {
         self.x[30] = RETURN;
         self.pc = f;
+        crate::fault::install();
         // The last host functions called and where they returned to, for reports of jumps astray.
         let mut trail = [(0u64, 0u64, 0u64, 0u64); TRAIL];
         let mut n = 0usize;
@@ -1058,7 +1059,10 @@ impl Cpu {
                 let hook = self.pc;
                 // Hooks return to lr unless they change pc themselves (longjmp).
                 self.pc = self.x[30];
-                crate::libc::dispatch(self, hook)?;
+                let outer = crate::fault::enter(hook, self.x[30], self.x[0], self.x[1]);
+                let d = crate::libc::dispatch(self, hook);
+                crate::fault::leave(outer);
+                d?;
                 trail[n % TRAIL] = (hook, self.x[30], self.pc, self.x[0]);
                 n += 1;
                 continue;
