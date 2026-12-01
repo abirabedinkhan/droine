@@ -14,7 +14,9 @@ public final class MediaCodecList {
             String[][] video = {{"video/avc", "avc"}, {"video/hevc", "hevc"}, {"video/x-vnd.on2.vp9", "vp9"}, {"video/av01", "av1"}};
             for (String[] m : video)
                 if (Native.videoSupported(m[0])) list.add(new MediaCodecInfo("OMX.droine." + m[1] + ".decoder", m[0]));
-            if (Native.aacSupported()) list.add(new MediaCodecInfo("OMX.droine.aac.decoder", MediaFormat.MIMETYPE_AUDIO_AAC));
+            String[][] audio = {{MediaFormat.MIMETYPE_AUDIO_AAC, "aac"}, {"audio/opus", "opus"}, {"audio/flac", "flac"}, {"audio/mpeg", "mp3"}, {"audio/alac", "alac"}};
+            for (String[] m : audio)
+                if (Native.aacSupported(m[0])) list.add(new MediaCodecInfo("OMX.droine." + m[1] + ".decoder", m[0]));
         }
         return list;
     }

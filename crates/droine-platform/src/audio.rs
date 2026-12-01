@@ -233,18 +233,24 @@ pub(crate) extern "system" fn video_control(_: JNIEnv, _: JClass, h: jlong, what
     }
 }
 
-use droine_audio::aac::{self, Aac};
+use droine_audio::aac::{self, Aac, Kind};
 fn aacs() -> &'static Table<Aac> {
     static T: OnceLock<Table<Aac>> = OnceLock::new();
     T.get_or_init(Default::default)
 }
-pub(crate) extern "system" fn aac_supported(_: JNIEnv, _: JClass) -> jboolean {
-    aac::supported() as jboolean
+fn kind(env: &mut JNIEnv, mime: &JString) -> Option<Kind> {
+    let m: String = env.get_string(mime).ok()?.into();
+    Kind::of(&m)
 }
-/// An AAC decoder for a stream's rate, channels and AudioSpecificConfig; 0 if none.
+/// True if Windows decodes audio of this MIME type.
+pub(crate) extern "system" fn aac_supported(mut env: JNIEnv, _: JClass, mime: JString) -> jboolean {
+    kind(&mut env, &mime).is_some_and(aac::supported) as jboolean
+}
+/// A decoder for a stream's MIME type, rate, channels and configuration ("csd-0"); 0 if none.
 pub(crate) extern "system" fn aac_open(
-    env: JNIEnv,
+    mut env: JNIEnv,
     _: JClass,
+    mime: JString,
     rate: jint,
     channels: jint,
     config: JByteArray,
@@ -254,7 +260,10 @@ pub(crate) extern "system" fn aac_open(
     } else {
         env.convert_byte_array(&config).unwrap_or_default()
     };
-    let Some(a) = Aac::open(rate.max(0) as u32, channels.max(0) as u32, &c) else {
+    let Some(k) = kind(&mut env, &mime) else {
+        return 0;
+    };
+    let Some(a) = Aac::open_kind(k, rate.max(0) as u32, channels.max(0) as u32, &c) else {
         return 0;
     };
     let n = id();

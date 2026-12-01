@@ -1,5 +1,5 @@
-//! AAC decoding with the decoder of Windows, for MediaCodec ("audio/mp4a-latm"): raw access
-//! units in, 16-bit PCM out.
+//! Audio decoding with the decoders of Windows, for MediaCodec: AAC ("audio/mp4a-latm"), Opus,
+//! FLAC, MP3 and ALAC. Raw access units in, 16-bit PCM out.
 
 use crate::lock;
 use crate::video::start;
@@ -8,24 +8,73 @@ use windows::core::Result;
 use windows::Win32::Media::MediaFoundation::*;
 use windows::Win32::System::Com::CoTaskMemFree;
 
+/// The codecs Windows decodes for MediaCodec.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Kind {
+    /// AAC, raw access units.
+    Aac,
+    /// Opus packets.
+    Opus,
+    /// FLAC frames.
+    Flac,
+    /// MPEG-1/2 layer III frames.
+    Mp3,
+    /// Apple Lossless packets.
+    Alac,
+}
+impl Kind {
+    /// The codec of a MediaCodec MIME type.
+    pub fn of(mime: &str) -> Option<Kind> {
+        Some(match mime.to_ascii_lowercase().as_str() {
+            "audio/mp4a-latm" => Kind::Aac,
+            "audio/opus" => Kind::Opus,
+            "audio/flac" => Kind::Flac,
+            "audio/mpeg" => Kind::Mp3,
+            "audio/alac" => Kind::Alac,
+            _ => return None,
+        })
+    }
+    fn subtype(self) -> windows::core::GUID {
+        match self {
+            Kind::Aac => MFAudioFormat_AAC,
+            Kind::Opus => MFAudioFormat_Opus,
+            Kind::Flac => MFAudioFormat_FLAC,
+            Kind::Mp3 => MFAudioFormat_MP3,
+            Kind::Alac => MFAudioFormat_ALAC,
+        }
+    }
+    /// Frames one access unit can give at most.
+    fn max_frames(self) -> u32 {
+        match self {
+            Kind::Aac => 2048,
+            Kind::Opus => 5760,
+            Kind::Mp3 => 1152,
+            Kind::Flac | Kind::Alac => 65536,
+        }
+    }
+}
+
 struct State {
     t: IMFTransform,
+    kind: Kind,
     rate: u32,
     channels: u32,
     out_size: u32,
     own_samples: bool,
+    /// The decoder gives 32-bit floats, not 16-bit integers.
+    float: bool,
 }
-/// An AAC decoder. Methods may be called from any thread.
+/// An audio decoder. Methods may be called from any thread.
 pub struct Aac(Mutex<State>);
 // SAFETY: decoder transforms are free-threaded in the multithreaded apartment, which is kept alive.
 unsafe impl Send for Aac {}
 // SAFETY: as above; access is serialised.
 unsafe impl Sync for Aac {}
 
-fn find() -> Option<IMFTransform> {
+fn find(kind: Kind) -> Option<IMFTransform> {
     let info = MFT_REGISTER_TYPE_INFO {
         guidMajorType: MFMediaType_Audio,
-        guidSubtype: MFAudioFormat_AAC,
+        guidSubtype: kind.subtype(),
     };
     let (mut list, mut n) = (std::ptr::null_mut(), 0);
     // SAFETY: the array is allocated by the call and freed below; every entry is released.
@@ -51,10 +100,10 @@ fn find() -> Option<IMFTransform> {
     }
 }
 
-/// True if Windows can decode AAC.
-pub fn supported() -> bool {
+/// True if Windows can decode this codec.
+pub fn supported(kind: Kind) -> bool {
     start();
-    find().is_some()
+    find(kind).is_some()
 }
 
 /// Rate and channels from an AudioSpecificConfig, for streams that give no others.
@@ -68,12 +117,21 @@ fn from_config(c: &[u8]) -> Option<(u32, u32)> {
 }
 
 impl Aac {
-    /// Opens a decoder for a stream with this AudioSpecificConfig ("csd-0"); rate and channels
-    /// of 0 are taken from it.
+    /// Opens an AAC decoder for a stream with this AudioSpecificConfig ("csd-0"); rate and
+    /// channels of 0 are taken from it.
     pub fn open(rate: u32, channels: u32, config: &[u8]) -> Option<Aac> {
+        Aac::open_kind(Kind::Aac, rate, channels, config)
+    }
+    /// Opens a decoder for a stream with this codec configuration ("csd-0": the AAC
+    /// AudioSpecificConfig, the OpusHead, FLAC's "fLaC" and STREAMINFO, ALAC's magic cookie).
+    pub fn open_kind(kind: Kind, rate: u32, channels: u32, config: &[u8]) -> Option<Aac> {
         start();
-        let t = find()?;
-        let (r0, c0) = from_config(config).unwrap_or((44100, 2));
+        let t = find(kind)?;
+        let (r0, c0) = match kind {
+            Kind::Aac => from_config(config).unwrap_or((44100, 2)),
+            Kind::Opus => (48000, config.get(9).map_or(2, |&c| c as u32)),
+            _ => (44100, 2),
+        };
         let (rate, channels) = (
             if rate == 0 { r0 } else { rate },
             if channels == 0 { c0.max(1) } else { channels },
@@ -83,22 +141,29 @@ impl Aac {
             unsafe {
                 let m = MFCreateMediaType()?;
                 m.SetGUID(&MF_MT_MAJOR_TYPE, &MFMediaType_Audio)?;
-                m.SetGUID(&MF_MT_SUBTYPE, &MFAudioFormat_AAC)?;
+                m.SetGUID(&MF_MT_SUBTYPE, &kind.subtype())?;
                 m.SetUINT32(&MF_MT_AUDIO_SAMPLES_PER_SECOND, rate)?;
                 m.SetUINT32(&MF_MT_AUDIO_NUM_CHANNELS, channels)?;
-                m.SetUINT32(&MF_MT_AUDIO_BITS_PER_SAMPLE, 16)?;
-                m.SetUINT32(&MF_MT_AAC_PAYLOAD_TYPE, 0)?;
-                // HEAACWAVEINFO after WAVEFORMATEX: payload 0 (raw), profile unknown, then the config.
-                let mut user = vec![0u8, 0, 0xfe, 0, 0, 0, 0, 0, 0, 0, 0, 0];
-                user.extend_from_slice(config);
-                m.SetBlob(&MF_MT_USER_DATA, &user)?;
+                if kind == Kind::Aac {
+                    m.SetUINT32(&MF_MT_AUDIO_BITS_PER_SAMPLE, 16)?;
+                    m.SetUINT32(&MF_MT_AAC_PAYLOAD_TYPE, 0)?;
+                    // HEAACWAVEINFO after WAVEFORMATEX: payload 0 (raw), profile unknown, then
+                    // the config.
+                    let mut user = vec![0u8, 0, 0xfe, 0, 0, 0, 0, 0, 0, 0, 0, 0];
+                    user.extend_from_slice(config);
+                    m.SetBlob(&MF_MT_USER_DATA, &user)?;
+                } else if !config.is_empty() {
+                    m.SetBlob(&MF_MT_USER_DATA, config)?;
+                }
                 t.SetInputType(0, &m, 0)?;
                 let mut s = State {
                     t: t.clone(),
+                    kind,
                     rate,
                     channels,
                     out_size: 0,
                     own_samples: false,
+                    float: false,
                 };
                 s.negotiate()?;
                 t.ProcessMessage(MFT_MESSAGE_NOTIFY_BEGIN_STREAMING, 0)?;
@@ -109,7 +174,7 @@ impl Aac {
         match make() {
             Ok(s) => Some(Aac(Mutex::new(s))),
             Err(e) => {
-                tracing::warn!("no AAC decoder: {e}");
+                tracing::warn!("no {kind:?} decoder: {e}");
                 None
             }
         }
@@ -141,7 +206,7 @@ impl Aac {
         };
         if !data.is_empty() {
             if let Err(e) = put() {
-                tracing::debug!("AAC unit dropped: {e}");
+                tracing::debug!("{:?} unit dropped: {e}", s.kind);
             }
         }
         let _ = s.drain_into(&mut pcm);
@@ -157,20 +222,31 @@ impl Aac {
 }
 
 impl State {
-    /// Chooses 16-bit PCM output.
+    /// Chooses 16-bit PCM output, or 32-bit floats from decoders that give only those.
     fn negotiate(&mut self) -> Result<()> {
         // SAFETY: plain use of an owned transform.
         unsafe {
-            let mut i = 0;
+            let (mut i, mut float) = (0, None);
             let m = loop {
-                let m = self.t.GetOutputAvailableType(0, i)?;
-                if m.GetGUID(&MF_MT_SUBTYPE)? == MFAudioFormat_PCM
-                    && m.GetUINT32(&MF_MT_AUDIO_BITS_PER_SAMPLE).unwrap_or(0) == 16
-                {
+                let m = match self.t.GetOutputAvailableType(0, i) {
+                    Ok(m) => m,
+                    Err(e) if e.code() == MF_E_NO_MORE_TYPES => match float.take() {
+                        Some(f) => break f,
+                        None => return Err(e),
+                    },
+                    Err(e) => return Err(e),
+                };
+                let sub = m.GetGUID(&MF_MT_SUBTYPE)?;
+                let bits = m.GetUINT32(&MF_MT_AUDIO_BITS_PER_SAMPLE).unwrap_or(0);
+                if sub == MFAudioFormat_PCM && bits == 16 {
                     break m;
+                }
+                if sub == MFAudioFormat_Float && bits == 32 && float.is_none() {
+                    float = Some(m);
                 }
                 i += 1;
             };
+            self.float = m.GetGUID(&MF_MT_SUBTYPE)? == MFAudioFormat_Float;
             self.t.SetOutputType(0, &m, 0)?;
             self.rate = m
                 .GetUINT32(&MF_MT_AUDIO_SAMPLES_PER_SECOND)
@@ -182,8 +258,10 @@ impl State {
             let own =
                 MFT_OUTPUT_STREAM_PROVIDES_SAMPLES.0 | MFT_OUTPUT_STREAM_CAN_PROVIDE_SAMPLES.0;
             self.own_samples = info.dwFlags & own as u32 != 0;
-            // An access unit gives up to 2048 frames (HE-AAC).
-            self.out_size = info.cbSize.max(2048 * 2 * self.channels.max(2) * 2);
+            let bytes = if self.float { 4 } else { 2 };
+            self.out_size = info
+                .cbSize
+                .max(self.kind.max_frames() * self.channels.max(2) * bytes * 2);
         }
         Ok(())
     }
@@ -224,11 +302,18 @@ impl State {
                 let (mut p, mut n) = (std::ptr::null_mut(), 0);
                 b.Lock(&mut p, None, Some(&mut n))?;
                 let bytes = std::slice::from_raw_parts(p, n as usize);
-                pcm.extend(
-                    bytes
-                        .chunks_exact(2)
-                        .map(|c| i16::from_le_bytes([c[0], c[1]])),
-                );
+                if self.float {
+                    pcm.extend(bytes.chunks_exact(4).map(|c| {
+                        let v = f32::from_le_bytes([c[0], c[1], c[2], c[3]]);
+                        (v.clamp(-1.0, 1.0) * 32767.0) as i16
+                    }));
+                } else {
+                    pcm.extend(
+                        bytes
+                            .chunks_exact(2)
+                            .map(|c| i16::from_le_bytes([c[0], c[1]])),
+                    );
+                }
                 b.Unlock()?;
             }
         }
@@ -355,9 +440,62 @@ mod tests {
         let peak = pcm.iter().map(|v| v.unsigned_abs()).max().unwrap_or(0);
         assert!(peak > 6000, "peak {peak}");
     }
+    /// The packets of an Ogg stream, as ExoPlayer's extractor hands them to MediaCodec.
+    fn ogg_packets(b: &[u8]) -> Vec<Vec<u8>> {
+        let (mut out, mut cur, mut i) = (vec![], vec![], 0);
+        while i + 27 <= b.len() && &b[i..i + 4] == b"OggS" {
+            let n = b[i + 26] as usize;
+            let lacing = &b[i + 27..i + 27 + n];
+            let mut p = i + 27 + n;
+            for &l in lacing {
+                cur.extend_from_slice(&b[p..p + l as usize]);
+                p += l as usize;
+                if l < 255 {
+                    out.push(std::mem::take(&mut cur));
+                }
+            }
+            i = p;
+        }
+        out
+    }
+    #[test]
+    fn decodes_opus() {
+        if !supported(Kind::Opus) {
+            return;
+        }
+        let b =
+            std::fs::read(concat!(env!("CARGO_MANIFEST_DIR"), "/tests/data/tone.opus")).unwrap();
+        let packets = ogg_packets(&b);
+        assert!(packets[0].starts_with(b"OpusHead"));
+        let a = Aac::open_kind(Kind::Opus, 0, 0, &packets[0]).expect("Opus decoder");
+        assert_eq!(a.shape(), (48000, 2));
+        let mut pcm = vec![];
+        // After the header and the tags, packets of 20 ms.
+        for (i, p) in packets[2..].iter().enumerate() {
+            pcm.extend(a.decode(p, i as i64 * 20_000));
+        }
+        assert!(pcm.len() > 2 * 48000 * 3 / 4, "{} samples", pcm.len());
+        // ffmpeg's sine is at an eighth of full scale.
+        let peak = pcm.iter().map(|v| v.unsigned_abs()).max().unwrap_or(0);
+        assert!(peak > 2000, "peak {peak}");
+        // A 440 Hz tone crosses zero 880 times a second.
+        let left: Vec<i16> = pcm.iter().step_by(2).copied().collect();
+        let crossings = left.windows(2).filter(|w| (w[0] < 0) != (w[1] < 0)).count() as f64;
+        let per_second = crossings * 48000.0 / left.len() as f64;
+        assert!(
+            (800.0..960.0).contains(&per_second),
+            "{per_second} crossings/s"
+        );
+    }
+    #[test]
+    fn mime_types() {
+        assert_eq!(Kind::of("audio/opus"), Some(Kind::Opus));
+        assert_eq!(Kind::of("audio/mp4a-latm"), Some(Kind::Aac));
+        assert_eq!(Kind::of("audio/vorbis"), None);
+    }
     #[test]
     fn opens() {
-        if supported() {
+        if supported(Kind::Aac) {
             let a = Aac::open(44100, 2, &[0x12, 0x10]).expect("decoder");
             assert_eq!(a.shape(), (44100, 2));
             // Silence in, no error out.

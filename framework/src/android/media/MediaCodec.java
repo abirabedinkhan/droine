@@ -79,9 +79,9 @@ public final class MediaCodec {
     private int rate, channels;
     private MediaCodec(String mime, String name) { this.mime = mime; this.name = name; audio = mime.startsWith("audio/"); }
     private static MediaCodec make(String mime, String name) throws IOException {
-        if (mime.equalsIgnoreCase(MediaFormat.MIMETYPE_AUDIO_AAC)) {
-            if (!Native.aacSupported()) throw new IOException("no decoder for " + mime);
-            return new MediaCodec(MediaFormat.MIMETYPE_AUDIO_AAC, name);
+        if (mime.startsWith("audio/")) {
+            if (!Native.aacSupported(mime)) throw new IOException("no decoder for " + mime);
+            return new MediaCodec(mime, name);
         }
         if (!Native.videoSupported(mime)) throw new IOException("no decoder for " + mime);
         return new MediaCodec(mime, name);
@@ -126,7 +126,7 @@ public final class MediaCodec {
             ByteBuffer c = given.containsKey("csd-0") ? given.getByteBuffer("csd-0") : null;
             byte[] config = new byte[c == null ? 0 : c.duplicate().rewind().remaining()];
             if (c != null) c.duplicate().rewind().get(config);
-            h = Native.aacOpen(rate, channels, config);
+            h = Native.aacOpen(mime, rate, channels, config);
             if (h == 0) throw new IllegalStateException("start failed");
             long s = Native.aacShape(h);
             rate = (int) (s >>> 32);

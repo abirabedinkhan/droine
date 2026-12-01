@@ -1,6 +1,7 @@
 # Changelog
 
 ## Unreleased
+- Added: Opus, FLAC, MP3 and ALAC decoding for `MediaCodec`, with the decoders Windows has (16-bit or float output). Ambio played silence: its sounds are Ogg Opus and only AAC could be decoded.
 - Added: `MediaSession`, `MediaController` and `Notification.MediaStyle` within the app; `PendingIntent.isActivity` and the other kind checks; `Service.startForeground`; `Icon`; `RemoteCallbackList`; `CaptioningManager`; `Bundle.putBinder` and the remaining array types. Ambio (Media3) crashed on its session activity, then could not connect to its own player; it now plays.
 - Added: `UserHandle`, `Process.myUserHandle`; Termux crashed at start on `getUserHandleForUid`.
 - Fixed: `View.setBackground` goes through `setBackgroundDrawable`, as on Android; Material buttons overriding both recursed until the stack overflowed (Termux).

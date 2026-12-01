@@ -60,8 +60,9 @@ public final class Native {
     public static native long cameraRead(long c, int w, int h);
     public static native void cameraClose(long c);
     public static native void videoControl(long h, int what);
-    public static native boolean aacSupported();
-    public static native long aacOpen(int rate, int channels, byte[] config);
+    /** Audio decoders of Windows (AAC, Opus, FLAC, MP3, ALAC), by MIME type. */
+    public static native boolean aacSupported(String mime);
+    public static native long aacOpen(String mime, int rate, int channels, byte[] config);
     public static native short[] aacDecode(long h, byte[] unit, long us);
     public static native long aacShape(long h);
     public static native void aacControl(long h, int what);
