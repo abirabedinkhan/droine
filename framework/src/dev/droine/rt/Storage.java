@@ -35,6 +35,8 @@ public final class Storage {
         if (p.length() >= 3 && p.charAt(2) == ':' && Character.isLetter(p.charAt(1)) && (p.length() == 3 || p.charAt(3) == '/' || p.charAt(3) == '\\'))
             return p.length() == 3 ? p.substring(1) + File.separator : p.substring(1);
         String u = p.replace('\\', '/');
+        String own = own(u);
+        if (own != null) return own;
         for (String r : ROOTS) {
             if (!u.equals(r) && !u.startsWith(r + "/")) continue;
             String rest = u.substring(r.length());
@@ -46,6 +48,21 @@ public final class Storage {
             return folder(top) + after;
         }
         return p;
+    }
+    /** Names Android gives the app's own data folder, followed by its package. */
+    private static final String[] PRIVATE = {"/data/data/", "/data/user/0/", "/data/user_de/0/"};
+    /** An Android path into the app's own data (/data/data/<package>/...) as a Windows path. */
+    private static String own(String u) {
+        String pkg = System.getProperty("droine.package"), data = System.getProperty("droine.data");
+        if (pkg == null || data == null) return null;
+        for (String r : PRIVATE) {
+            if (!u.startsWith(r + pkg)) continue;
+            String rest = u.substring(r.length() + pkg.length());
+            if (!rest.isEmpty() && rest.charAt(0) != '/') continue;
+            while (rest.startsWith("/")) rest = rest.substring(1);
+            return rest.isEmpty() ? data : data + File.separator + rest.replace('/', File.separatorChar);
+        }
+        return null;
     }
     /** `new File(parent, child)` where parent may be the shared storage itself. */
     public static String child(String parent, String child) {

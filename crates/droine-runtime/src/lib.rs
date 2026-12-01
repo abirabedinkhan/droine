@@ -103,6 +103,7 @@ impl ExecutionBackend for JvmBackend {
         );
         let settings = settings()?;
         let m = &s.meta;
+        droine_native::files::set_app(m.package.clone(), s.data.display().to_string());
         let acts: Vec<String> = m
             .activities
             .iter()

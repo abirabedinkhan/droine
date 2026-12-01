@@ -1,6 +1,12 @@
 # Changelog
 
 ## Unreleased
+- Added: `MediaSession`, `MediaController` and `Notification.MediaStyle` within the app; `PendingIntent.isActivity` and the other kind checks; `Service.startForeground`; `Icon`; `RemoteCallbackList`; `CaptioningManager`; `Bundle.putBinder` and the remaining array types. Ambio (Media3) crashed on its session activity, then could not connect to its own player; it now plays.
+- Added: `UserHandle`, `Process.myUserHandle`; Termux crashed at start on `getUserHandleForUid`.
+- Fixed: `View.setBackground` goes through `setBackgroundDrawable`, as on Android; Material buttons overriding both recursed until the stack overflowed (Termux).
+- Added: `KeyEvent` with times, repeat counts, flags and parcelling; `KeyCharacterMap` with the US layout (`getUnicodeChar` with meta states, `getEvents`).
+- Added: `/data/data/<package>` and `/data/user/0/<package>` paths reach the app's data folder, in Java and native code. `android.system.Os` maps Android paths and has `symlink` (a hard link or copy without developer mode), `readlink`, `link`, `rmdir`, `kill`, `setenv` and execute bits kept by `chmod`.
+- Changed: opening a pseudo-terminal or starting a process logs once that Droine cannot run Linux programs. Termux opens, but cannot start its shell.
 - Added: 32-bit ARM native libraries (armeabi-v7a, armeabi), used when an app ships no arm64-v8a ones: A32, Thumb-2 and VFP code is translated into x86-64 (with an interpreter for what is not), memory for 32-bit code lives below 4 GiB, and bionic's ILP32 libc and JNI are served through handles. NEON is not implemented yet. CPU-Z, which ships only armeabi, x86 and MIPS libraries, runs.
 - Added: `ActionBar` navigation tabs; `GLSurfaceView` and `EGLContext.getGL()` give a `GL10` whose calls OpenGL ES 2 shares go to `GLES20` (fixed-function calls throw); `Build.SUPPORTED_32_BIT_ABIS` lists the 32-bit ARM ABIs.
 - Fixed: `RandomAccessFile` of apps opens `/proc` and `/sys` files and Android paths as the other file classes do; CPU-Z divided by a total RAM of zero.

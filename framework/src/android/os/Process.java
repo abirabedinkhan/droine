@@ -14,6 +14,10 @@ public class Process {
     public static void setThreadPriority(int t, int p) {}
     public static int myPid() { return (int) ProcessHandle.current().pid(); }
     public static int myUid() { return 10000; }
+    public static UserHandle myUserHandle() { return UserHandle.SYSTEM; }
+    public static boolean isApplicationUid(int uid) { return uid % UserHandle.PER_USER_RANGE >= FIRST_APPLICATION_UID; }
+    public static final int LAST_APPLICATION_UID = 19999, PHONE_UID = 1001, INVALID_UID = -1, ROOT_UID = 0, SHELL_UID = 2000, BLUETOOTH_UID = 1002, WIFI_UID = 1010;
+    public static final int THREAD_PRIORITY_AUDIO = -16, THREAD_PRIORITY_URGENT_AUDIO = -19, THREAD_PRIORITY_URGENT_DISPLAY = -8, THREAD_PRIORITY_LESS_FAVORABLE = 1, THREAD_PRIORITY_MORE_FAVORABLE = -1, THREAD_PRIORITY_VIDEO = -10;
     public static int myTid() { return (int) Thread.currentThread().threadId(); }
     public static void setThreadPriority(int p) {}
     public static void killProcess(int pid) { if (pid == myPid()) Runtime.getRuntime().halt(dev.droine.host.Main.exitCode()); }

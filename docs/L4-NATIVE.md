@@ -47,6 +47,11 @@ identical results; the native fixture app covers JNI end to end.
   `getenv`/`setenv`, exit handlers, stream buffering, `fcntl`, `chmod`.
 - No EGL, OpenGL ES, Vulkan, audio or media libraries, so games do not run.
 - x86, x86_64 and MIPS libraries.
+- Linux programs. Libraries run inside the app's process, sharing its memory, so there is no
+  `fork`, `exec` or pseudo-terminal (`/dev/ptmx`): they fail, and the first attempt is logged once.
+  Apps that are terminals for a Linux userland (Termux) open but cannot start their shell.
+- Paths: `/sdcard` and `/data/data/<package>` (also `/data/user/0/<package>`) are mapped to their
+  Windows folders.
 
 ## 32-bit ARM (`a32`)
 

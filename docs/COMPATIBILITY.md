@@ -21,6 +21,8 @@
 | System services | Partial | inflater, window, clipboard, input method (Stub); others log an error and return null |
 | `android.os.Handler`, `Looper`, `AsyncTask`, `HandlerThread` | Implemented | |
 | `android.os.Messenger` | Implemented | In-process only: its binder carries the Handler |
+| `android.media.session` | Partial | `MediaSession` and `MediaController` within the app; there is no system media service, so no other app or lock screen sees the session |
+| `android.system.Os` | Partial | Files, links, environment, `kill`; Android paths are mapped; without Windows developer mode a symbolic link is a hard link (files) or a copy (folders) |
 | `android.view.SurfaceControl` | Partial | Layers with buffers, reparented under a `SurfaceView`, fill it in layer order; position, crop and hardware buffers are ignored |
 | `android.graphics.Canvas`, `Paint`, `Path`, `Matrix` | Partial | Linear gradients; blend modes except for text; colour filters for one colour; no caps/joins |
 | `Bitmap`, `BitmapFactory` | Partial | Decode PNG, JPEG, WebP, GIF, BMP; bounds from the header, `inSampleSize` decodes small; resources scaled to the screen density; no encode |

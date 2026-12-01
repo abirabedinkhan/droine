@@ -26,7 +26,15 @@ public final class PendingIntent implements Parcelable {
     public void send(int c) throws CanceledException { send(); }
     public void send(Context c, int code, Intent i) throws CanceledException { send(); }
     public void cancel() {}
+    public boolean isActivity() { return kind == 0; }
+    public boolean isBroadcast() { return kind == 1; }
+    public boolean isService() { return kind == 2; }
+    public boolean isForegroundService() { return kind == 2; }
+    public boolean isImmutable() { return true; }
     public String getCreatorPackage() { return ctx.getPackageName(); }
+    public int getCreatorUid() { return android.os.Process.myUid(); }
+    public android.os.UserHandle getCreatorUserHandle() { return android.os.Process.myUserHandle(); }
+    public String getTargetPackage() { return ctx.getPackageName(); }
     public int describeContents() { return 0; }
     public void writeToParcel(Parcel p, int f) { throw new dev.droine.rt.UnsupportedError("PendingIntent.writeToParcel", "no other process can use it"); }
 }

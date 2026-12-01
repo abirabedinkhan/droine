@@ -229,7 +229,20 @@ fn ntop(c: &mut Cpu) -> R {
     ret(c, d as i64)
 }
 fn no_process(c: &mut Cpu) -> R {
+    no_programs("new processes");
     fail(c, 1) // EPERM
+}
+/// Says once why terminals and child processes fail: Droine runs an app's libraries inside the
+/// app, and has no Linux processes to run programs (a shell, Termux's packages) in.
+pub fn no_programs(what: &str) {
+    static SAID: std::sync::Once = std::sync::Once::new();
+    SAID.call_once(|| {
+        crate::libc::rt_log(
+            5,
+            "droine",
+            &format!("Unsupported: {what}: Droine cannot run Linux programs, only an app's own libraries (see docs/L4-NATIVE.md)"),
+        )
+    });
 }
 
 /// Function table.

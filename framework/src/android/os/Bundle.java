@@ -95,4 +95,27 @@ public final class Bundle extends BaseBundle implements Parcelable, Cloneable {
     @SuppressWarnings("unchecked") public ArrayList<CharSequence> getCharSequenceArrayList(String k) { return g(k, ArrayList.class, null); }
     @SuppressWarnings("unchecked") public <T> ArrayList<T> getParcelableArrayList(String k, Class<? extends T> c) { return g(k, ArrayList.class, null); }
     public IBinder getBinder(String k) { return g(k, IBinder.class, null); }
+    public void putBinder(String k, IBinder v) { m.put(k, v); }
+    public void putIBinder(String k, IBinder v) { m.put(k, v); }
+    public IBinder getIBinder(String k) { return g(k, IBinder.class, null); }
+    public void putFloatArray(String k, float[] v) { m.put(k, v); }
+    public void putCharArray(String k, char[] v) { m.put(k, v); }
+    public void putShortArray(String k, short[] v) { m.put(k, v); }
+    public short[] getShortArray(String k) { return g(k, short[].class, null); }
+    public void putCharSequenceArray(String k, CharSequence[] v) { m.put(k, v); }
+    public void putCharSequenceArrayList(String k, ArrayList<CharSequence> v) { m.put(k, v); }
+    public void putSparseParcelableArray(String k, android.util.SparseArray<? extends Parcelable> v) { m.put(k, v); }
+    @SuppressWarnings("unchecked") public <T extends Parcelable> android.util.SparseArray<T> getSparseParcelableArray(String k) { return g(k, android.util.SparseArray.class, null); }
+    @SuppressWarnings("unchecked") public <T> android.util.SparseArray<T> getSparseParcelableArray(String k, Class<? extends T> c) { return g(k, android.util.SparseArray.class, null); }
+    public void putSize(String k, android.util.Size v) { m.put(k, v); }
+    public void putSizeF(String k, android.util.SizeF v) { m.put(k, v); }
+    public android.util.Size getSize(String k) { return g(k, android.util.Size.class, null); }
+    public android.util.SizeF getSizeF(String k) { return g(k, android.util.SizeF.class, null); }
+    public Byte getByte(String k, byte d) { return g(k, Byte.class, d); }
+    public char getChar(String k, char d) { return g(k, Character.class, d); }
+    public short getShort(String k, short d) { return g(k, Short.class, d); }
+    public CharSequence getCharSequence(String k, CharSequence d) { CharSequence v = getCharSequence(k); return v == null ? d : v; }
+    public boolean hasFileDescriptors() { return false; }
+    public Bundle deepCopy() { return new Bundle(this); }
+    public void readFromParcel(Parcel p) { m.clear(); m.putAll(CREATOR.createFromParcel(p).m); }
 }

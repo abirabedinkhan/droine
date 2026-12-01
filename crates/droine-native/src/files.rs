@@ -35,7 +35,7 @@ fn hp(a: u64) -> String {
     hp_str(&cstr(a))
 }
 fn hp_str(s: &str) -> String {
-    if let Some(w) = shared_storage(s) {
+    if let Some(w) = shared_storage(s).or_else(|| private_storage(s)) {
         return w;
     }
     let s = s.to_string();
@@ -55,6 +55,28 @@ static STORAGE: OnceLock<(String, Vec<(String, String)>)> = OnceLock::new();
 /// Sets where /sdcard and its shared folders (DCIM, Download, ...) are.
 pub fn set_storage(root: String, folders: Vec<(String, String)>) {
     let _ = STORAGE.set((root, folders));
+}
+/// The app's package and its data folder, which Android calls /data/data/<package>.
+static PRIVATE: OnceLock<(String, String)> = OnceLock::new();
+/// Sets the app's package and data folder.
+pub fn set_app(package: String, data: String) {
+    let _ = PRIVATE.set((package, data));
+}
+/// An Android path into the app's own data (/data/data/<package>/...) as a Windows path.
+fn private_storage(p: &str) -> Option<String> {
+    let (pkg, data) = PRIVATE.get()?;
+    let rest = ["/data/data/", "/data/user/0/", "/data/user_de/0/"]
+        .iter()
+        .find_map(|r| {
+            let t = p.strip_prefix(r)?.strip_prefix(pkg.as_str())?;
+            (t.is_empty() || t.starts_with('/')).then_some(t)
+        })?;
+    let rest = rest.trim_start_matches('/');
+    Some(if rest.is_empty() {
+        data.clone()
+    } else {
+        format!("{data}\\{}", rest.replace('/', "\\"))
+    })
 }
 /// An Android path into shared storage (/sdcard/...) as a Windows path.
 fn shared_storage(p: &str) -> Option<String> {
@@ -398,6 +420,12 @@ fn path_identity(p: &str) -> (u64, u64) {
 fn do_open(c: &mut Cpu, path: u64, flags: u64) -> R {
     if let Some(fd) = crate::events::device(&hp(path)) {
         return reti(c, fd as i64);
+    }
+    let p = cstr(path);
+    if p == "/dev/ptmx" || p.starts_with("/dev/pts/") || p == "/dev/tty" {
+        crate::extra::no_programs("pseudo-terminals");
+        errno(19); // ENODEV
+        return reti(c, -1);
     }
     match open(&hp(path), flags) {
         Ok(f) => {
@@ -815,5 +843,12 @@ mod tests {
         assert_eq!(hp_str("/sdcard/Music/b.mp3"), r"C:\S\Music\b.mp3");
         assert_eq!(hp_str("/sdcardx/c"), "/sdcardx/c");
         assert_eq!(hp_str("/C:/data/x"), "C:/data/x");
+        set_app("com.a".into(), r"C:\D\com.a".into());
+        assert_eq!(hp_str("/data/data/com.a"), r"C:\D\com.a");
+        assert_eq!(
+            hp_str("/data/user/0/com.a/files/usr/bin"),
+            r"C:\D\com.a\files\usr\bin"
+        );
+        assert_eq!(hp_str("/data/data/com.ab/x"), "/data/data/com.ab/x");
     }
 }

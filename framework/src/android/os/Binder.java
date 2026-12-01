@@ -22,7 +22,7 @@ public class Binder implements IBinder {
     public boolean unlinkToDeath(DeathRecipient r, int f) { return true; }
     public static int getCallingUid() { return Process.myUid(); }
     public static int getCallingPid() { return Process.myPid(); }
-    public static UserHandle getCallingUserHandle() { return null; }
+    public static UserHandle getCallingUserHandle() { return UserHandle.getUserHandleForUid(getCallingUid()); }
     public static long clearCallingIdentity() { return 0; }
     public static void restoreCallingIdentity(long t) {}
     public static void flushPendingCommands() {}

@@ -69,6 +69,7 @@ final class ContextImpl extends Context {
             case "wifi": return WIFI;
             case "vibrator": return VIBRATOR.getDefaultVibrator();
             case "vibrator_manager": return VIBRATOR;
+            case "captioning": return new android.view.accessibility.CaptioningManager(this);
             default: return generated(n);
         }
     }
@@ -107,6 +108,7 @@ final class ContextImpl extends Context {
             case "AlarmManager" -> ALARM_SERVICE;
             case "TelephonyManager" -> "phone";
             case "AccountManager" -> "account";
+            case "CaptioningManager" -> "captioning";
             default -> c.getSimpleName();
         };
     }

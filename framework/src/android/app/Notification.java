@@ -77,6 +77,12 @@ public class Notification implements Parcelable {
             public Builder addExtras(Bundle b) { if (b != null) a.extras.putAll(b); return this; }
             public Bundle getExtras() { return a.extras; }
             public Builder addRemoteInput(RemoteInput r) { in.add(r); return this; }
+            public Builder setAllowGeneratedReplies(boolean b) { return this; }
+            public Builder setAuthenticationRequired(boolean b) { return this; }
+            public Builder setContextual(boolean b) { return this; }
+            public Builder setSemanticAction(int a) { return this; }
+            public Builder extend(Extender e) { return this; }
+            public interface Extender { Builder extend(Builder b); }
             public Action build() { a.inputs = in.isEmpty() ? null : in.toArray(new RemoteInput[0]); return a; }
         }
     }
@@ -104,6 +110,22 @@ public class Notification implements Parcelable {
         public BigPictureStyle bigPicture(Bitmap b) { return this; }
         public BigPictureStyle bigLargeIcon(Bitmap b) { return this; }
     }
+    public static class MediaStyle extends Style {
+        private android.media.session.MediaSession.Token token;
+        private int[] compact;
+        public MediaStyle() {}
+        public MediaStyle(Builder b) { setBuilder(b); }
+        public MediaStyle setMediaSession(android.media.session.MediaSession.Token t) { token = t; if (t != null) data.putParcelable(EXTRA_MEDIA_SESSION, t); return this; }
+        public MediaStyle setShowActionsInCompactView(int... a) { compact = a; data.putIntArray(EXTRA_COMPACT_ACTIONS, a); return this; }
+        public MediaStyle setRemotePlaybackInfo(CharSequence name, int icon, PendingIntent intent) { return this; }
+    }
+    public static class DecoratedMediaCustomViewStyle extends MediaStyle {
+        public DecoratedMediaCustomViewStyle() {}
+    }
+    public static class DecoratedCustomViewStyle extends Style {
+        public DecoratedCustomViewStyle() {}
+    }
+    public static final String EXTRA_MEDIA_SESSION = "android.mediaSession", EXTRA_COMPACT_ACTIONS = "android.compactActions";
     public static class InboxStyle extends Style {
         public InboxStyle() {}
         public InboxStyle(Builder b) { setBuilder(b); }
@@ -130,6 +152,22 @@ public class Notification implements Parcelable {
         public Builder setLargeIcon(Bitmap b) { n.largeIcon = b; return this; }
         public Builder setLargeIcon(Icon i) { n.large = i; return this; }
         public Builder setTicker(CharSequence c) { n.tickerText = c; return this; }
+        public Builder setTicker(CharSequence c, android.widget.RemoteViews v) { n.tickerText = c; return this; }
+        public Builder setShowWhen(boolean b) { n.extras.putBoolean("android.showWhen", b); return this; }
+        public Builder setUsesChronometer(boolean b) { n.extras.putBoolean("android.showChronometer", b); return this; }
+        public Builder setChronometerCountDown(boolean b) { n.extras.putBoolean("android.chronometerCountDown", b); return this; }
+        public Builder setProgress(int max, int progress, boolean indeterminate) { n.extras.putInt("android.progressMax", max); n.extras.putInt("android.progress", progress); n.extras.putBoolean("android.progressIndeterminate", indeterminate); return this; }
+        public Builder setSound(Uri u, android.media.AudioAttributes a) { n.sound = u; return this; }
+        public Builder setSound(Uri u, int stream) { n.sound = u; return this; }
+        public Builder setSettingsText(CharSequence c) { return this; }
+        public Builder setForegroundServiceBehavior(int b) { return this; }
+        public Builder setAllowSystemGeneratedContextualActions(boolean b) { return this; }
+        public Builder addPerson(String p) { return this; }
+        public Builder addPerson(Person p) { return this; }
+        public Builder setRemoteInputHistory(CharSequence[] h) { return this; }
+        public Builder setShortCriticalText(String t) { return this; }
+        public Builder setColorized(boolean b) { return this; }
+        public Builder setLocusId(android.content.LocusId l) { return this; }
         public Builder setWhen(long w) { n.when = w; return this; }
         public Builder setNumber(int i) { n.number = i; return this; }
         public Builder setContentIntent(PendingIntent p) { n.contentIntent = p; return this; }

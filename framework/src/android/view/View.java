@@ -192,7 +192,9 @@ public class View implements Drawable.Callback, KeyEvent.Callback {
     public boolean isInEditMode() { return false; }
     public boolean isHardwareAccelerated() { return false; }
     public Drawable getBackground() { return bg; }
-    public void setBackground(Drawable d) {
+    /** As on Android, setBackground goes through setBackgroundDrawable, which apps override. */
+    public void setBackground(Drawable d) { setBackgroundDrawable(d); }
+    public void setBackgroundDrawable(Drawable d) {
         bg = d;
         if (d != null) {
             d.setCallback(this);
@@ -202,7 +204,6 @@ public class View implements Drawable.Callback, KeyEvent.Callback {
         }
         invalidate();
     }
-    public void setBackgroundDrawable(Drawable d) { setBackground(d); }
     public void setBackgroundColor(int c) { if (bg instanceof ColorDrawable d) d.setColor(c); else setBackground(new ColorDrawable(c)); }
     public void setBackgroundResource(int r) { setBackground(r == 0 ? null : mContext.getDrawable(r)); }
     public void setBackgroundTintList(ColorStateList c) { if (bg != null) { bg.setTintList(c); invalidate(); } }

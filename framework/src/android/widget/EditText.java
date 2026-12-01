@@ -18,7 +18,7 @@ public class EditText extends TextView {
         for (int i = 0; a != null && i < a.getAttributeCount(); i++) if (a.getAttributeNameResource(i) == android.R.attr.background) return true;
         return false;
     }
-    @Override public void setBackground(Drawable d) { line = false; super.setBackground(d); }
+    @Override public void setBackgroundDrawable(Drawable d) { line = false; super.setBackgroundDrawable(d); }
     private final int accent;
     private final Runnable blink = this::blink;
     public EditText(Context c) { this(c, null); }

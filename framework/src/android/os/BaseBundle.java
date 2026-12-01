@@ -42,4 +42,6 @@ public class BaseBundle {
     public int[] getIntArray(String k) { return g(k, int[].class, null); }
     public long[] getLongArray(String k) { return g(k, long[].class, null); }
     public boolean[] getBooleanArray(String k) { return g(k, boolean[].class, null); }
+    public void putDoubleArray(String k, double[] v) { m.put(k, v); }
+    public double[] getDoubleArray(String k) { return g(k, double[].class, null); }
 }
