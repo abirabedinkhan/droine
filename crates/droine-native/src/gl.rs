@@ -197,7 +197,7 @@ macro_rules! go {
 /// Calls a GL function. Bit `i` of `floats` marks positional argument `i` as a 32-bit float held
 /// in the low bits of `a[i]`; the rest are integers or pointers. Surplus arguments are ignored by
 /// the callee under the Windows convention.
-fn invoke(f: usize, a: &[u64; 12], floats: u32) -> u64 {
+pub(crate) fn invoke(f: usize, a: &[u64; 12], floats: u32) -> u64 {
     let f = f as *const c_void;
     let x = |i: usize| f32::from_bits(a[i] as u32);
     match floats {
@@ -236,6 +236,30 @@ fn invoke(f: usize, a: &[u64; 12], floats: u32) -> u64 {
     }
 }
 
+/// Reads a GL/VK call's integer and pointer arguments (x0..x7 then four guest-stack slots) into
+/// the positional array the host convention wants.
+pub(crate) fn int_args(c: &Cpu) -> [u64; 12] {
+    let mut a = [0u64; 12];
+    a[..8].copy_from_slice(&c.x[..8]);
+    for (k, slot) in a[8..].iter_mut().enumerate() {
+        *slot = read::<u64>(c.sp + 8 * k as u64);
+    }
+    a
+}
+/// True if Droine can forward this symbol to the host graphics driver (resolved at run time).
+pub fn forwardable(name: &str) -> bool {
+    name.starts_with("vk")
+        || (name.starts_with("gl") && name.len() > 2 && name.as_bytes()[2].is_ascii_uppercase())
+        || name.starts_with("egl")
+}
+/// Forwards a function resolved by name at run time: Vulkan to the Vulkan driver, GL to the GL
+/// driver. Used for both direct imports and `vkGetInstanceProcAddr`/`eglGetProcAddress` lookups.
+pub fn forward_named(c: &mut Cpu, name: &str) -> R {
+    if name.starts_with("vk") {
+        return crate::vk::forward(c, name);
+    }
+    forward_int(c, name)
+}
 /// Forwards a GL call whose arguments are all integers or pointers (the common case). Reads the
 /// first eight from `x0..x7` and up to four more from the guest stack, and returns the result.
 fn forward_int(c: &mut Cpu, name: &str) -> R {
@@ -827,6 +851,11 @@ pub const EGL: &[Entry] = &[
     ("eglGetCurrentContext", egl_get_current_context),
     ("eglGetCurrentSurface", egl_get_current_surface),
     ("eglGetCurrentDisplay", |c| ret(c, DISPLAY)),
+    // EGLImage external textures are not backed; accept the calls so apps that probe them run.
+    ("eglCreateImageKHR", |c| ret(c, 0)),
+    ("eglDestroyImageKHR", |c| ret(c, TRUE)),
+    ("glEGLImageTargetTexture2DOES", |c| ret(c, 0)),
+    ("glEGLImageTargetRenderbufferStorageOES", |c| ret(c, 0)),
 ];
 
 // ---- OpenGL ES, forwarded to the driver ----
@@ -942,10 +971,13 @@ mod probe {
         assert!(f != 0, "glGetString missing");
         // SAFETY: glGetString(GL_VERSION) returns a terminated string.
         let p = unsafe {
-            let g: unsafe extern "system" fn(u32) -> *const std::ffi::c_char = std::mem::transmute(f);
+            let g: unsafe extern "system" fn(u32) -> *const std::ffi::c_char =
+                std::mem::transmute(f);
             g(0x1f02)
         };
-        let v = unsafe { std::ffi::CStr::from_ptr(p) }.to_string_lossy().into_owned();
+        let v = unsafe { std::ffi::CStr::from_ptr(p) }
+            .to_string_lossy()
+            .into_owned();
         println!("GL_VERSION = {v}");
         let r = super::gl_addr("glGetString");
         assert!(r != 0);
@@ -1013,15 +1045,26 @@ mod e2e {
         c.x = [0; 31];
         c.x = {
             let mut x = [0u64; 31];
-            x[0] = 0; x[1] = 0; x[2] = 1; x[3] = 1; x[4] = 0x1908; x[5] = 0x1401; x[6] = px;
+            x[0] = 0;
+            x[1] = 0;
+            x[2] = 1;
+            x[3] = 1;
+            x[4] = 0x1908;
+            x[5] = 0x1401;
+            x[6] = px;
             x
         };
         super::glReadPixels(&mut c).unwrap();
         let rgba: u32 = crate::rt::read(px);
         let [r, g, b, a] = rgba.to_le_bytes();
         println!("pixel = {r} {g} {b} {a}");
-        assert!((r as i32 - 64).abs() <= 4 && (g as i32 - 128).abs() <= 4 && (b as i32 - 191).abs() <= 4 && a == 255,
-            "unexpected pixel {r},{g},{b},{a}");
+        assert!(
+            (r as i32 - 64).abs() <= 4
+                && (g as i32 - 128).abs() <= 4
+                && (b as i32 - 191).abs() <= 4
+                && a == 255,
+            "unexpected pixel {r},{g},{b},{a}"
+        );
         super::host::make_current(0);
     }
 }

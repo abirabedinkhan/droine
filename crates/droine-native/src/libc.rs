@@ -47,13 +47,29 @@ fn table() -> &'static Table {
         Table { list, by_name }
     })
 }
-/// Index space: named hooks, then JNI functions at `JNI_AT`, then missing symbols at `MISS_AT`.
+/// Index space: named hooks, then JNI functions at `JNI_AT`, then dynamically named forwarders
+/// (Vulkan and GL functions resolved by name at run time) at `FORWARD_AT`, then missing symbols.
 const JNI_AT: usize = 0x1_0000;
-const MISS_AT: usize = 0x2_0000;
+const FORWARD_AT: usize = 0x2_0000;
+const MISS_AT: usize = 0x3_0000;
 
 fn missing_list() -> &'static Mutex<Vec<String>> {
     static M: OnceLock<Mutex<Vec<String>>> = OnceLock::new();
     M.get_or_init(Default::default)
+}
+fn forward_list() -> &'static Mutex<Vec<String>> {
+    static F: OnceLock<Mutex<Vec<String>>> = OnceLock::new();
+    F.get_or_init(Default::default)
+}
+/// A hook that forwards the named function to the host graphics driver when called. Used for
+/// Vulkan entry points and GL functions an app resolves by name; interns the name.
+pub fn forward_symbol(n: &str) -> u64 {
+    let mut l = forward_list().lock().unwrap_or_else(|e| e.into_inner());
+    let i = l.iter().position(|x| x == n).unwrap_or_else(|| {
+        l.push(n.into());
+        l.len() - 1
+    });
+    addr(FORWARD_AT + i)
 }
 fn addr(i: usize) -> u64 {
     HOOK_BASE + i as u64 * 16
@@ -403,8 +419,15 @@ pub fn hook_name(pc: u64) -> String {
             .list
             .get(i)
             .map_or_else(|| format!("{pc:#x}"), |e| e.0.to_string())
-    } else if i < MISS_AT {
+    } else if i < FORWARD_AT {
         format!("JNI#{}", i - JNI_AT)
+    } else if i < MISS_AT {
+        forward_list()
+            .lock()
+            .unwrap_or_else(|e| e.into_inner())
+            .get(i - FORWARD_AT)
+            .cloned()
+            .unwrap_or_default()
     } else {
         missing_list()
             .lock()
@@ -425,8 +448,18 @@ pub fn dispatch(c: &mut Cpu, pc: u64) -> R {
             Some(e) => (e.1)(c),
             None => Err(Trap::Abort(format!("jump to {pc:#x}"))),
         }
-    } else if i < MISS_AT {
+    } else if i < FORWARD_AT {
         jni::call(c, i - JNI_AT)
+    } else if i < MISS_AT {
+        let name = forward_list()
+            .lock()
+            .unwrap_or_else(|e| e.into_inner())
+            .get(i - FORWARD_AT)
+            .cloned();
+        match name {
+            Some(n) => crate::gl::forward_named(c, &n),
+            None => Err(Trap::Abort(format!("jump to {pc:#x}"))),
+        }
     } else {
         let l = missing_list().lock().unwrap_or_else(|e| e.into_inner());
         Err(match l.get(i - MISS_AT) {
@@ -1305,7 +1338,9 @@ fn dlsym(c: &mut Cpu) -> R {
     let m = elf::modules().into_iter().find(|m| m.base == h);
     let r = match m {
         Some(m) => m.syms.get(&n).copied(),
-        None => elf::find(&n).or_else(|| symbol(&n)),
+        None => elf::find(&n)
+            .or_else(|| symbol(&n))
+            .or_else(|| crate::gl::forwardable(&n).then(|| forward_symbol(&n))),
     };
     if r.is_none() {
         set_dlerr(&format!("undefined symbol: {n}"));
@@ -1776,7 +1811,7 @@ const MATH: &[Entry] = &[
     ("sinf", |c| f1(c, libm::sinf)), ("cosf", |c| f1(c, libm::cosf)), ("tanf", |c| f1(c, libm::tanf)), ("asinf", |c| f1(c, libm::asinf)), ("acosf", |c| f1(c, libm::acosf)), ("atanf", |c| f1(c, libm::atanf)),
     ("sinhf", |c| f1(c, libm::sinhf)), ("coshf", |c| f1(c, libm::coshf)), ("tanhf", |c| f1(c, libm::tanhf)), ("asinhf", |c| f1(c, libm::asinhf)), ("acoshf", |c| f1(c, libm::acoshf)), ("atanhf", |c| f1(c, libm::atanhf)),
     ("expf", |c| f1(c, libm::expf)), ("exp2f", |c| f1(c, libm::exp2f)), ("expm1f", |c| f1(c, libm::expm1f)), ("logf", |c| f1(c, libm::logf)), ("log2f", |c| f1(c, libm::log2f)), ("log10f", |c| f1(c, libm::log10f)), ("log1pf", |c| f1(c, libm::log1pf)),
-    ("sqrtf", |c| f1(c, f32::sqrt)), ("cbrtf", |c| f1(c, libm::cbrtf)), ("floorf", |c| f1(c, f32::floor)), ("ceilf", |c| f1(c, f32::ceil)), ("truncf", |c| f1(c, f32::trunc)), ("roundf", |c| f1(c, f32::round)), ("rintf", |c| f1(c, f32::round_ties_even)), ("nearbyintf", |c| f1(c, f32::round_ties_even)), ("fabsf", |c| f1(c, f32::abs)), ("erff", |c| f1(c, libm::erff)), ("tgammaf", |c| f1(c, libm::tgammaf)), ("lgammaf", |c| f1(c, libm::lgammaf)),
+    ("sqrtf", |c| f1(c, f32::sqrt)), ("cbrtf", |c| f1(c, libm::cbrtf)), ("floorf", |c| f1(c, f32::floor)), ("ceilf", |c| f1(c, f32::ceil)), ("truncf", |c| f1(c, f32::trunc)), ("roundf", |c| f1(c, f32::round)), ("rintf", |c| f1(c, f32::round_ties_even)), ("nearbyintf", |c| f1(c, f32::round_ties_even)), ("fabsf", |c| f1(c, f32::abs)), ("erff", |c| f1(c, libm::erff)), ("erfcf", |c| f1(c, libm::erfcf)), ("tgammaf", |c| f1(c, libm::tgammaf)), ("lgammaf", |c| f1(c, libm::lgammaf)),
     ("powf", |c| f2(c, libm::powf)), ("atan2f", |c| f2(c, libm::atan2f)), ("fmodf", |c| f2(c, libm::fmodf)), ("remainderf", |c| f2(c, libm::remainderf)), ("hypotf", |c| f2(c, libm::hypotf)), ("fminf", |c| f2(c, f32::min)), ("fmaxf", |c| f2(c, f32::max)), ("fdimf", |c| f2(c, libm::fdimf)), ("copysignf", |c| f2(c, f32::copysign)), ("nextafterf", |c| f2(c, libm::nextafterf)),
     ("fma", |c| { let r = dd(c).mul_add(f64::from_bits(c.v[1] as u64), f64::from_bits(c.v[2] as u64)); put_d(c, r) }), ("fmaf", |c| { let r = ff(c).mul_add(f32::from_bits(c.v[1] as u32), f32::from_bits(c.v[2] as u32)); put_f(c, r) }),
     ("lround", |c| { let r = dd(c).round() as i64; ret(c, r as u64) }), ("llround", |c| { let r = dd(c).round() as i64; ret(c, r as u64) }), ("lrint", |c| { let r = dd(c).round_ties_even() as i64; ret(c, r as u64) }), ("llrint", |c| { let r = dd(c).round_ties_even() as i64; ret(c, r as u64) }),

@@ -380,6 +380,7 @@ pub fn load(path: &Path) -> R<Arc<Module>> {
                 .find_map(|m| m.syms.get(&n).copied())
                 .or_else(|| libc::symbol(&n))
                 .or_else(|| find(&n))
+                .or_else(|| crate::gl::forwardable(&n).then(|| libc::forward_symbol(&n)))
             {
                 Some(a) => a,
                 None if info >> 4 == 2 => 0,
