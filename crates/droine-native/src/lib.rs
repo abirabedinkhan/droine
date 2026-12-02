@@ -22,6 +22,7 @@ pub mod libc;
 mod net;
 mod opensl;
 pub mod rt;
+mod signals;
 mod simd;
 mod vk;
 mod window;

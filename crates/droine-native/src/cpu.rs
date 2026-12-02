@@ -35,7 +35,7 @@ pub enum Trap {
     ThreadExit(u64),
 }
 
-type R<T = ()> = Result<T, Trap>;
+pub(crate) type R<T = ()> = Result<T, Trap>;
 
 /// Register state of one guest thread.
 #[derive(Clone, Default)]
@@ -73,6 +73,175 @@ unsafe fn wr<T>(a: u64, v: T) {
     (a as *mut T).write_unaligned(v)
 }
 
+/// With `DROINE_WATCH=<offset>` (hex, into the first library whose name contains `supercell`),
+/// logs every guest or host store that touches those 8 bytes. `DROINE_WATCH_PTR=<offset>+<delta>`
+/// follows a pointer instead: the 8-byte word at `offset` is watched, and so is `delta` bytes into
+/// whatever it is set to point at. Guest stores are only seen by the interpreter (`DROINE_JIT=0`).
+#[inline(always)]
+pub(crate) fn watch(a: u64, len: u64, v: u64, how: &str, pc: u64, lr: u64) {
+    static W: std::sync::OnceLock<(Option<u64>, Option<(u64, u64)>)> = std::sync::OnceLock::new();
+    static DYN: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64::new(0);
+    let (fixed, ptr) = *W.get_or_init(|| {
+        let hex = |s: &str| u64::from_str_radix(s.trim_start_matches("0x"), 16).ok();
+        let fixed = std::env::var("DROINE_WATCH").ok().and_then(|s| hex(&s));
+        let ptr = std::env::var("DROINE_WATCH_PTR").ok().and_then(|s| {
+            let (o, d) = s.split_once('+')?;
+            Some((hex(o)?, hex(d)?))
+        });
+        (fixed, ptr)
+    });
+    let allocs = alloc_watch();
+    if fixed.is_none() && ptr.is_none() && allocs.is_none() {
+        return;
+    }
+    if let Some((_, _, list)) = allocs {
+        let hits = list.lock().unwrap().iter().any(|&t| a < t + 8 && a + len > t);
+        if hits {
+            eprintln!(
+                "watch: heap {how} {a:#x} <- {v:#x} ({len} bytes) pc={} lr={}",
+                crate::bridge::place(pc),
+                crate::bridge::place(lr)
+            );
+        }
+    }
+    let mods = crate::elf::modules();
+    let Some(m) = mods.iter().find(|m| m.name.contains("supercell")) else {
+        return;
+    };
+    let hit = |at: u64| a < at + 8 && a + len > at;
+    let say = |what: &str| {
+        eprintln!(
+            "watch: {what} {how} {a:#x} <- {v:#x} ({len} bytes) pc={} lr={}",
+            crate::bridge::place(pc),
+            crate::bridge::place(lr)
+        )
+    };
+    if fixed.is_some_and(|o| hit(m.base + o)) {
+        say("word");
+    }
+    if let Some((o, d)) = ptr {
+        if hit(m.base + o) {
+            if len == 8 {
+                DYN.store(v.wrapping_add(d), std::sync::atomic::Ordering::SeqCst);
+                if v != 0 && crate::rt::readable(v + d) {
+                    eprintln!("watch: target now holds {:#x}", crate::rt::read::<u64>(v + d));
+                }
+            }
+            say("pointer");
+        }
+        let t = DYN.load(std::sync::atomic::Ordering::SeqCst);
+        if t != 0 && hit(t) {
+            say("target");
+        }
+    }
+}
+/// With `DROINE_TRACE_PC=<offset>,...` (hex, into the first library whose name contains
+/// `supercell`), logs the registers whenever the interpreter reaches one of those addresses
+/// (`DROINE_JIT=0`).
+#[inline(always)]
+fn trace_pc(c: &Cpu) {
+    static P: std::sync::OnceLock<Vec<u64>> = std::sync::OnceLock::new();
+    let p = P.get_or_init(|| {
+        std::env::var("DROINE_TRACE_PC")
+            .map(|s| s.split(',').filter_map(|o| u64::from_str_radix(o.trim_start_matches("0x"), 16).ok()).collect())
+            .unwrap_or_default()
+    });
+    if p.is_empty() {
+        return;
+    }
+    static BASE: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64::new(0);
+    let mut base = BASE.load(std::sync::atomic::Ordering::Relaxed);
+    if base == 0 {
+        let mods = crate::elf::modules();
+        match mods.iter().find(|m| m.name.contains("supercell")) {
+            Some(m) => base = m.base,
+            None => return,
+        }
+        BASE.store(base, std::sync::atomic::Ordering::Relaxed);
+    }
+    if c.pc >= base && p.contains(&(c.pc - base)) {
+        let r: Vec<String> = (0..31).map(|i| format!("x{i}={:#x}", c.x[i])).collect();
+        if let Some(o) = std::env::var("DROINE_TRACE_ABS")
+            .ok()
+            .and_then(|s| u64::from_str_radix(s.trim_start_matches("0x"), 16).ok())
+        {
+            eprintln!("pc-trace: [lib+{o:#x}] = {:#x}", crate::rt::read::<u64>(base + o));
+        }
+        if let Some(d) = std::env::var("DROINE_TRACE_MEM")
+            .ok()
+            .and_then(|s| u64::from_str_radix(s.trim_start_matches("0x"), 16).ok())
+        {
+            if crate::rt::readable(c.x[0] + d) {
+                eprintln!("pc-trace: [x0+{d:#x}] = {:#x}", crate::rt::read::<u64>(c.x[0] + d));
+            }
+        }
+        eprintln!(
+            "pc-trace: {} lr={} x9={} {}",
+            crate::bridge::place(c.pc),
+            crate::bridge::place(c.x[30]),
+            crate::bridge::place(c.x[9]),
+            r.join(" ")
+        );
+    }
+}
+type AllocWatch = (u64, u64, std::sync::Mutex<Vec<u64>>);
+/// `DROINE_WATCH_ALLOC=<minimum size>+<delta>` (hex): follows `delta` bytes into every block of at
+/// least that size from `malloc`/`calloc`.
+fn alloc_watch() -> Option<&'static AllocWatch> {
+    static A: std::sync::OnceLock<Option<AllocWatch>> = std::sync::OnceLock::new();
+    A.get_or_init(|| {
+        let s = std::env::var("DROINE_WATCH_ALLOC").ok()?;
+        let (m, d) = s.split_once('+')?;
+        let hex = |s: &str| u64::from_str_radix(s.trim_start_matches("0x"), 16).ok();
+        Some((hex(m)?, hex(d)?, std::sync::Mutex::new(Vec::new())))
+    })
+    .as_ref()
+}
+/// Notes a new block for `DROINE_WATCH_ALLOC`.
+pub(crate) fn watch_alloc(p: u64, size: usize) {
+    if let Some((min, delta, list)) = alloc_watch() {
+        if size as u64 >= *min && p != 0 {
+            let mut l = list.lock().unwrap();
+            // A reused address starts over.
+            if l.len() > 4096 {
+                l.clear();
+            }
+            l.push(p + delta);
+            eprintln!("watch: block {p:#x} of {size:#x} bytes");
+        }
+    }
+}
+/// Debug probe: `DROINE_SET=<offset>:<register number>=<value>` (hex offset, decimal register,
+/// hex value) sets a register when the interpreter reaches the address in the `supercell` library.
+#[inline(always)]
+fn probe_set(c: &mut Cpu) {
+    static P: std::sync::OnceLock<Option<(u64, usize, u64)>> = std::sync::OnceLock::new();
+    let Some((off, reg, val)) = *P.get_or_init(|| {
+        let s = std::env::var("DROINE_SET").ok()?;
+        let (o, rest) = s.split_once(':')?;
+        let (r, v) = rest.split_once('=')?;
+        Some((
+            u64::from_str_radix(o, 16).ok()?,
+            r.parse().ok()?,
+            u64::from_str_radix(v.trim_start_matches("0x"), 16).ok()?,
+        ))
+    }) else {
+        return;
+    };
+    static BASE: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64::new(0);
+    let mut base = BASE.load(std::sync::atomic::Ordering::Relaxed);
+    if base == 0 {
+        let mods = crate::elf::modules();
+        match mods.iter().find(|m| m.name.contains("supercell")) {
+            Some(m) => base = m.base,
+            None => return,
+        }
+        BASE.store(base, std::sync::atomic::Ordering::Relaxed);
+    }
+    if c.pc == base + off {
+        c.x[reg] = val;
+    }
+}
 /// True if host calls are logged: `DROINE_HOOK_TRACE` for every thread, `DROINE_FORK_TRACE` for
 /// forked children.
 fn trace_hooks(child: bool) -> bool {
@@ -264,6 +433,7 @@ impl Cpu {
     #[inline(always)]
     pub fn st(&self, a: u64, sz: u32, v: u64) -> R {
         self.chk(a)?;
+        watch(a, 1 << sz, v, "store", self.pc, self.x[30]);
         if crate::fork::store(a, 1 << sz, v as u128) {
             return Ok(());
         }
@@ -296,6 +466,7 @@ impl Cpu {
                 return Ok(());
             }
             // SAFETY: see `wr`.
+            watch(a, 16, v as u64, "vstore", self.pc, self.x[30]);
             unsafe { wr(a, v) };
             return Ok(());
         }
@@ -523,6 +694,10 @@ impl Cpu {
         } else if w & 0xffe0_001f == 0xd400_0001 {
             return crate::libc::syscall(self);
         } else if w & 0xffe0_001f == 0xd420_0000 {
+            // The guest may have a SIGTRAP handler that does the work of this instruction.
+            if bits(w, 5, 16) == 1 && self.trap_signal(pc) {
+                return Ok(());
+            }
             return Err(Trap::Abort(format!(
                 "brk #{} ({})",
                 bits(w, 5, 16),
@@ -938,6 +1113,7 @@ impl Cpu {
             let cur = cur as u64 & m;
             let ok = cur == old & m;
             if ok {
+                watch(a, 1 << sz, new, "cas", self.pc, self.x[30]);
                 crate::fork::store(a, 1 << sz, new as u128);
             }
             return (cur, ok);
@@ -945,6 +1121,7 @@ impl Cpu {
         if crate::fork::in_child() && crate::fork::store(a, 1 << sz, rd_any(a, sz) as u128) {
             return self.cas(a, sz, old, new);
         }
+        watch(a, 1 << sz, new, "cas", self.pc, self.x[30]);
         macro_rules! go {
             ($t:ty, $at:ty) => {{
                 // SAFETY: the guest guarantees that atomics are aligned and valid (as ARM requires).
@@ -1191,6 +1368,8 @@ impl Cpu {
             let r = if crate::jit::enabled() && !child {
                 crate::jit::run(self)
             } else {
+                trace_pc(self);
+                probe_set(self);
                 self.step()
             };
             if let Err(Trap::Undefined(_, at)) = r {

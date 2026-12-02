@@ -92,6 +92,7 @@ pub fn raw_read<T: Copy>(a: u64) -> T {
 }
 /// Writes bytes to guest memory.
 pub fn write(a: u64, b: &[u8]) {
+    crate::cpu::watch(a, b.len() as u64, 0, "host", 0, 0);
     if crate::fork::store_bytes(a, b) {
         return;
     }
@@ -99,6 +100,7 @@ pub fn write(a: u64, b: &[u8]) {
 }
 /// Writes bytes to process memory, past a forked child's view.
 pub fn raw_write(a: u64, b: &[u8]) {
+    crate::cpu::watch(a, b.len() as u64, 0, "raw", 0, 0);
     // SAFETY: as for `read`. `copy` tolerates overlap with guest memory.
     unsafe { std::ptr::copy(b.as_ptr(), a as *mut u8, b.len()) }
 }
@@ -197,6 +199,7 @@ pub fn malloc(size: usize, align: usize, zero: bool) -> u64 {
         (u.sub(HEAD) as *mut usize).write(size);
         (u.sub(8) as *mut usize).write(align | MAGIC);
         crate::fork::owned(p as u64, total);
+        crate::cpu::watch_alloc(u as u64, size);
         u as u64
     }
 }
