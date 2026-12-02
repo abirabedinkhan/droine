@@ -27,9 +27,23 @@ const UC_REGS: u64 = 184;
 const UC_SP: u64 = 432;
 const UC_PC: u64 = 440;
 const UC_PSTATE: u64 = 448;
-/// Space for the frame: `siginfo_t` (128 bytes) and `ucontext_t` with its 4 KiB of vector state.
+/// The frame the kernel builds: `siginfo_t` (128 bytes), then `ucontext_t` with its 4 KiB of
+/// vector state. Unwinders find the `ucontext_t` 128 bytes above the handler's stack pointer.
 const FRAME: u64 = 0x1800;
-const SI_AT: u64 = 0x1400;
+const UC_AT: u64 = 128;
+
+/// Code that returns from a handler, as the kernel's `__kernel_rt_sigreturn`: `mov x8, #139;
+/// svc #0`. Unwinders recognise a signal frame by reading these instructions at the return
+/// address, so they must be real code.
+fn trampoline() -> u64 {
+    static T: std::sync::OnceLock<u64> = std::sync::OnceLock::new();
+    *T.get_or_init(|| {
+        let p = crate::rt::malloc(16, 16, true);
+        write(p, &0xd280_1168u32.to_le_bytes());
+        write(p + 4, &0xd400_0001u32.to_le_bytes());
+        p
+    })
+}
 
 thread_local! {
     /// What the signals being handled interrupted: the vector registers and the stack frame.
@@ -83,13 +97,11 @@ impl Cpu {
         let Some((h, flags)) = handler(sig) else {
             return false;
         };
-        let Some(ret) = crate::libc::raw_symbol("__droine_sigreturn") else {
-            return false;
-        };
+        let ret = trampoline();
         let frame = self.sp.wrapping_sub(FRAME) & !15;
         write(frame, &vec![0; FRAME as usize]);
-        let uc = frame;
-        let si = frame + SI_AT;
+        let si = frame;
+        let uc = frame + UC_AT;
         write(si, &(sig as u32).to_le_bytes());
         write(si + 8, &code.to_le_bytes());
         write(si + 16, &at.to_le_bytes());
@@ -102,7 +114,7 @@ impl Cpu {
         let [n, z, c, v] = self.nzcv;
         let pstate = (n as u64) << 31 | (z as u64) << 30 | (c as u64) << 29 | (v as u64) << 28;
         write(uc + UC_PSTATE, &pstate.to_le_bytes());
-        SAVED.with(|s| s.borrow_mut().push((self.v, frame)));
+        SAVED.with(|s| s.borrow_mut().push((self.v, uc)));
         self.x[0] = sig;
         self.x[1] = if flags & SA_SIGINFO != 0 { si } else { 0 };
         self.x[2] = if flags & SA_SIGINFO != 0 { uc } else { 0 };
@@ -118,7 +130,7 @@ impl Cpu {
     }
 }
 
-/// Where the handler returns to: puts back the registers from the `ucontext_t`.
+/// `rt_sigreturn`, where the handler returns to: puts back the registers from the `ucontext_t`.
 pub fn sigreturn(c: &mut Cpu) -> R {
     let Some((v, uc)) = SAVED.with(|s| s.borrow_mut().pop()) else {
         return Err(Trap::Abort("sigreturn without a signal".into()));

@@ -1269,6 +1269,7 @@ fn raw_syscall(c: &mut Cpu, n: u64, x: [u64; 6]) -> R {
             }
             ret(c, 0)
         }
+        139 => crate::signals::sigreturn(c),
         134 => {
             let r = crate::signals::sigaction(x[0], x[1], x[2], true);
             ret(c, r as i64 as u64)
@@ -1558,7 +1559,7 @@ const CORE: &[Entry] = &[
     ("getrusage", |c| { fill(a(c, 1), 0, 144); reti(c, 0) }), ("getrlimit", |c| { write(a(c, 1), &[0xff; 16]); reti(c, 0) }), ("setrlimit", |c| reti(c, 0)),
     ("prlimit64", |c| { if a(c, 3) != 0 { write(a(c, 3), &[0xff; 16]); } reti(c, 0) }), ("prlimit", |c| { if a(c, 3) != 0 { write(a(c, 3), &[0xff; 16]); } reti(c, 0) }), ("getpriority", |c| reti(c, 0)), ("setpriority", |c| reti(c, 0)), ("prctl", |c| reti(c, 0)),
     ("uname", |c| { let p = a(c, 0); fill(p, 0, 390); for (i, s) in ["Linux", "localhost", "5.10.0", "#1", "aarch64"].iter().enumerate() { write(p + 65 * i as u64, s.as_bytes()); } reti(c, 0) }),
-    ("sigaction", |c| { let r = crate::signals::sigaction(a(c, 0), a(c, 1), a(c, 2), false); reti(c, r) }), ("signal", |c| { let r = crate::signals::signal(a(c, 0), a(c, 1)); ret(c, r) }), ("__droine_sigreturn", |c| crate::signals::sigreturn(c)), ("sigprocmask", |c| reti(c, 0)), ("pthread_sigmask", |c| reti(c, 0)), ("sigaltstack", |c| reti(c, 0)),
+    ("sigaction", |c| { let r = crate::signals::sigaction(a(c, 0), a(c, 1), a(c, 2), false); reti(c, r) }), ("signal", |c| { let r = crate::signals::signal(a(c, 0), a(c, 1)); ret(c, r) }), ("sigprocmask", |c| reti(c, 0)), ("pthread_sigmask", |c| reti(c, 0)), ("sigaltstack", |c| reti(c, 0)),
     ("sigemptyset", |c| { fill(a(c, 0), 0, 8); reti(c, 0) }), ("sigfillset", |c| { fill(a(c, 0), 0xff, 8); reti(c, 0) }), ("sigaddset", |c| reti(c, 0)), ("sigdelset", |c| reti(c, 0)),
     ("raise", |c| { let sig = a(c, 0); let from = c.x[30]; if c.raise_signal(sig, -6i32 as u32, from) { Ok(()) } else { Err(Trap::Abort(format!("raise({sig})"))) } }), ("kill", |c| if let Some(r) = crate::fork::kill(a(c, 0) as i32, a(c, 1) as i32) { reti(c, r as i32) } else if a(c, 1) == 0 { reti(c, 0) } else { Err(Trap::Abort(format!("kill({})", a(c, 1)))) }), ("tgkill", |c| Err(Trap::Abort(format!("tgkill({})", a(c, 2))))),
     ("syscall", |c| { let x = c.x; raw_syscall(c, x[0], [x[1], x[2], x[3], x[4], x[5], x[6]]) }),
