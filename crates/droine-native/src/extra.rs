@@ -273,7 +273,7 @@ pub const TABLE: &[Entry] = &[
     ("gethostbyname", |c| ret(c, 0)), ("gethostbyname2", |c| ret(c, 0)),
     ("gethostname", |c| { write(c.x[0], b"localhost\0"); ret(c, 0) }),
     // Processes cannot be created and identities cannot change.
-    ("fork", no_process), ("clone", no_process), ("execl", no_process), ("execv", no_process), ("ptrace", no_process), ("system", no_process), ("popen", |c| { errno(1); ret(c, 0) }), ("waitpid", |c| fail(c, 10)),
+    ("fork", crate::fork::fork), ("vfork", crate::fork::fork), ("clone", no_process), ("execl", no_process), ("execv", no_process), ("ptrace", |c| { let r = crate::fork::ptrace(c.x[0], c.x[1] as i32, c.x[2], c.x[3], false); if r < 0 && c.x[0] != 1 && c.x[0] != 2 { return fail(c, -r as i32); } ret(c, r) }), ("system", no_process), ("popen", |c| { errno(1); ret(c, 0) }), ("waitpid", crate::fork::waitpid),
     ("setuid", no_process), ("setgid", no_process), ("seteuid", no_process), ("setegid", no_process), ("nice", |c| ret(c, 0)), ("alarm", |c| ret(c, 0)), ("sigismember", |c| ret(c, 0)), ("setitimer", |c| ret(c, 0)),
     ("basename", |c| { let s = cstr(c.x[0]); let p = leak(s.rsplit(['/', '\\']).next().unwrap_or("")); ret(c, p as i64) }),
     ("flock", |c| ret(c, 0)),

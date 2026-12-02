@@ -174,7 +174,9 @@ fn libc_image() -> (u64, u64) {
         let base = (mem.as_ptr() as u64 + 4095) & !4095;
         let put = |o: u64, b: &[u8]| write(base + o, b);
         let le = |v: &[u64], w: usize| -> Vec<u8> {
-            v.iter().flat_map(|x| x.to_le_bytes()[..w].to_vec()).collect()
+            v.iter()
+                .flat_map(|x| x.to_le_bytes()[..w].to_vec())
+                .collect()
         };
         // ELF header: 64-bit, little-endian, shared object for AArch64.
         put(0, b"\x7fELF\x02\x01\x01\0\0\0\0\0\0\0\0\0");
@@ -200,7 +202,15 @@ fn libc_image() -> (u64, u64) {
         // type, flags, file offset, size, link, info, alignment, entry size. Sections with the
         // ALLOC flag (2) also carry that offset as their load address.
         let mut sh = o_sh + 64;
-        let mut section = |name: u64, ty: u64, flags: u64, at: u64, len: u64, link: u64, info: u64, al: u64, ent: u64| {
+        let mut section = |name: u64,
+                           ty: u64,
+                           flags: u64,
+                           at: u64,
+                           len: u64,
+                           link: u64,
+                           info: u64,
+                           al: u64,
+                           ent: u64| {
             let addr = if flags & 2 != 0 { at } else { 0 };
             put(sh, &le(&[name, ty], 4));
             put(sh + 8, &le(&[flags, addr, at, len], 8));
@@ -518,10 +528,16 @@ fn strcmp(p: u64, q: u64, max: u64, fold: bool) -> i32 {
     0
 }
 fn copy(d: u64, s: u64, n: u64) {
+    if crate::fork::in_child() {
+        return write(d, &crate::rt::bytes(s, n as usize));
+    }
     // SAFETY: guest pointers; `copy` allows overlap.
     unsafe { std::ptr::copy(s as *const u8, d as *mut u8, n as usize) }
 }
 fn fill(d: u64, v: u8, n: u64) {
+    if crate::fork::in_child() {
+        return write(d, &vec![v; n as usize]);
+    }
     // SAFETY: guest pointer valid for n bytes.
     unsafe { std::ptr::write_bytes(d as *mut u8, v, n as usize) }
 }
@@ -1024,6 +1040,18 @@ pub fn syscall(c: &mut Cpu) -> R {
     let x = c.x;
     // Raw system calls return -errno instead of setting it.
     let before = read::<i32>(rt::errno_ptr());
+    if crate::fork::in_child() && std::env::var_os("DROINE_FORK_TRACE").is_some() {
+        rt_log(
+            3,
+            "fork-trace",
+            &format!(
+                "svc {} {:x?} at {}",
+                x[8],
+                &x[..6],
+                crate::bridge::place(c.pc)
+            ),
+        );
+    }
     raw_syscall(c, x[8], [x[0], x[1], x[2], x[3], x[4], x[5]])?;
     if c.x[0] == u64::MAX {
         c.x[0] = -(read::<i32>(rt::errno_ptr()) as i64) as u64;
@@ -1116,7 +1144,7 @@ fn raw_syscall(c: &mut Cpu, n: u64, x: [u64; 6]) -> R {
         98 => futex(c, x[0], x[1], x[2] as u32, x[3]),
         178 | 172 => {
             let t = if n == 172 {
-                std::process::id()
+                crate::fork::pid() as u32
             } else {
                 rt::tid()
             };
@@ -1175,7 +1203,23 @@ fn raw_syscall(c: &mut Cpu, n: u64, x: [u64; 6]) -> R {
             }
             Ok(())
         }
+        94 if crate::fork::in_child() => Err(Trap::Exit(x[0] as i32)),
         94 => Err(Trap::Abort(format!("exit_group({})", x[0] as i32))),
+        117 => {
+            let r = crate::fork::ptrace(x[0], x[1] as i32, x[2], x[3], true);
+            if r < 0 {
+                return fail(c, -r as i32);
+            }
+            ret(c, r as u64)
+        }
+        // clone without CLONE_VM is fork; threads come through pthread_create.
+        220 if x[0] & 0x100 == 0 => crate::fork::fork(c),
+        260 => {
+            c.x[0] = x[0];
+            c.x[1] = x[1];
+            c.x[2] = x[2];
+            crate::fork::waitpid(c)
+        }
         // Runtimes report fatal errors with write(2, ...).
         64 if x[0] <= 2 => {
             let t: Vec<u8> = (0..x[2].min(4096)).map(|i| read::<u8>(x[1] + i)).collect();
@@ -1389,7 +1433,7 @@ const CORE: &[Entry] = &[
     // Returns the message, as GNU does.
     ("__gnu_strerror_r", |c| { let s = cbytes(strerror(a(c, 0) as i32)); let (p, n) = (a(c, 1), a(c, 2)); to_buf(c, p, n, &s)?; ret(c, p) }),
     ("__android_log_buf_print", |c| { let m = printf(&cbytes(a(c, 3)), &mut Va::regs(c, 4)); let (p, t) = (a(c, 1) as i32, a(c, 2)); log(c, p, t, &m) }),
-    ("__libc_current_sigrtmin", |c| reti(c, 36)), ("posix_fadvise", |c| reti(c, 0)), ("readahead", |c| reti(c, 0)), ("wait", |c| fail(c, 10)), ("execvp", |c| fail(c, 13)),
+    ("__libc_current_sigrtmin", |c| reti(c, 36)), ("posix_fadvise", |c| reti(c, 0)), ("readahead", |c| reti(c, 0)), ("wait", |c| { c.x[2] = 0; c.x[1] = c.x[0]; c.x[0] = u64::MAX; crate::fork::waitpid(c) }), ("wait4", crate::fork::waitpid), ("execvp", |c| fail(c, 13)),
     ("mincore", |c| { let (p, n, v) = (a(c, 0), a(c, 1), a(c, 2)); for i in 0..n.div_ceil(4096) { if !rt::readable(p + i * 4096) { return fail(c, 12); } write(v + i, &[1]); } reti(c, 0) }),
     ("isdigit_l", |c| { let k = a(c, 0) as u8; reti(c, k.is_ascii_digit() as i32) }), ("islower_l", |c| { let k = a(c, 0) as u8; reti(c, k.is_ascii_lowercase() as i32) }),
     ("isupper_l", |c| { let k = a(c, 0) as u8; reti(c, k.is_ascii_uppercase() as i32) }), ("isxdigit_l", |c| { let k = a(c, 0) as u8; reti(c, k.is_ascii_hexdigit() as i32) }),
@@ -1468,7 +1512,7 @@ const CORE: &[Entry] = &[
     // Exit handlers never run: the host process ends without unloading libraries.
     ("atexit", |c| reti(c, 0)), ("__cxa_atexit", |c| reti(c, 0)), ("__cxa_finalize", |_| Ok(())), ("__cxa_thread_atexit_impl", |c| reti(c, 0)), ("__register_atfork", |c| reti(c, 0)), ("pthread_atfork", |c| reti(c, 0)),
     ("__errno", |c| ret(c, rt::errno_ptr())),
-    ("getpid", |c| reti(c, std::process::id() as i32)), ("getppid", |c| reti(c, 1)), ("gettid", |c| reti(c, rt::tid() as i32)),
+    ("getpid", |c| reti(c, crate::fork::pid())), ("getppid", |c| reti(c, crate::fork::ppid())), ("gettid", |c| reti(c, rt::tid() as i32)),
     ("getuid", |c| reti(c, 10000)), ("geteuid", |c| reti(c, 10000)), ("getgid", |c| reti(c, 10000)), ("getegid", |c| reti(c, 10000)),
     ("getenv", |c| ret(c, 0)), ("secure_getenv", |c| ret(c, 0)), ("setenv", |c| reti(c, 0)), ("unsetenv", |c| reti(c, 0)), ("putenv", |c| reti(c, 0)),
     ("getprogname", |c| { let r = leak("droine"); ret(c, r) }),
@@ -1482,7 +1526,7 @@ const CORE: &[Entry] = &[
     ("uname", |c| { let p = a(c, 0); fill(p, 0, 390); for (i, s) in ["Linux", "localhost", "5.10.0", "#1", "aarch64"].iter().enumerate() { write(p + 65 * i as u64, s.as_bytes()); } reti(c, 0) }),
     ("sigaction", |c| { if a(c, 2) != 0 { fill(a(c, 2), 0, 32); } reti(c, 0) }), ("signal", |c| ret(c, 0)), ("sigprocmask", |c| reti(c, 0)), ("pthread_sigmask", |c| reti(c, 0)), ("sigaltstack", |c| reti(c, 0)),
     ("sigemptyset", |c| { fill(a(c, 0), 0, 8); reti(c, 0) }), ("sigfillset", |c| { fill(a(c, 0), 0xff, 8); reti(c, 0) }), ("sigaddset", |c| reti(c, 0)), ("sigdelset", |c| reti(c, 0)),
-    ("raise", |c| Err(Trap::Abort(format!("raise({})", a(c, 0))))), ("kill", |c| Err(Trap::Abort(format!("kill({})", a(c, 1))))), ("tgkill", |c| Err(Trap::Abort(format!("tgkill({})", a(c, 2))))),
+    ("raise", |c| Err(Trap::Abort(format!("raise({})", a(c, 0))))), ("kill", |c| if let Some(r) = crate::fork::kill(a(c, 0) as i32, a(c, 1) as i32) { reti(c, r as i32) } else if a(c, 1) == 0 { reti(c, 0) } else { Err(Trap::Abort(format!("kill({})", a(c, 1)))) }), ("tgkill", |c| Err(Trap::Abort(format!("tgkill({})", a(c, 2))))),
     ("syscall", |c| { let x = c.x; raw_syscall(c, x[0], [x[1], x[2], x[3], x[4], x[5], x[6]]) }),
     ("setjmp", setjmp), ("_setjmp", setjmp), ("sigsetjmp", setjmp), ("longjmp", longjmp), ("_longjmp", longjmp), ("siglongjmp", longjmp),
     // Time.

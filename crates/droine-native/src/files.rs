@@ -25,6 +25,8 @@ struct State {
     fds: HashMap<i32, File>,
     streams: HashMap<u64, Stream>,
     dirs: HashMap<u64, (Vec<(String, bool)>, usize)>,
+    /// Entries of directories opened as descriptors, for getdents64.
+    dirfds: HashMap<i32, (Vec<(String, bool)>, usize)>,
     std: [u64; 3],
     /// Partial lines written to stdout and stderr.
     line: [Vec<u8>; 2],
@@ -144,6 +146,20 @@ fn st() -> std::sync::MutexGuard<'static, State> {
     S.get_or_init(Default::default)
         .lock()
         .unwrap_or_else(|e| e.into_inner())
+}
+/// Descriptors open now, files and in-process objects.
+pub fn open_fds() -> Vec<i32> {
+    let mut v: Vec<i32> = st().fds.keys().copied().collect();
+    v.extend(crate::events::open_fds());
+    v
+}
+/// Closes a descriptor for the system.
+pub fn close_now(fd: i32) {
+    if !crate::events::close(fd) {
+        let mut s = st();
+        s.fds.remove(&fd);
+        s.dirfds.remove(&fd);
+    }
 }
 /// Address standing for stdin, stdout or stderr.
 pub fn std_stream(i: i32) -> u64 {
@@ -362,15 +378,64 @@ fn write_any(fd: i32, b: &[u8]) -> Result<usize, i32> {
 }
 /// Contents of the /proc files native code reads about its own process. Protection libraries
 /// quit when /proc/self/maps cannot be opened or does not list their own library.
+/// The process a /proc path is about and the rest of the path; None if it is no process of
+/// this app. A forked child is a process of its own.
+fn proc_who(path: &str) -> Option<(i32, &str)> {
+    let (who, rest) = match path.strip_prefix("/proc/")?.split_once('/') {
+        Some(x) => x,
+        None => (path.strip_prefix("/proc/")?, ""),
+    };
+    let me = crate::fork::pid();
+    let pid = match who {
+        "self" | "thread-self" => me,
+        _ => who.parse().ok()?,
+    };
+    let known = pid == std::process::id() as i32
+        || pid == me
+        || pid == crate::fork::ppid()
+        || crate::fork::is_child(pid);
+    known.then_some((pid, rest))
+}
+/// /proc/<pid>/task and /proc/<pid>/fd as directories.
+fn proc_dir(path: &str) -> Option<Vec<(String, bool)>> {
+    let (pid, rest) = proc_who(path.trim_end_matches('/'))?;
+    let mut l = vec![(".".to_owned(), true), ("..".to_owned(), true)];
+    match rest {
+        "task" => {
+            let mut t: Vec<u32> = crate::rt::threads(pid);
+            if !t.contains(&(pid as u32)) {
+                t.insert(0, pid as u32);
+            }
+            l.extend(t.into_iter().map(|t| (t.to_string(), true)));
+        }
+        "fd" => l.extend(open_fds().into_iter().map(|f| (f.to_string(), false))),
+        _ => return None,
+    }
+    Some(l)
+}
 fn proc_file(path: &str) -> Option<Vec<u8>> {
-    let pid = std::process::id();
     if path == "/proc/sys/kernel/yama/ptrace_scope" {
         return Some(b"1\n".to_vec());
     }
-    let (who, rest) = path.strip_prefix("/proc/")?.split_once('/')?;
-    if !(who == "self" || who == "thread-self" || who == pid.to_string()) {
-        return None;
+    let (pid, mut rest) = proc_who(path)?;
+    // A thread: /proc/<pid>/task/<tid>/...
+    let mut who = pid;
+    if let Some(t) = rest.strip_prefix("task/") {
+        let (tid, r) = t.split_once('/')?;
+        who = tid.parse().ok()?;
+        rest = r;
     }
+    let ppid = if pid == std::process::id() as i32 {
+        1
+    } else {
+        std::process::id() as i32
+    };
+    let tracer = crate::fork::tracer(who).max(if who == pid {
+        0
+    } else {
+        crate::fork::tracer(pid)
+    });
+    let threads = crate::rt::threads(pid).len().max(1);
     let package = PRIVATE.get().map_or("app", |(p, _)| p.as_str());
     let comm = &package[package.len().saturating_sub(15)..];
     Some(match rest {
@@ -378,15 +443,26 @@ fn proc_file(path: &str) -> Option<Vec<u8>> {
         "cmdline" => format!("{package}\0").into_bytes(),
         "comm" => format!("{comm}\n").into_bytes(),
         "status" => format!(
-            "Name:\t{comm}\nUmask:\t0077\nState:\tR (running)\nTgid:\t{pid}\nNgid:\t0\n\
-             Pid:\t{pid}\nPPid:\t1\nTracerPid:\t0\nUid:\t10000\t10000\t10000\t10000\n\
-             Gid:\t10000\t10000\t10000\t10000\nFDSize:\t128\nThreads:\t1\n\
+            "Name:\t{comm}\nUmask:\t0077\nState:\t{}\nTgid:\t{pid}\nNgid:\t0\n\
+             Pid:\t{who}\nPPid:\t{ppid}\nTracerPid:\t{tracer}\nUid:\t10000\t10000\t10000\t10000\n\
+             Gid:\t10000\t10000\t10000\t10000\nFDSize:\t128\nThreads:\t{threads}\n\
              SigQ:\t0/31000\nSigPnd:\t0000000000000000\nShdPnd:\t0000000000000000\n\
              SigBlk:\t0000000000000000\nSigIgn:\t0000000000001000\nSigCgt:\t00000000000084f8\n\
              CapInh:\t0000000000000000\nCapPrm:\t0000000000000000\nCapEff:\t0000000000000000\n\
-             Seccomp:\t2\n"
+             Seccomp:\t2\n",
+            if tracer != 0 {
+                "S (sleeping)"
+            } else {
+                "R (running)"
+            }
         )
         .into_bytes(),
+        "stat" => format!(
+            "{who} ({comm}) S {ppid} {pid} 0 0 -1 4194624 0 0 0 0 0 0 0 0 20 0 {threads} 0 0 0 0 \
+             18446744073709551615 0 0 0 0 0 0 0 4612 34040 0 0 0 17 0 0 0 0 0 0 0 0 0 0 0 0 0\n"
+        )
+        .into_bytes(),
+        "wchan" => b"0".to_vec(),
         _ => return None,
     })
 }
@@ -423,20 +499,70 @@ fn maps() -> String {
             let perm = format!("{}{}{}p", bit(4, 'r'), bit(2, 'w'), bit(1, 'x'));
             let (lo, hi) = (m.base + lo, m.base + hi);
             let inode = 100_000 + lines.len();
-            lines.push((lo, format!("{lo:x}-{hi:x} {perm} {off:08x} fd:05 {inode:<10} {path}\n")));
+            lines.push((
+                lo,
+                format!("{lo:x}-{hi:x} {perm} {off:08x} fd:05 {inode:<10} {path}\n"),
+            ));
         }
     }
     let (lo, hi) = crate::libc::stub_pages();
     let hi = (hi + 4095) & !4095;
     let libc = crate::libc::LIBC_PATH;
-    lines.push((lo, format!("{lo:x}-{hi:x} r-xp 00000000 07:08 21         {libc}\n")));
+    lines.push((
+        lo,
+        format!("{lo:x}-{hi:x} r-xp 00000000 07:08 21         {libc}\n"),
+    ));
     let (lo, n) = crate::rt::stack();
     if lo != 0 {
         let hi = lo + n;
-        lines.push((lo, format!("{lo:x}-{hi:x} rw-p 00000000 00:00 0          [stack]\n")));
+        lines.push((
+            lo,
+            format!("{lo:x}-{hi:x} rw-p 00000000 00:00 0          [stack]\n"),
+        ));
     }
     lines.sort_by_key(|l| l.0);
     lines.into_iter().map(|l| l.1).collect()
+}
+/// A temporary file with no contents, standing for a /proc directory.
+fn empty_file() -> std::io::Result<File> {
+    virtual_file(Vec::new())
+}
+/// getdents64(fd, buf, size): linux_dirent64 records of a directory opened as a descriptor.
+fn getdents(c: &mut Cpu) -> R {
+    let (fd, buf, size) = (a(c, 0) as i32, a(c, 1), a(c, 2) as usize);
+    let mut s = st();
+    let Some((l, i)) = s.dirfds.get_mut(&fd) else {
+        drop(s);
+        errno(if is_open(fd) { 20 } else { 9 });
+        return reti(c, -1);
+    };
+    let mut out = Vec::new();
+    while let Some((name, dir)) = l.get(*i) {
+        let n = name.len().min(255);
+        let len = (19 + n + 1 + 7) & !7;
+        if out.len() + len > size {
+            break;
+        }
+        let mut r = vec![0u8; len];
+        r[..8].copy_from_slice(&(*i as u64 + 1).to_le_bytes());
+        r[8..16].copy_from_slice(&(*i as u64 + 1).to_le_bytes());
+        r[16..18].copy_from_slice(&(len as u16).to_le_bytes());
+        r[18] = if *dir { 4 } else { 8 };
+        r[19..19 + n].copy_from_slice(&name.as_bytes()[..n]);
+        out.extend(r);
+        *i += 1;
+    }
+    drop(s);
+    if out.is_empty() && size > 0 && size < 280 {
+        // Too small for the next record.
+        errno(22);
+        return reti(c, -1);
+    }
+    put(buf, &out);
+    reti(c, out.len() as i64)
+}
+fn is_open(fd: i32) -> bool {
+    st().fds.contains_key(&fd) || crate::events::is_event(fd)
 }
 /// A /proc file or the libc image opened for reading: its contents in a temporary file that
 /// goes when it is closed.
@@ -448,6 +574,10 @@ fn virtual_open(path: &str, flags: u64) -> Option<std::io::Result<File>> {
         crate::libc::LIBC_PATH => crate::libc::libc_file(),
         _ => proc_file(path)?,
     };
+    Some(virtual_file(body))
+}
+/// Bytes in a temporary file that goes when it is closed.
+fn virtual_file(body: Vec<u8>) -> std::io::Result<File> {
     static N: std::sync::atomic::AtomicU32 = std::sync::atomic::AtomicU32::new(0);
     let n = N.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
     let tmp = std::env::temp_dir().join(format!("droine-proc-{}-{n}", std::process::id()));
@@ -456,15 +586,14 @@ fn virtual_open(path: &str, flags: u64) -> Option<std::io::Result<File>> {
     // FILE_FLAG_DELETE_ON_CLOSE
     #[cfg(windows)]
     std::os::windows::fs::OpenOptionsExt::custom_flags(&mut o, 0x0400_0000);
-    let f = (|| {
+    (|| {
         let mut f = o.open(&tmp)?;
         #[cfg(not(windows))]
         let _ = fs::remove_file(&tmp);
         f.write_all(&body)?;
         f.seek(SeekFrom::Start(0))?;
         Ok(f)
-    })();
-    Some(f)
+    })()
 }
 fn open(path: &str, flags: u64) -> std::io::Result<File> {
     if let Some(f) = virtual_open(path, flags) {
@@ -531,6 +660,19 @@ fn do_open(c: &mut Cpu, path: u64, flags: u64) -> R {
         return reti(c, fd as i64);
     }
     let p = cstr(path);
+    if let Some(l) = proc_dir(&p) {
+        let f = match empty_file() {
+            Ok(f) => f,
+            Err(e) => {
+                errno(os(&e));
+                return reti(c, -1);
+            }
+        };
+        let mut s = st();
+        let fd = s.add(f);
+        s.dirfds.insert(fd, (l, 0));
+        return reti(c, fd as i64);
+    }
     if p == "/dev/ptmx" || p.starts_with("/dev/pts/") || p == "/dev/tty" {
         crate::extra::no_programs("pseudo-terminals");
         errno(19); // ENODEV
@@ -538,7 +680,22 @@ fn do_open(c: &mut Cpu, path: u64, flags: u64) -> R {
     }
     match open(&hp(path), flags) {
         Ok(f) => {
-            let fd = st().add(f);
+            let mut s = st();
+            let fd = s.add(f);
+            s.dirfds.remove(&fd);
+            // O_DIRECTORY: entries for getdents64.
+            if flags & 0x4000 != 0 {
+                if let Ok(r) = fs::read_dir(hp(path)) {
+                    let mut l = vec![(".".to_owned(), true), ("..".to_owned(), true)];
+                    l.extend(r.flatten().map(|e| {
+                        (
+                            e.file_name().to_string_lossy().into_owned(),
+                            e.path().is_dir(),
+                        )
+                    }));
+                    s.dirfds.insert(fd, (l, 0));
+                }
+            }
             reti(c, fd as i64)
         }
         Err(e) => {
@@ -865,7 +1022,8 @@ fn fclose(c: &mut Cpu) -> R {
 pub const TABLE: &[Entry] = &[
     ("open", |c| { let (p, f) = (a(c, 0), a(c, 1)); do_open(c, p, f) }), ("open64", |c| { let (p, f) = (a(c, 0), a(c, 1)); do_open(c, p, f) }), ("__open_2", |c| { let (p, f) = (a(c, 0), a(c, 1)); do_open(c, p, f) }),
     ("openat", |c| { let (p, f) = (a(c, 1), a(c, 2)); do_open(c, p, f) }), ("creat", |c| { let p = a(c, 0); do_open(c, p, 0x241) }),
-    ("close", |c| { if crate::events::close(a(c, 0) as i32) { return reti(c, 0); } let r = st().fds.remove(&(a(c, 0) as i32)); reti(c, if r.is_some() || a(c, 0) < 3 { 0 } else { -1 }) }),
+    ("close", |c| { if let Some(r) = crate::fork::close(a(c, 0) as i32) { return reti(c, r); }
+        if crate::events::close(a(c, 0) as i32) { return reti(c, 0); } let r = { let mut s = st(); s.dirfds.remove(&(a(c, 0) as i32)); s.fds.remove(&(a(c, 0) as i32)) }; reti(c, if r.is_some() || a(c, 0) < 3 { 0 } else { -1 }) }),
     ("read", |c| { let (fd, p, n) = (a(c, 0) as i32, a(c, 1), a(c, 2) as usize); let r = read_any(fd, n).map(|b| { put(p, &b); b.len() }); rw(c, r) }),
     ("__read_chk", |c| { let (fd, p, n) = (a(c, 0) as i32, a(c, 1), a(c, 2) as usize); let r = read_any(fd, n).map(|b| { put(p, &b); b.len() }); rw(c, r) }),
     ("pwrite", |c| { let b = bytes(a(c, 1), a(c, 2) as usize); let r = pwrite(a(c, 0) as i32, a(c, 3), &b); rw(c, r) }),
@@ -898,7 +1056,7 @@ pub const TABLE: &[Entry] = &[
     ("readlinkat", |c| { let (p, b, n) = (a(c, 1), a(c, 2), a(c, 3)); readlink(c, p, b, n) }),
     ("dup2", |c| { let (o, n) = (a(c, 0) as i32, a(c, 1) as i32); if o == n { return reti(c, n as i64) } dup_to(c, o, n) }),
     ("dup3", |c| { let (o, n) = (a(c, 0) as i32, a(c, 1) as i32); if o == n { errno(22); return reti(c, -1) } dup_to(c, o, n) }),
-    ("opendir", opendir), ("readdir", readdir), ("readdir64", readdir), ("closedir", |c| { st().dirs.remove(&a(c, 0)); crate::rt::free(a(c, 0)); reti(c, 0) }),
+    ("getdents64", getdents), ("opendir", opendir), ("readdir", readdir), ("readdir64", readdir), ("closedir", |c| { st().dirs.remove(&a(c, 0)); crate::rt::free(a(c, 0)); reti(c, 0) }),
     ("fopen", fopen), ("fopen64", fopen), ("fdopen", |c| { let fd = a(c, 0) as i32; let p = new_stream(&mut st(), fd); ret(c, p) }),
     ("funopen", funopen), ("funopen64", funopen), ("fclose", fclose), ("fflush", |c| reti(c, 0)), ("setvbuf", |c| reti(c, 0)), ("setbuf", |_| Ok(())), ("flockfile", |_| Ok(())), ("funlockfile", |_| Ok(())),
     ("__fread_chk", |c| { let (d, sz, n, p) = (a(c, 0), a(c, 1), a(c, 2), a(c, 3)); let b = pull(c, p, (sz * n) as usize)?; put(d, &b); ret(c, (b.len() as u64).checked_div(sz).unwrap_or(0)) }), ("__fwrite_chk", fwrite),

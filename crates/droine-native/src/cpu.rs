@@ -73,6 +73,19 @@ unsafe fn wr<T>(a: u64, v: T) {
     (a as *mut T).write_unaligned(v)
 }
 
+/// Reads `1 << sz` bytes of process memory.
+fn rd_any(a: u64, sz: u32) -> u64 {
+    // SAFETY: see `rd`; the caller checked the address.
+    unsafe {
+        match sz {
+            0 => rd::<u8>(a) as u64,
+            1 => rd::<u16>(a) as u64,
+            2 => rd::<u32>(a) as u64,
+            _ => rd::<u64>(a),
+        }
+    }
+}
+
 #[inline(always)]
 fn bits(w: u32, lo: u32, n: u32) -> u32 {
     (w >> lo) & ((1 << n) - 1)
@@ -191,6 +204,9 @@ impl Cpu {
     #[inline(always)]
     pub fn ld(&self, a: u64, sz: u32) -> R<u64> {
         self.chk(a)?;
+        if let Some(v) = crate::fork::load(a, 1 << sz) {
+            return Ok(v as u64);
+        }
         // SAFETY: see `rd`.
         Ok(unsafe {
             match sz {
@@ -205,6 +221,9 @@ impl Cpu {
     #[inline(always)]
     pub fn st(&self, a: u64, sz: u32, v: u64) -> R {
         self.chk(a)?;
+        if crate::fork::store(a, 1 << sz, v as u128) {
+            return Ok(());
+        }
         // SAFETY: see `wr`.
         unsafe {
             match sz {
@@ -219,6 +238,9 @@ impl Cpu {
     fn ldv(&self, a: u64, sz: u32) -> R<u128> {
         if sz == 4 {
             self.chk(a)?;
+            if let Some(v) = crate::fork::load(a, 16) {
+                return Ok(v);
+            }
             // SAFETY: see `rd`.
             return Ok(unsafe { rd::<u128>(a) });
         }
@@ -227,6 +249,9 @@ impl Cpu {
     fn stv(&self, a: u64, sz: u32, v: u128) -> R {
         if sz == 4 {
             self.chk(a)?;
+            if crate::fork::store(a, 16, v) {
+                return Ok(());
+            }
             // SAFETY: see `wr`.
             unsafe { wr(a, v) };
             return Ok(());
@@ -303,7 +328,10 @@ impl Cpu {
         let pc = self.pc;
         self.chk(pc)?;
         // SAFETY: pc is inside a loaded module unless the guest jumped astray.
-        let w: u32 = unsafe { rd(pc) };
+        let w: u32 = match crate::fork::load(pc, 4) {
+            Some(v) => v as u32,
+            None => unsafe { rd(pc) },
+        };
         self.pc = pc.wrapping_add(4);
         let r = match w >> 25 & 15 {
             8 | 9 => self.dp_imm(w, pc),
@@ -858,6 +886,22 @@ impl Cpu {
 
     /// Compare-and-swap; returns the previous value and whether it was replaced.
     fn cas(&self, a: u64, sz: u32, old: u64, new: u64) -> (u64, bool) {
+        if let Some(cur) = crate::fork::load(a, 1 << sz) {
+            let m = if sz == 3 {
+                u64::MAX
+            } else {
+                (1u64 << (8 << sz)) - 1
+            };
+            let cur = cur as u64 & m;
+            let ok = cur == old & m;
+            if ok {
+                crate::fork::store(a, 1 << sz, new as u128);
+            }
+            return (cur, ok);
+        }
+        if crate::fork::in_child() && crate::fork::store(a, 1 << sz, rd_any(a, sz) as u128) {
+            return self.cas(a, sz, old, new);
+        }
         macro_rules! go {
             ($t:ty, $at:ty) => {{
                 // SAFETY: the guest guarantees that atomics are aligned and valid (as ARM requires).
@@ -876,6 +920,9 @@ impl Cpu {
         }
     }
     fn atomic_load(&self, a: u64, sz: u32) -> u64 {
+        if let Some(v) = crate::fork::load(a, 1 << sz) {
+            return v as u64;
+        }
         // SAFETY: see `cas`.
         unsafe {
             match sz {
@@ -1047,7 +1094,16 @@ impl Cpu {
     pub fn enter(&mut self, f: u64) -> R {
         self.x[30] = RETURN;
         self.pc = f;
+        self.resume()
+    }
+
+    /// Runs from `pc` with the registers as they are until the guest returns to the host
+    /// (a forked child continues from the fork this way).
+    pub fn resume(&mut self) -> R {
         crate::fault::install();
+        let child = crate::fork::in_child();
+        let mut steps = 0u32;
+        let tracing = child && std::env::var_os("DROINE_FORK_TRACE").is_some();
         // The last host functions called and where they returned to, for reports of jumps astray.
         let mut trail = [(0u64, 0u64, 0u64, 0u64); TRAIL];
         let mut n = 0usize;
@@ -1060,6 +1116,20 @@ impl Cpu {
                 // Hooks return to lr unless they change pc themselves (longjmp).
                 self.pc = self.x[30];
                 let outer = crate::fault::enter(hook, self.x[30], self.x[0], self.x[1]);
+                if tracing {
+                    crate::libc::rt_log(
+                        3,
+                        "fork-trace",
+                        &format!(
+                            "{} x0={:#x} x1={:#x} x2={:#x} lr={}",
+                            crate::libc::hook_name(hook),
+                            self.x[0],
+                            self.x[1],
+                            self.x[2],
+                            crate::bridge::place(self.x[30])
+                        ),
+                    );
+                }
                 let d = crate::libc::dispatch(self, hook);
                 crate::fault::leave(outer);
                 d?;
@@ -1067,7 +1137,13 @@ impl Cpu {
                 n += 1;
                 continue;
             }
-            let r = if crate::jit::enabled() {
+            if child {
+                steps = steps.wrapping_add(1);
+                if steps.is_multiple_of(4096) && crate::fork::killed() {
+                    return Err(Trap::Abort("killed".into()));
+                }
+            }
+            let r = if crate::jit::enabled() && !child {
                 crate::jit::run(self)
             } else {
                 self.step()
@@ -1080,7 +1156,10 @@ impl Cpu {
             }
             r?;
         })();
-        if let Err(Trap::Undefined(..) | Trap::Abort(_) | Trap::Null(..)) = r {
+        if let Err(Trap::Undefined(..) | Trap::Abort(_) | Trap::Null(..)) = &r {
+            if matches!(&r, Err(Trap::Abort(s)) if s == "killed") {
+                return r;
+            }
             self.report(&trail, n);
         }
         r

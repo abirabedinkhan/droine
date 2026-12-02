@@ -279,6 +279,9 @@ pub fn read_fd(fd: i32, n: usize) -> Result<Vec<u8>, i32> {
                 _ => return Err(22),
             }
         }
+        if crate::fork::killed() {
+            return Err(4);
+        }
         nap();
     }
 }
@@ -325,6 +328,10 @@ pub fn device(path: &str) -> Option<i32> {
         _ => return None,
     };
     Some(st().add(Kind::Device(random), false))
+}
+/// Descriptors open in this module.
+pub fn open_fds() -> Vec<i32> {
+    st().fds.keys().copied().collect()
 }
 /// Closes a descriptor; false if it is not ours.
 pub fn close(fd: i32) -> bool {

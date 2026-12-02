@@ -14,6 +14,7 @@ mod extra;
 mod fault;
 pub mod files;
 pub mod fmt;
+mod fork;
 mod jit;
 pub mod jni;
 pub mod libc;

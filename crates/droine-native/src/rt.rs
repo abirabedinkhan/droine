@@ -76,16 +76,41 @@ pub fn map_near(_: u64, _: usize) -> u64 {
 pub fn unmap_near(_: u64) {}
 /// Reads a value from guest memory.
 pub fn read<T: Copy>(a: u64) -> T {
+    if std::mem::size_of::<T>() <= 16 {
+        if let Some(v) = crate::fork::load(a, std::mem::size_of::<T>()) {
+            // SAFETY: T is plain data of at most 16 bytes, read from the little-endian bytes.
+            let b = v.to_le_bytes();
+            return unsafe { (b.as_ptr() as *const T).read_unaligned() };
+        }
+    }
+    raw_read(a)
+}
+/// Reads a value from process memory, past a forked child's view.
+pub fn raw_read<T: Copy>(a: u64) -> T {
     // SAFETY: guest pointers are host pointers; a wild pointer faults as it would on Android.
     unsafe { (a as *const T).read_unaligned() }
 }
 /// Writes bytes to guest memory.
 pub fn write(a: u64, b: &[u8]) {
+    if crate::fork::store_bytes(a, b) {
+        return;
+    }
+    raw_write(a, b)
+}
+/// Writes bytes to process memory, past a forked child's view.
+pub fn raw_write(a: u64, b: &[u8]) {
     // SAFETY: as for `read`. `copy` tolerates overlap with guest memory.
     unsafe { std::ptr::copy(b.as_ptr(), a as *mut u8, b.len()) }
 }
 /// Copies guest bytes out.
 pub fn bytes(a: u64, n: usize) -> Vec<u8> {
+    if let Some(v) = crate::fork::load_bytes(a, n) {
+        return v;
+    }
+    raw_bytes(a, n)
+}
+/// Copies bytes out of process memory, past a forked child's view.
+pub fn raw_bytes(a: u64, n: usize) -> Vec<u8> {
     let mut v = vec![0; n];
     if n > 0 {
         // SAFETY: as for `read`.
@@ -123,10 +148,16 @@ pub fn map(size: usize, align: usize) -> u64 {
         return 0;
     };
     // SAFETY: the layout has a non-zero size.
-    unsafe { alloc_zeroed(l) as u64 }
+    let p = unsafe { alloc_zeroed(l) as u64 };
+    crate::fork::owned(p, size);
+    p
 }
 /// Frees memory obtained with the same size and alignment.
 pub fn unmap(a: u64, size: usize, align: usize) {
+    // A forked child's releases are undone with its writes: keep the memory.
+    if crate::fork::in_child() {
+        return;
+    }
     if crate::a32::active() {
         if a < 1 << 32 {
             crate::a32::mem::unmap(a as u32, size as u32);
@@ -165,6 +196,7 @@ pub fn malloc(size: usize, align: usize, zero: bool) -> u64 {
         let u = p.add(align);
         (u.sub(HEAD) as *mut usize).write(size);
         (u.sub(8) as *mut usize).write(align | MAGIC);
+        crate::fork::owned(p as u64, total);
         u as u64
     }
 }
@@ -199,6 +231,9 @@ pub fn free(p: u64) -> bool {
     }
     if p == 0 {
         return true;
+    }
+    if crate::fork::in_child() {
+        return head(p).is_some();
     }
     let Some((s, a)) = head(p) else {
         return false;
@@ -312,19 +347,44 @@ impl Thread {
         let tp = tls + 4096;
         // Slot 5 is bionic's stack guard.
         write(tp + 40, &0x5bd1_e995_c0de_0000u64.to_le_bytes());
+        let tid = NEXT.fetch_add(1, SeqCst);
+        registry().insert(tid, crate::fork::pid());
         Thread {
             tp,
             tls,
             stack,
             sp: Cell::new(stack + STACK as u64 - 4096),
-            tid: NEXT.fetch_add(1, SeqCst),
+            tid,
             keys: RefCell::default(),
             modules: RefCell::default(),
         }
     }
 }
+/// Guest threads by id, with the process each belongs to.
+fn registry() -> std::sync::MutexGuard<'static, HashMap<u32, i32>> {
+    static R: OnceLock<Mutex<HashMap<u32, i32>>> = OnceLock::new();
+    R.get_or_init(Default::default)
+        .lock()
+        .unwrap_or_else(|e| e.into_inner())
+}
+/// Ids of the guest threads of a process, as /proc/<pid>/task lists them.
+pub fn threads(pid: i32) -> Vec<u32> {
+    let mut v: Vec<u32> = registry()
+        .iter()
+        .filter(|(_, p)| **p == pid)
+        .map(|(t, _)| *t)
+        .collect();
+    v.sort_unstable();
+    v
+}
+/// Moves this thread to another process (a forked child).
+pub fn set_process(pid: i32) {
+    let t = tid();
+    registry().insert(t, pid);
+}
 impl Drop for Thread {
     fn drop(&mut self) {
+        registry().remove(&self.tid);
         unmap(self.stack, STACK, 4096);
         unmap(self.tls, 8192, 4096);
     }

@@ -48,10 +48,9 @@ identical results; the native fixture app covers JNI end to end.
 - No EGL, OpenGL ES, Vulkan, audio or media libraries, so games do not run.
 - x86, x86_64 and MIPS libraries.
 - Linux programs. Libraries run inside the app's process, sharing its memory, so there is no
-  `fork`, `exec` or pseudo-terminal (`/dev/ptmx`): they fail, and the first attempt is logged once.
+  `exec` or pseudo-terminal (`/dev/ptmx`): they fail, and the first attempt is logged once.
   Apps that are terminals for a Linux userland (Termux) open but cannot start their shell.
-  Anti-tamper that forks a child to `ptrace` the process (Clash of Clans) cannot be satisfied for
-  the same reason.
+- `fork` (see *Forked children* below) gives a child that runs the same code, not a program.
 - Paths: `/sdcard` and `/data/data/<package>` (also `/data/user/0/<package>`) are mapped to their
   Windows folders.
 - `/proc` about the process is synthesised when `open`/`fopen` it: `self/maps` and `smaps` list the
@@ -60,6 +59,25 @@ identical results; the native fixture app covers JNI end to end.
   The host's libc functions are exposed as a shared object at `/apex/.../bionic/libc.so`: its stubs
   are a real ELF image in guest memory with a dynamic symbol table, so `dladdr`, `/proc/self/maps`
   and reads of the file all place a function in libc. Protection libraries check these.
+
+## Forked children (`fork`)
+
+A forked child is a host thread of the same process that runs concurrently with its parent in
+the interpreter, which sees memory through a private copy-on-write overlay (`fork.rs`): the
+parent's stack and TLS block are copied to the child thread's own, with every word pointing into
+them moved along; loaded libraries are copied into the overlay at the fork, so the parent's later
+changes to code and globals stay out of the child's view; other memory is read live until the
+child writes a page, which is then copied; memory the child allocates is its own. Host functions
+reach the overlay through `rt::read`, `rt::write` and `rt::bytes`. The child's frees and
+unmappings have no effect. Descriptors are shared as after a real fork: a close takes effect when
+neither side holds the descriptor, so a pipe end stays open while the other process holds it.
+
+`getpid`, `getppid`, `waitpid`/`wait4`, `kill` and `/proc/<pid>/...` know children. `ptrace` lets a
+child attach to its parent and to the parent's threads (listed in `/proc/<pid>/task`, read with
+`getdents64`), and a parent to its children: attaching reports one SIGSTOP to `waitpid`, the tracee
+then runs on and never stops again, `PEEK`/`POKE` read and write its memory, and the tracee's
+`/proc` status names its tracer in `TracerPid`. `DROINE_FORK_TRACE=1` logs every host function and
+system call a child makes. A child of a 32-bit library is not supported.
 
 ## 32-bit ARM (`a32`)
 
