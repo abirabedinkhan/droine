@@ -370,6 +370,22 @@ fn read_any(fd: i32, n: usize) -> Result<Vec<u8>, i32> {
     }
     st().read(fd, n)
 }
+/// Reads from a descriptor native code made, for Java that adopted it; blocks like `read`.
+pub fn read_for_java(fd: i32, n: usize) -> Result<Vec<u8>, i32> {
+    read_any(fd, n)
+}
+/// Writes to a descriptor native code made, for Java that adopted it.
+pub fn write_for_java(fd: i32, b: &[u8]) -> Result<usize, i32> {
+    write_any(fd, b)
+}
+/// Closes a descriptor native code made, for Java that adopted it.
+pub fn close_for_java(fd: i32) {
+    if !crate::events::close(fd) {
+        let mut s = st();
+        s.dirfds.remove(&fd);
+        s.fds.remove(&fd);
+    }
+}
 fn write_any(fd: i32, b: &[u8]) -> Result<usize, i32> {
     if crate::events::is_event(fd) {
         return crate::events::write_fd(fd, b);

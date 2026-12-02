@@ -41,9 +41,11 @@ identical results; the native fixture app covers JNI end to end.
 - Only code produced by rustc/LLVM has been run; no NDK C++ library with exceptions yet.
 - Not implemented: SVE, crypto and half-precision arithmetic, FPCR rounding modes, exception flags.
   NaN signs may differ. FRECPE/FRSQRTE are approximate. Exclusives do not detect ABA.
-- `longjmp` across a host callback, static TLS (TPREL), fixed and shared mappings, signals, sockets.
+- `longjmp` across a host callback, static TLS (TPREL), fixed and shared mappings, sockets.
+  Signals that the guest raises for itself are delivered (see *Signals* below); faults and signals
+  from other processes are not.
 - Time zone is UTC and locale C.UTF-8. libc++ is expected to be shipped by the app.
-- Several functions accept calls without effect: signals, scheduling, affinity, `mprotect`,
+- Several functions accept calls without effect: signal masks and alternate stacks, scheduling, affinity, `mprotect`,
   `getenv`/`setenv`, exit handlers, stream buffering, `fcntl`, `chmod`.
 - Native EGL, OpenGL ES and Vulkan are implemented by forwarding to the PC's driver (see *Native OpenGL ES* and *Native Vulkan* below).
 - x86, x86_64 and MIPS libraries.
@@ -97,6 +99,29 @@ floats land in the right host registers. `eglGetProcAddress` resolves any entry 
 provides. Covered: EGL 1.4/1.5 for window and pbuffer surfaces, and the OpenGL ES 2 and 3 core
 functions; not covered: EGLImage/`AHardwareBuffer` sharing, external textures, and GL calls whose
 floats fall outside the shapes `gl::forward_shaped` lists.
+
+## Signals
+
+`sigaction`, `signal` and `rt_sigaction` record the handler per signal. A `brk #1` (the way
+protection code traps on purpose) and `raise` deliver to the handler as Linux does: a `siginfo_t`
+at the new stack pointer and the `ucontext_t` 128 bytes above it (registers, `sp`, `pc`, `pstate`),
+the handler called with `(signal, siginfo, ucontext)` and returning to a real
+`mov x8, #139; svc #0` in guest memory. Unwinders find a signal frame by reading those two
+instructions at the return address, so they have to exist; `rt_sigreturn` (139) puts back what the
+handler left in the `ucontext_t` (and the vector registers as they were). With no handler, a `brk`
+still ends the app. Faults (SIGSEGV and the like), signal masks and other processes' signals are
+not delivered.
+
+Java can adopt a descriptor that native code made (`ParcelFileDescriptor.adoptFd`); reads and
+writes of the resulting streams go to the native descriptor table, so a pipe between native code
+and a Java thread works.
+
+Debug switches for the interpreter (`DROINE_JIT=0`; it is slow enough that timing checks may
+fail): `DROINE_WATCH=<offset>` and `DROINE_WATCH_PTR=<offset>+<delta>` log stores to a word of
+the library (or behind a pointer stored there), `DROINE_WATCH_ALLOC=<size>+<delta>` the same for
+heap blocks, `DROINE_TRACE_PC=<offset>,...` logs the registers at those addresses (with
+`DROINE_TRACE_MEM`, `DROINE_TRACE_ABS`, `DROINE_TRACE_DUMP` for memory), `DROINE_SET` and
+`DROINE_POKE` change a register or a word.
 
 ## Forked children (`fork`)
 

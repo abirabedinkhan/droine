@@ -161,6 +161,35 @@ fn trace_pc(c: &Cpu) {
     }
     if c.pc >= base && p.contains(&(c.pc - base)) {
         let r: Vec<String> = (0..31).map(|i| format!("x{i}={:#x}", c.x[i])).collect();
+        if let Ok(spec) = std::env::var("DROINE_TRACE_DUMP") {
+            // `<register>:<length>`: the bytes at the address in a register, then, for each
+            // pointer in its first words, the bytes behind that.
+            if let Some((r, n)) = spec.split_once(':') {
+                let r: usize = r.parse().unwrap_or(0);
+                let n: u64 = n.parse().unwrap_or(64);
+                let a = c.x[r];
+                let hex = |a: u64| -> String {
+                    (0..n)
+                        .map(|i| {
+                            if crate::rt::readable(a + i) {
+                                format!("{:02x}", crate::rt::read::<u8>(a + i))
+                            } else {
+                                "??".into()
+                            }
+                        })
+                        .collect()
+                };
+                eprintln!("pc-trace: dump x{r}={a:#x}: {}", hex(a));
+                for w in 0..4 {
+                    if crate::rt::readable(a + 8 * w) {
+                        let q = crate::rt::read::<u64>(a + 8 * w);
+                        if q > 0x10000 && crate::rt::readable(q) {
+                            eprintln!("pc-trace:   [{w}]={q:#x}: {}", hex(q));
+                        }
+                    }
+                }
+            }
+        }
         if let Some(o) = std::env::var("DROINE_TRACE_ABS")
             .ok()
             .and_then(|s| u64::from_str_radix(s.trim_start_matches("0x"), 16).ok())
@@ -217,7 +246,7 @@ pub(crate) fn watch_alloc(p: u64, size: usize) {
 fn probe_set(c: &mut Cpu) {
     static P: std::sync::OnceLock<Option<(u64, usize, u64)>> = std::sync::OnceLock::new();
     let Some((off, reg, val)) = *P.get_or_init(|| {
-        let s = std::env::var("DROINE_SET").ok()?;
+        let s = std::env::var("DROINE_SET").unwrap_or("0:0=0".into());
         let (o, rest) = s.split_once(':')?;
         let (r, v) = rest.split_once('=')?;
         Some((
@@ -237,6 +266,16 @@ fn probe_set(c: &mut Cpu) {
             None => return,
         }
         BASE.store(base, std::sync::atomic::Ordering::Relaxed);
+        // `DROINE_POKE=<offset>=<32-bit value>,...` writes words once the library is loaded.
+        if let Ok(l) = std::env::var("DROINE_POKE") {
+            for e in l.split(',') {
+                if let Some((o, v)) = e.split_once('=') {
+                    if let (Ok(o), Ok(v)) = (u64::from_str_radix(o, 16), u32::from_str_radix(v, 16)) {
+                        crate::rt::write(base + o, &v.to_le_bytes());
+                    }
+                }
+            }
+        }
     }
     if c.pc == base + off {
         c.x[reg] = val;

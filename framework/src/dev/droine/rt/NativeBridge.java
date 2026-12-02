@@ -13,6 +13,15 @@ public final class NativeBridge {
     private static native long callJ0(long f, String sig, Object self, long[] p, Object[] r);
     private static native Object callL0(long f, String sig, Object self, long[] p, Object[] r);
 
+    private static native int readFd0(int fd, byte[] b, int off, int len);
+    private static native int writeFd0(int fd, byte[] b, int off, int len);
+    private static native void closeFd0(int fd);
+    /** Reads from a descriptor that native code made: the count, -1 at the end, or minus an errno. */
+    public static int readFd(int fd, byte[] b, int off, int len) { return loaded ? readFd0(fd, b, off, len) : -9; }
+    /** Writes to a descriptor that native code made: the count or minus an errno. */
+    public static int writeFd(int fd, byte[] b, int off, int len) { return loaded ? writeFd0(fd, b, off, len) : -9; }
+    public static void closeFd(int fd) { if (loaded) closeFd0(fd); }
+
     private static volatile boolean loaded;
     /** Runs native callbacks for descriptors that this thread's loop watches; returns how many it watches. */
     public static int pollLooper() { return loaded ? pollLooper0() : 0; }

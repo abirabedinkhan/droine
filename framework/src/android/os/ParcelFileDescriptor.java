@@ -17,6 +17,8 @@ public class ParcelFileDescriptor implements Parcelable, Closeable {
     private final RandomAccessFile file;
     private final File path;
     private boolean closed;
+    /** The number of a descriptor of native code that this takes over, or -1. */
+    private int adopted = -1;
     private ParcelFileDescriptor(File p, String mode) throws IOException { path = p; file = new RandomAccessFile(p, mode); fd = file.getFD(); }
     public ParcelFileDescriptor(FileDescriptor f) { fd = f; file = null; path = null; }
     public ParcelFileDescriptor(ParcelFileDescriptor o) { fd = o.fd; file = o.file; path = o.path; }
@@ -42,6 +44,13 @@ public class ParcelFileDescriptor implements Parcelable, Closeable {
             default -> throw new IllegalArgumentException("Bad mode '" + m + "'");
         };
     }
+    /** Takes over a descriptor that native code made (a pipe, say): reads go to native code. */
+    public static ParcelFileDescriptor adoptFd(int fd) {
+        ParcelFileDescriptor p = new ParcelFileDescriptor(new FileDescriptor());
+        p.adopted = fd;
+        return p;
+    }
+    public static ParcelFileDescriptor fromFd(int fd) { return adoptFd(fd); }
     public static ParcelFileDescriptor dup(FileDescriptor f) { return new ParcelFileDescriptor(f); }
     /** A second opening of the same file. */
     public ParcelFileDescriptor dup() throws IOException {
@@ -53,9 +62,14 @@ public class ParcelFileDescriptor implements Parcelable, Closeable {
     public FileDescriptor getFileDescriptor() { return fd; }
     public long getStatSize() { return path == null ? -1 : path.length(); }
     public long seekTo(long at) throws IOException { if (file == null) throw new IOException("not a file"); file.seek(at); return at; }
-    public int getFd() { if (closed) throw new IllegalStateException("Already closed"); return -1; }
-    public int detachFd() { return getFd(); }
-    public void close() throws IOException { closed = true; if (file != null) file.close(); }
+    public int getFd() { if (closed) throw new IllegalStateException("Already closed"); return adopted; }
+    public int detachFd() { int f = getFd(); closed = true; adopted = -1; return f; }
+    public void close() throws IOException {
+        if (closed) return;
+        closed = true;
+        if (file != null) file.close();
+        if (adopted >= 0) dev.droine.rt.NativeBridge.closeFd(adopted);
+    }
     public void closeWithError(String m) throws IOException { close(); }
     public boolean canDetectErrors() { return false; }
     public void checkError() {}
@@ -66,11 +80,31 @@ public class ParcelFileDescriptor implements Parcelable, Closeable {
     public static class AutoCloseInputStream extends FileInputStream {
         private final ParcelFileDescriptor p;
         public AutoCloseInputStream(ParcelFileDescriptor p) { super(p.getFileDescriptor()); this.p = p; }
+        @Override public int read() throws IOException {
+            if (p.adopted < 0) return super.read();
+            byte[] one = new byte[1];
+            return read(one, 0, 1) < 0 ? -1 : one[0] & 0xff;
+        }
+        @Override public int read(byte[] b, int off, int len) throws IOException {
+            if (p.adopted < 0) return super.read(b, off, len);
+            if (len == 0) return 0;
+            int n = dev.droine.rt.NativeBridge.readFd(p.adopted, b, off, len);
+            if (n < -1) throw new IOException("read failed: errno " + -n);
+            return n;
+        }
+        @Override public int read(byte[] b) throws IOException { return read(b, 0, b.length); }
+        @Override public int available() throws IOException { return p.adopted < 0 ? super.available() : 0; }
         @Override public void close() throws IOException { try { super.close(); } finally { p.close(); } }
     }
     public static class AutoCloseOutputStream extends FileOutputStream {
         private final ParcelFileDescriptor p;
         public AutoCloseOutputStream(ParcelFileDescriptor p) { super(p.getFileDescriptor()); this.p = p; }
+        @Override public void write(int b) throws IOException { write(new byte[] {(byte) b}, 0, 1); }
+        @Override public void write(byte[] b, int off, int len) throws IOException {
+            if (p.adopted < 0) { super.write(b, off, len); return; }
+            int n = dev.droine.rt.NativeBridge.writeFd(p.adopted, b, off, len);
+            if (n < 0) throw new IOException("write failed: errno " + -n);
+        }
         @Override public void close() throws IOException { try { super.close(); } finally { p.close(); } }
     }
 }

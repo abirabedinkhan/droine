@@ -2,8 +2,8 @@
 
 use crate::cpu::Trap;
 use crate::{elf, jni as j};
-use jni::objects::{JClass, JLongArray, JObject, JObjectArray, JString};
-use jni::sys::{jlong, jobject, jstring};
+use jni::objects::{JByteArray, JClass, JLongArray, JObject, JObjectArray, JString};
+use jni::sys::{jint, jlong, jobject, jstring};
 use jni::{JNIEnv, NativeMethod};
 use std::ffi::c_void;
 use std::path::Path;
@@ -28,6 +28,9 @@ pub fn register(env: &mut JNIEnv) -> jni::errors::Result<()> {
             find as *mut c_void,
         ),
         m("pollLooper0", "()I", poll_looper as *mut c_void),
+        m("readFd0", "(I[BII)I", read_fd as *mut c_void),
+        m("writeFd0", "(I[BII)I", write_fd as *mut c_void),
+        m("closeFd0", "(I)V", close_fd as *mut c_void),
         m("callJ0", &format!("{call}J"), call_j as *mut c_void),
         m(
             "callL0",
@@ -115,6 +118,51 @@ extern "system" fn load<'a>(mut env: JNIEnv<'a>, _: JClass<'a>, path: JString<'a
             .new_string(e)
             .map_or(std::ptr::null_mut(), |s| s.into_raw()),
     }
+}
+
+extern "system" fn read_fd<'a>(
+    env: JNIEnv<'a>,
+    _: JClass<'a>,
+    fd: jint,
+    buf: JByteArray<'a>,
+    off: jint,
+    len: jint,
+) -> jint {
+    match crate::files::read_for_java(fd, len.max(0) as usize) {
+        // Nothing more to read: the other end is closed.
+        Ok(b) if b.is_empty() => -1,
+        Ok(b) => {
+            let s: Vec<i8> = b.iter().map(|x| *x as i8).collect();
+            match env.set_byte_array_region(&buf, off, &s) {
+                Ok(()) => b.len() as jint,
+                Err(_) => -5,
+            }
+        }
+        Err(e) => -e.max(1),
+    }
+}
+
+extern "system" fn write_fd<'a>(
+    env: JNIEnv<'a>,
+    _: JClass<'a>,
+    fd: jint,
+    buf: JByteArray<'a>,
+    off: jint,
+    len: jint,
+) -> jint {
+    let mut s = vec![0i8; len.max(0) as usize];
+    if env.get_byte_array_region(&buf, off, &mut s).is_err() {
+        return -5;
+    }
+    let b: Vec<u8> = s.iter().map(|x| *x as u8).collect();
+    match crate::files::write_for_java(fd, &b) {
+        Ok(n) => n as jint,
+        Err(e) => -e.max(1),
+    }
+}
+
+extern "system" fn close_fd<'a>(_: JNIEnv<'a>, _: JClass<'a>, fd: jint) {
+    crate::files::close_for_java(fd);
 }
 
 extern "system" fn find<'a>(
