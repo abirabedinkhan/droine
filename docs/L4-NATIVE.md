@@ -45,7 +45,7 @@ identical results; the native fixture app covers JNI end to end.
 - Time zone is UTC and locale C.UTF-8. libc++ is expected to be shipped by the app.
 - Several functions accept calls without effect: signals, scheduling, affinity, `mprotect`,
   `getenv`/`setenv`, exit handlers, stream buffering, `fcntl`, `chmod`.
-- Vulkan (`libvulkan.so`) is not implemented. Native EGL and OpenGL ES are (see *Native OpenGL ES* below); apps that draw with Vulkan still do not run.
+- Native EGL, OpenGL ES and Vulkan are implemented by forwarding to the PC's driver (see *Native OpenGL ES* and *Native Vulkan* below).
 - x86, x86_64 and MIPS libraries.
 - Linux programs. Libraries run inside the app's process, sharing its memory, so there is no
   `exec` or pseudo-terminal (`/dev/ptmx`): they fail, and the first attempt is logged once.
@@ -59,6 +59,26 @@ identical results; the native fixture app covers JNI end to end.
   The host's libc functions are exposed as a shared object at `/apex/.../bionic/libc.so`: its stubs
   are a real ELF image in guest memory with a dynamic symbol table, so `dladdr`, `/proc/self/maps`
   and reads of the file all place a function in libc. Protection libraries check these.
+
+## Native Vulkan (`vk`)
+
+An app that renders through its own `libvulkan.so` is served by `vk.rs`, which forwards to the
+system Vulkan driver (`vulkan-1.dll`). Guest pointers are host pointers, and Vulkan's struct ABI is
+identical on AArch64 and x86-64 (both LP64, the spec's fixed field offsets, no platform-dependent
+types), so a call and every struct it points at pass straight to the driver with no translation.
+Functions resolve by name through `vkGetInstanceProcAddr`; arguments come from the guest registers
+as for GL. Resolution goes through a dynamic forwarder range in the hook dispatch
+(`libc::forward_symbol`), so every entry point works without a hand-written table, reached as a
+direct import, through `vkGetInstanceProcAddr`/`vkGetDeviceProcAddr`, or through `dlsym`.
+
+The window-system layer is implemented here, not forwarded, because the Windows driver has no
+Android surface: `vkCreateAndroidSurfaceKHR` wraps an `ANativeWindow`, the swapchain's images are
+ordinary device images, and `vkQueuePresentKHR` copies the presented image back (a one-off
+command-buffer copy to a host-visible buffer) and posts it to the app's `Surface`, as the GL path
+does. The present path is guarded: if a driver helper is missing the frame is dropped rather than
+crashing. Core, compute and off-screen rendering are exercised against the driver by the `probe`
+tests; the present path is best-effort. Not covered: `VkAllocationCallbacks`/debug callbacks into
+guest code, and buffer/image memory sharing with EGL (`AHardwareBuffer`).
 
 ## Native OpenGL ES (`gl`)
 
