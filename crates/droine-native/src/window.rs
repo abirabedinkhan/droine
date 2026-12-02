@@ -184,8 +184,32 @@ fn release(c: &mut Cpu) -> R {
     Ok(())
 }
 
+/// The surface of a native window and its size, for the GL layer to present into.
+pub fn window_surface(h: u64) -> Option<(GlobalRef, i32, i32)> {
+    let (w, ht) = dims(h)?;
+    let s = with(h, |win| win.surface.clone())?;
+    Some((s, w, ht))
+}
+/// Posts ARGB pixels (top row first) to a surface, as `unlock_and_post` does.
+pub fn post_argb(surface: &GlobalRef, px: &[i32], w: i32, h: i32) -> bool {
+    crate::jni::java(|e| {
+        let a = e.new_int_array(px.len() as i32)?;
+        e.set_int_array_region(&a, 0, px)?;
+        let r = e
+            .call_static_method(
+                "dev/droine/rt/NativeBridge",
+                "surfacePost",
+                "(Landroid/view/Surface;[III)Z",
+                &[surface.as_obj().into(), (&a).into(), w.into(), h.into()],
+            )?
+            .z()?;
+        e.delete_local_ref(a)?;
+        Ok(r)
+    })
+    .unwrap_or(false)
+}
 /// Width and height: the set geometry, else the surface's.
-fn dims(h: u64) -> Option<(i32, i32)> {
+pub(crate) fn dims(h: u64) -> Option<(i32, i32)> {
     let (w, ht, s) = with(h, |w| (w.w, w.h, w.surface.clone()))?;
     if w > 0 && ht > 0 {
         return Some((w, ht));

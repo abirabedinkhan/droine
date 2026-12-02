@@ -45,7 +45,7 @@ identical results; the native fixture app covers JNI end to end.
 - Time zone is UTC and locale C.UTF-8. libc++ is expected to be shipped by the app.
 - Several functions accept calls without effect: signals, scheduling, affinity, `mprotect`,
   `getenv`/`setenv`, exit handlers, stream buffering, `fcntl`, `chmod`.
-- No EGL, OpenGL ES, Vulkan, audio or media libraries, so games do not run.
+- Vulkan (`libvulkan.so`) is not implemented. Native EGL and OpenGL ES are (see *Native OpenGL ES* below); apps that draw with Vulkan still do not run.
 - x86, x86_64 and MIPS libraries.
 - Linux programs. Libraries run inside the app's process, sharing its memory, so there is no
   `exec` or pseudo-terminal (`/dev/ptmx`): they fail, and the first attempt is logged once.
@@ -59,6 +59,24 @@ identical results; the native fixture app covers JNI end to end.
   The host's libc functions are exposed as a shared object at `/apex/.../bionic/libc.so`: its stubs
   are a real ELF image in guest memory with a dynamic symbol table, so `dladdr`, `/proc/self/maps`
   and reads of the file all place a function in libc. Protection libraries check these.
+
+## Native OpenGL ES (`gl`)
+
+An app whose own libraries draw through `libEGL.so` and `libGLESv2.so`/`libGLESv3.so` (rather than
+through Java) is served by `gl.rs`. Because guest pointers are host pointers, a GL call is
+forwarded straight to the PC's OpenGL driver: the arguments are read from the guest registers
+(`x0..x7`, then the guest stack; floats from `v0..`), placed in the host's calling convention, and
+passed to the driver function, resolved once by name through WGL. Pointers — vertex data, pixels,
+shader source, the strings `glGetString` returns — need no translation. A `WGL` context of the
+driver's OpenGL ES profile backs each `EGLContext`; an `EGLSurface` is a framebuffer object sized
+to the window, as on the Java GL path (`dev.droine.host.Gl`); `eglSwapBuffers` reads the
+framebuffer and posts it to the app's `Surface` the way `ANativeWindow_unlockAndPost` does. The
+integer entry points are forwarded generically; the float-argument ones
+(`glUniform*f`, `glClearColor`, `glVertexAttrib*f`, …) carry an argument-shape string so their
+floats land in the right host registers. `eglGetProcAddress` resolves any entry point Droine
+provides. Covered: EGL 1.4/1.5 for window and pbuffer surfaces, and the OpenGL ES 2 and 3 core
+functions; not covered: EGLImage/`AHardwareBuffer` sharing, external textures, and GL calls whose
+floats fall outside the shapes `gl::forward_shaped` lists.
 
 ## Forked children (`fork`)
 

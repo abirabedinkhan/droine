@@ -42,6 +42,7 @@ fn table() -> &'static Table {
         list.extend_from_slice(jni::EXTRA);
         list.extend_from_slice(crate::window::ENTRIES);
         list.extend_from_slice(opensl::TABLE);
+        list.extend(crate::gl::entries());
         let by_name = list.iter().enumerate().map(|(i, e)| (e.0, i)).collect();
         Table { list, by_name }
     })
