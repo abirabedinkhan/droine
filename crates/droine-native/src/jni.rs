@@ -510,6 +510,9 @@ fn register(cls: u64, list: u64, n: u64) -> Result<u64, Trap> {
     for i in 0..n {
         let p = list + i * 24;
         let key = format!("{name}.{}{}", cstr(read(p)), cstr(read(p + 8)));
+        if std::env::var_os("DROINE_HOOK_TRACE").is_some() {
+            crate::libc::rt_log(3, "droine-native", &format!("RegisterNatives {key}"));
+        }
         m.insert(key, read(p + 16));
     }
     Ok(0)

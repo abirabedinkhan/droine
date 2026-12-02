@@ -72,8 +72,17 @@ libraries load. Its protection layer runs a chain of self-checks at start — it
 `/proc/self/maps`, opens libc by path and compares its exports with the code in memory, reads
 `TracerPid` and `ptrace_scope` — which Droine now satisfies. It then `fork`s a watchdog child that
 exchanges a challenge with it over pipes, attaches to the process and each of its threads with
-`ptrace` and stays as its debugger; Droine's forked children (see L4-NATIVE.md) satisfy this, and
-the library's `JNI_OnLoad` returns.
+`ptrace` and stays as its debugger; Droine's forked children (see L4-NATIVE.md) satisfy this.
+`JNI_OnLoad` then runs the main protection body: it finds the app through
+`ActivityThread.getSystemContext`, registers its own native methods (`RegisterNatives`), and
+decrypts and runs its virtualized core. It stops at an integrity gate: a routine verifies two
+32-bit words (`0x1de04f2a`, `0x664b0937`) that the protection computes from its own decrypted
+image, and `brk #1` (abort) when they do not match. Under Droine the second word matches but the
+first is `0x8de44f4b` instead of `0x1de04f2a`, so one byte of the self-decrypted image hashes
+differently — a self-check of the decrypted code, the next layer after the `fork`/`ptrace` wall.
+`DROINE_HOOK_TRACE=1` logs every native call and `RegisterNatives`; `DROINE_FORK_TRACE=1` logs a
+forked child's calls; `DROINE_DUMP=<dir>` writes each loaded library's live memory there when
+native code traps, so the decrypted code can be disassembled.
 
 YouTube 21.47 and Instagram 458 were run offline after the owner asked: YouTube loads its native code and fails
 while building its main screen (media routing, then video surfaces are missing). Instagram unpacks and loads

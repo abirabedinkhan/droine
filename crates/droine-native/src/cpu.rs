@@ -73,6 +73,49 @@ unsafe fn wr<T>(a: u64, v: T) {
     (a as *mut T).write_unaligned(v)
 }
 
+/// True if host calls are logged: `DROINE_HOOK_TRACE` for every thread, `DROINE_FORK_TRACE` for
+/// forked children.
+fn trace_hooks(child: bool) -> bool {
+    static T: std::sync::OnceLock<(bool, bool)> = std::sync::OnceLock::new();
+    let (all, fork) = *T.get_or_init(|| {
+        (
+            std::env::var_os("DROINE_HOOK_TRACE").is_some(),
+            std::env::var_os("DROINE_FORK_TRACE").is_some(),
+        )
+    });
+    all || child && fork
+}
+/// With `DROINE_DUMP` set to a folder, writes each loaded library's memory there as
+/// `<name>.<base>.bin` (unreadable pages as zeros): code that decrypts itself can then be read.
+fn dump_modules() {
+    let Some(dir) = std::env::var_os("DROINE_DUMP") else {
+        return;
+    };
+    let dir = std::path::PathBuf::from(dir);
+    let _ = std::fs::create_dir_all(&dir);
+    for m in crate::elf::modules() {
+        let mut b = vec![0u8; m.size as usize];
+        for (i, page) in b.chunks_mut(4096).enumerate() {
+            let at = m.base + i as u64 * 4096;
+            if crate::rt::readable(at) {
+                page.copy_from_slice(&crate::rt::raw_bytes(at, page.len()));
+            }
+        }
+        let _ = std::fs::write(dir.join(format!("{}.{:x}.bin", m.name, m.base)), b);
+    }
+}
+/// A printable C string at `p` for traces, as ` "text"`, or nothing.
+fn text_at(p: u64) -> String {
+    if !crate::rt::readable(p) || !crate::rt::readable(p + 63) {
+        return String::new();
+    }
+    let b = crate::rt::bytes(p, 64);
+    let n = b.iter().position(|c| *c == 0).unwrap_or(64);
+    if n < 3 || !b[..n].iter().all(|c| (0x20..0x7f).contains(c)) {
+        return String::new();
+    }
+    format!(" {:?}", String::from_utf8_lossy(&b[..n]))
+}
 /// Reads `1 << sz` bytes of process memory.
 fn rd_any(a: u64, sz: u32) -> u64 {
     // SAFETY: see `rd`; the caller checked the address.
@@ -1103,7 +1146,7 @@ impl Cpu {
         crate::fault::install();
         let child = crate::fork::in_child();
         let mut steps = 0u32;
-        let tracing = child && std::env::var_os("DROINE_FORK_TRACE").is_some();
+        let tracing = trace_hooks(child);
         // The last host functions called and where they returned to, for reports of jumps astray.
         let mut trail = [(0u64, 0u64, 0u64, 0u64); TRAIL];
         let mut n = 0usize;
@@ -1119,14 +1162,16 @@ impl Cpu {
                 if tracing {
                     crate::libc::rt_log(
                         3,
-                        "fork-trace",
+                        "hook-trace",
                         &format!(
-                            "{} x0={:#x} x1={:#x} x2={:#x} lr={}",
+                            "{} {} x0={:#x} x1={:#x} x2={:#x} lr={}{}",
+                            crate::fork::pid(),
                             crate::libc::hook_name(hook),
                             self.x[0],
                             self.x[1],
                             self.x[2],
-                            crate::bridge::place(self.x[30])
+                            crate::bridge::place(self.x[30]),
+                            (0..4).map(|i| text_at(self.x[i])).collect::<String>()
                         ),
                     );
                 }
@@ -1200,6 +1245,7 @@ impl Cpu {
             );
         }
         crate::libc::rt_log(6, "droine-native", &s);
+        dump_modules();
     }
 }
 
