@@ -228,6 +228,24 @@ fn ntop(c: &mut Cpu) -> R {
     let d = c.x[2];
     ret(c, d as i64)
 }
+/// POSIX dirname: the directory part of a path, written back into the buffer.
+fn dirname(c: &mut Cpu) -> R {
+    if c.x[0] == 0 {
+        let p = leak(".");
+        return ret(c, p as i64);
+    }
+    let s = cstr(c.x[0]);
+    let trimmed = s.trim_end_matches('/');
+    let dir = match trimmed.rfind('/') {
+        Some(0) => "/",
+        Some(i) => &trimmed[..i],
+        None => ".",
+    };
+    let mut bytes = dir.as_bytes().to_vec();
+    bytes.push(0);
+    write(c.x[0], &bytes);
+    ret(c, c.x[0] as i64)
+}
 fn no_process(c: &mut Cpu) -> R {
     no_programs("new processes");
     fail(c, 1) // EPERM
@@ -258,6 +276,10 @@ pub const TABLE: &[Entry] = &[
     ("__pthread_cleanup_push", |c| { let (p, f, a) = (c.x[0], c.x[1], c.x[2]); write(p + 8, &f.to_le_bytes()); write(p + 16, &a.to_le_bytes()); Ok(()) }),
     ("__pthread_cleanup_pop", |c| { let (p, run) = (c.x[0], c.x[1] as u32); if run != 0 { let (f, a): (u64, u64) = (read(p + 8), read(p + 16)); c.call(f, &[a])?; } Ok(()) }),
     ("pthread_attr_getschedpolicy", |c| { write(c.x[1], &0u32.to_le_bytes()); ret(c, 0) }), ("pthread_attr_getdetachstate", |c| { write(c.x[1], &0u32.to_le_bytes()); ret(c, 0) }),
+    ("pthread_attr_getschedparam", |c| { write(c.x[1], &0u32.to_le_bytes()); ret(c, 0) }),
+    ("getitimer", |c| { if c.x[1] != 0 { for i in 0..4 { write(c.x[1] + i * 4, &0u32.to_le_bytes()); } } ret(c, 0) }),
+    ("if_indextoname", |c| { write(c.x[1], b"eth0\0"); ret(c, c.x[1] as i64) }),
+    ("dirname", dirname),
     ("wcstol", wcs_int), ("wcstoll", wcs_int), ("wcstoul", wcs_int), ("wcstoull", wcs_int),
     ("wcstod", |c| { let v = wcs_float(c); c.v[0] = v.to_bits() as u128; Ok(()) }), ("wcstof", |c| { let v = wcs_float(c); c.v[0] = (v as f32).to_bits() as u128; Ok(()) }), ("wcstold", |c| { let v = wcs_float(c); c.v[0] = crate::fmt::f64_to_quad(v); Ok(()) }),
     ("nan", |c| { c.v[0] = f64::NAN.to_bits() as u128; Ok(()) }), ("nanf", |c| { c.v[0] = f32::NAN.to_bits() as u128; Ok(()) }),

@@ -561,6 +561,27 @@ fn getdents(c: &mut Cpu) -> R {
     put(buf, &out);
     reti(c, out.len() as i64)
 }
+/// sendfile(out_fd, in_fd, *offset, count): copies up to `count` bytes between descriptors.
+fn sendfile(c: &mut Cpu) -> R {
+    let (out, inf, off_p, count) = (a(c, 0) as i32, a(c, 1) as i32, a(c, 2), a(c, 3) as usize);
+    let data = if off_p != 0 {
+        let off: u64 = read(off_p);
+        match pread(inf, off, count) {
+            Some(b) => {
+                put(off_p, &(off + b.len() as u64).to_le_bytes());
+                b
+            }
+            None => return rw(c, Err(9)),
+        }
+    } else {
+        match st().read(inf, count) {
+            Ok(b) => b,
+            Err(e) => return rw(c, Err(e)),
+        }
+    };
+    let r = st().write(out, &data);
+    rw(c, r)
+}
 fn is_open(fd: i32) -> bool {
     st().fds.contains_key(&fd) || crate::events::is_event(fd)
 }
@@ -1021,7 +1042,7 @@ fn fclose(c: &mut Cpu) -> R {
 #[rustfmt::skip]
 pub const TABLE: &[Entry] = &[
     ("open", |c| { let (p, f) = (a(c, 0), a(c, 1)); do_open(c, p, f) }), ("open64", |c| { let (p, f) = (a(c, 0), a(c, 1)); do_open(c, p, f) }), ("__open_2", |c| { let (p, f) = (a(c, 0), a(c, 1)); do_open(c, p, f) }),
-    ("openat", |c| { let (p, f) = (a(c, 1), a(c, 2)); do_open(c, p, f) }), ("creat", |c| { let p = a(c, 0); do_open(c, p, 0x241) }),
+    ("openat", |c| { let (p, f) = (a(c, 1), a(c, 2)); do_open(c, p, f) }), ("__openat_2", |c| { let (p, f) = (a(c, 1), a(c, 2)); do_open(c, p, f) }), ("creat", |c| { let p = a(c, 0); do_open(c, p, 0x241) }),
     ("close", |c| { if let Some(r) = crate::fork::close(a(c, 0) as i32) { return reti(c, r); }
         if crate::events::close(a(c, 0) as i32) { return reti(c, 0); } let r = { let mut s = st(); s.dirfds.remove(&(a(c, 0) as i32)); s.fds.remove(&(a(c, 0) as i32)) }; reti(c, if r.is_some() || a(c, 0) < 3 { 0 } else { -1 }) }),
     ("read", |c| { let (fd, p, n) = (a(c, 0) as i32, a(c, 1), a(c, 2) as usize); let r = read_any(fd, n).map(|b| { put(p, &b); b.len() }); rw(c, r) }),
@@ -1042,10 +1063,10 @@ pub const TABLE: &[Entry] = &[
     ("lseek", lseek), ("lseek64", lseek),
     ("stat", stat), ("stat64", stat), ("lstat", stat), ("lstat64", stat), ("fstat", fstat), ("fstat64", fstat), ("fstatat", fstatat), ("fstatat64", fstatat), ("newfstatat", fstatat),
     ("access", |c| { let r = fs::metadata(hp(a(c, 0))).map(drop); result(c, r) }), ("faccessat", |c| { let r = fs::metadata(hp(a(c, 1))).map(drop); result(c, r) }),
-    ("mkdir", |c| { let r = fs::create_dir(hp(a(c, 0))); result(c, r) }), ("rmdir", |c| { let r = fs::remove_dir(hp(a(c, 0))); result(c, r) }),
+    ("mkdir", |c| { let r = fs::create_dir(hp(a(c, 0))); result(c, r) }), ("mkdirat", |c| { let r = fs::create_dir(hp(a(c, 1))); result(c, r) }), ("rmdir", |c| { let r = fs::remove_dir(hp(a(c, 0))); result(c, r) }),
     ("unlink", |c| { let r = fs::remove_file(hp(a(c, 0))); result(c, r) }),
     ("remove", |c| { let p = hp(a(c, 0)); let r = fs::remove_file(&p).or_else(|_| fs::remove_dir(&p)); result(c, r) }),
-    ("rename", |c| { let r = fs::rename(hp(a(c, 0)), hp(a(c, 1))); result(c, r) }),
+    ("rename", |c| { let r = fs::rename(hp(a(c, 0)), hp(a(c, 1))); result(c, r) }), ("renameat", |c| { let r = fs::rename(hp(a(c, 1)), hp(a(c, 3))); result(c, r) }), ("renameat2", |c| { let r = fs::rename(hp(a(c, 1)), hp(a(c, 3))); result(c, r) }),
     ("ftruncate", |c| { let n = a(c, 1); let r = st().fds.get(&(a(c, 0) as i32)).map_or(Err(ErrorKind::InvalidInput.into()), |f| f.set_len(n)); result(c, r) }), ("ftruncate64", |c| { let n = a(c, 1); let r = st().fds.get(&(a(c, 0) as i32)).map_or(Err(ErrorKind::InvalidInput.into()), |f| f.set_len(n)); result(c, r) }),
     ("fsync", |c| { let r = st().fds.get(&(a(c, 0) as i32)).map_or(Ok(()), |f| f.sync_all().or_else(|e| if e.kind() == ErrorKind::PermissionDenied { Ok(()) } else { Err(e) })); result(c, r) }), ("fdatasync", |c| reti(c, 0)),
     ("dup", |c| { let f = st().fds.get(&(a(c, 0) as i32)).and_then(|f| f.try_clone().ok()); match f { Some(f) => { let fd = st().add(f); reti(c, fd as i64) } None => reti(c, -1) } }),
@@ -1056,7 +1077,8 @@ pub const TABLE: &[Entry] = &[
     ("readlinkat", |c| { let (p, b, n) = (a(c, 1), a(c, 2), a(c, 3)); readlink(c, p, b, n) }),
     ("dup2", |c| { let (o, n) = (a(c, 0) as i32, a(c, 1) as i32); if o == n { return reti(c, n as i64) } dup_to(c, o, n) }),
     ("dup3", |c| { let (o, n) = (a(c, 0) as i32, a(c, 1) as i32); if o == n { errno(22); return reti(c, -1) } dup_to(c, o, n) }),
-    ("getdents64", getdents), ("opendir", opendir), ("readdir", readdir), ("readdir64", readdir), ("closedir", |c| { st().dirs.remove(&a(c, 0)); crate::rt::free(a(c, 0)); reti(c, 0) }),
+    ("getdents64", getdents), ("opendir", opendir), ("readdir", readdir), ("readdir64", readdir), ("rewinddir", |c| { if let Some(d) = st().dirs.get_mut(&a(c, 0)) { d.1 = 0; } Ok(()) }), ("closedir", |c| { st().dirs.remove(&a(c, 0)); crate::rt::free(a(c, 0)); reti(c, 0) }),
+    ("sendfile", sendfile), ("sendfile64", sendfile),
     ("fopen", fopen), ("fopen64", fopen), ("fdopen", |c| { let fd = a(c, 0) as i32; let p = new_stream(&mut st(), fd); ret(c, p) }),
     ("funopen", funopen), ("funopen64", funopen), ("fclose", fclose), ("fflush", |c| reti(c, 0)), ("setvbuf", |c| reti(c, 0)), ("setbuf", |_| Ok(())), ("flockfile", |_| Ok(())), ("funlockfile", |_| Ok(())),
     ("__fread_chk", |c| { let (d, sz, n, p) = (a(c, 0), a(c, 1), a(c, 2), a(c, 3)); let b = pull(c, p, (sz * n) as usize)?; put(d, &b); ret(c, (b.len() as u64).checked_div(sz).unwrap_or(0)) }), ("__fwrite_chk", fwrite),

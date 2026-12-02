@@ -839,6 +839,12 @@ pub const EXTRA: &[Entry] = &[
     ("AAsset_seek", |c| { let (o, w) = (c.x[1] as i64, c.x[2]); c.x[0] = asset(c, u64::MAX, |a| { let b = match w { 0 => 0, 1 => a.pos as i64, _ => a.data.len() as i64 }; match b.checked_add(o) { Some(p) if p >= 0 && p <= a.data.len() as i64 => { a.pos = p as usize; p as u64 } _ => u64::MAX } }); Ok(()) }),
     ("AAsset_getBuffer", |c| { c.x[0] = asset(c, 0, |a| { if a.ptr == 0 { a.ptr = rt::malloc(a.data.len() + 1, 16, true); write(a.ptr, &a.data); } a.ptr }); Ok(()) }),
     ("AAsset_close", |c| { if let Some(a) = assets().lock().unwrap_or_else(|e| e.into_inner()).remove(&c.x[0]) { rt::free(a.ptr); rt::free(c.x[0]); } Ok(()) }),
+    ("AAsset_isAllocated", |c| { c.x[0] = asset(c, 0, |a| (a.ptr != 0) as u64); Ok(()) }),
+    // NDK looper: no event source is wired, so a poll always times out (-3).
+    ("ALooper_prepare", |c| { c.x[0] = 1; Ok(()) }), ("ALooper_forThread", |c| { c.x[0] = 1; Ok(()) }),
+    ("ALooper_acquire", |_| Ok(())), ("ALooper_release", |_| Ok(())), ("ALooper_wake", |_| Ok(())),
+    ("ALooper_addFd", |c| { c.x[0] = 1; Ok(()) }), ("ALooper_removeFd", |c| { c.x[0] = 1; Ok(()) }),
+    ("ALooper_pollOnce", |c| { c.x[0] = (-3i32) as u32 as u64; Ok(()) }), ("ALooper_pollAll", |c| { c.x[0] = (-3i32) as u32 as u64; Ok(()) }),
 ];
 
 #[cfg(test)]
