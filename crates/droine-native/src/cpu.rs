@@ -280,10 +280,22 @@ fn probe_set(c: &mut Cpu) {
     if c.pc == base + off {
         c.x[reg] = val;
     }
+    // `DROINE_RET=<offset>,...`: the function there returns 0 at once.
+    static RET: std::sync::OnceLock<Vec<u64>> = std::sync::OnceLock::new();
+    let r = RET.get_or_init(|| {
+        std::env::var("DROINE_RET")
+            .map(|s| s.split(',').filter_map(|o| u64::from_str_radix(o, 16).ok()).collect())
+            .unwrap_or_default()
+    });
+    if !r.is_empty() && c.pc >= base && r.contains(&(c.pc - base)) {
+        crate::libc::rt_log(5, "droine-native", &format!("skipping function at {}", crate::bridge::place(c.pc)));
+        c.x[0] = 0;
+        c.pc = c.x[30];
+    }
 }
 /// True if host calls are logged: `DROINE_HOOK_TRACE` for every thread, `DROINE_FORK_TRACE` for
 /// forked children.
-fn trace_hooks(child: bool) -> bool {
+pub(crate) fn trace_hooks(child: bool) -> bool {
     static T: std::sync::OnceLock<(bool, bool)> = std::sync::OnceLock::new();
     let (all, fork) = *T.get_or_init(|| {
         (
@@ -734,6 +746,10 @@ impl Cpu {
             return crate::libc::syscall(self);
         } else if w & 0xffe0_001f == 0xd420_0000 {
             // The guest may have a SIGTRAP handler that does the work of this instruction.
+            if bits(w, 5, 16) == 1 && std::env::var_os("DROINE_SKIP_BRK").is_some() {
+                crate::libc::rt_log(5, "droine-native", &format!("skipping brk at {}", crate::bridge::place(pc)));
+                return Ok(());
+            }
             if bits(w, 5, 16) == 1 && self.trap_signal(pc) {
                 return Ok(());
             }

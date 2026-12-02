@@ -1074,12 +1074,17 @@ pub fn syscall(c: &mut Cpu) -> R {
     let x = c.x;
     // Raw system calls return -errno instead of setting it.
     let before = read::<i32>(rt::errno_ptr());
-    if crate::fork::in_child() && std::env::var_os("DROINE_FORK_TRACE").is_some() {
+    if crate::cpu::trace_hooks(crate::fork::in_child()) {
+        // The path of the calls that name one (openat, faccessat, readlinkat, fstatat, statx).
+        let path = match x[8] {
+            48 | 56 | 78 | 79 | 291 if x[1] != 0 => format!(" {:?}", rt::cstr(x[1])),
+            _ => String::new(),
+        };
         rt_log(
             3,
             "fork-trace",
             &format!(
-                "svc {} {:x?} at {}",
+                "svc {} {:x?} at {}{path}",
                 x[8],
                 &x[..6],
                 crate::bridge::place(c.pc)

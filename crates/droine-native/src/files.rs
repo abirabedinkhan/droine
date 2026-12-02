@@ -434,6 +434,9 @@ fn proc_file(path: &str) -> Option<Vec<u8>> {
         return Some(b"1\n".to_vec());
     }
     let (pid, mut rest) = proc_who(path)?;
+    if std::env::var_os("DROINE_PROC_TRACE").is_some() {
+        crate::libc::rt_log(3, "proc", &format!("{path} (pid {pid}, caller {})", crate::fork::pid()));
+    }
     // A thread: /proc/<pid>/task/<tid>/...
     let mut who = pid;
     if let Some(t) = rest.strip_prefix("task/") {
