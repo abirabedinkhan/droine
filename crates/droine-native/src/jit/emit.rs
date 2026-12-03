@@ -716,6 +716,10 @@ impl T {
         }
         if w & 0x3b00_0000 == 0x3900_0000 || w & 0x3b00_0000 == 0x3800_0000 {
             let opc = bits(w, 22, 2);
+            // A configured watch needs every store to go through the interpreter, which reports it.
+            if opc == 0 && crate::cpu::watching() {
+                return false;
+            }
             let prefetch = opc >= 2 && sz == 3;
             // rax: address; rdx: the base to write back.
             let mut back = false;
@@ -776,6 +780,10 @@ impl T {
             let (t2, load) = (bits(w, 10, 5), w >> 22 & 1 != 0);
             let scale = 2 + (sz >> 1);
             if scale > 3 || (sz == 1 && !load) {
+                return false;
+            }
+            // A configured watch needs every store (STP) to run in the interpreter.
+            if !load && crate::cpu::watching() {
                 return false;
             }
             let off = (sx(bits(w, 15, 7) as u64, 7) << scale) as i64 as i32;

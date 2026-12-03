@@ -226,6 +226,16 @@ fn alloc_watch() -> Option<&'static AllocWatch> {
     })
     .as_ref()
 }
+/// True if any watch is configured, so the JIT should leave guest stores to the interpreter
+/// (which calls [`watch`]); zero cost when no watch is set.
+pub(crate) fn watching() -> bool {
+    static F: std::sync::OnceLock<bool> = std::sync::OnceLock::new();
+    *F.get_or_init(|| {
+        std::env::var_os("DROINE_WATCH").is_some()
+            || std::env::var_os("DROINE_WATCH_PTR").is_some()
+            || std::env::var_os("DROINE_WATCH_ALLOC").is_some()
+    })
+}
 /// Notes a new block for `DROINE_WATCH_ALLOC`.
 pub(crate) fn watch_alloc(p: u64, size: usize) {
     if let Some((min, delta, list)) = alloc_watch() {
