@@ -133,6 +133,9 @@ impl ExecutionBackend for JvmBackend {
             ("dataPath", format!("/data/user/0/{}", m.package)),
             ("libPath", format!("/data/app/{}-1/lib/arm64", m.package)),
             ("apkPath", format!("/data/app/{}-1/base.apk", m.package)),
+            // The Windows folder the install (base.apk, lib/) lives in, so the Java file layer can
+            // map the /data/app/<package>-1 paths back the way the native layer does.
+            ("app", s.app.display().to_string()),
         ];
         let mut b = InitArgsBuilder::new()
             .version(JNIVersion::V8)

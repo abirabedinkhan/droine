@@ -37,6 +37,8 @@ public final class Storage {
         String u = p.replace('\\', '/');
         String own = own(u);
         if (own != null) return own;
+        String inst = install(u);
+        if (inst != null) return inst;
         for (String r : ROOTS) {
             if (!u.equals(r) && !u.startsWith(r + "/")) continue;
             String rest = u.substring(r.length());
@@ -63,6 +65,21 @@ public final class Storage {
             return rest.isEmpty() ? data : data + File.separator + rest.replace('/', File.separatorChar);
         }
         return null;
+    }
+    /** An Android install path (/data/app/<package>-1/...) as a Windows path. The extracted native
+     *  library directory lib/arm64 (or lib/arm) is the single Windows `lib` folder. */
+    private static String install(String u) {
+        String pkg = System.getProperty("droine.package"), app = System.getProperty("droine.app");
+        if (pkg == null || app == null) return null;
+        String prefix = "/data/app/" + pkg + "-1";
+        if (!u.equals(prefix) && !u.startsWith(prefix + "/")) return null;
+        String rest = u.substring(prefix.length());
+        while (rest.startsWith("/")) rest = rest.substring(1);
+        if (rest.isEmpty()) return app;
+        if (rest.equals("lib/arm64") || rest.equals("lib/arm")) rest = "lib";
+        else if (rest.startsWith("lib/arm64/")) rest = "lib/" + rest.substring("lib/arm64/".length());
+        else if (rest.startsWith("lib/arm/")) rest = "lib/" + rest.substring("lib/arm/".length());
+        return app + File.separator + rest.replace('/', File.separatorChar);
     }
     /** `new File(parent, child)` where parent may be the shared storage itself. */
     public static String child(String parent, String child) {

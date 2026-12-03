@@ -345,12 +345,20 @@ struct Thread {
 impl Thread {
     fn new() -> Self {
         static NEXT: AtomicU32 = AtomicU32::new(1000);
+        static FIRST: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(true);
         let stack = map(STACK, 4096);
         let tls = map(8192, 4096);
         let tp = tls + 4096;
         // Slot 5 is bionic's stack guard.
         write(tp + 40, &0x5bd1_e995_c0de_0000u64.to_le_bytes());
-        let tid = NEXT.fetch_add(1, SeqCst);
+        // Linux gives the main thread a tid equal to the process id, and lists it in
+        // /proc/<pid>/task; only the threads after it get fresh ids. The first guest thread to run
+        // is the main thread, so it takes the pid.
+        let tid = if FIRST.swap(false, SeqCst) {
+            crate::fork::pid() as u32
+        } else {
+            NEXT.fetch_add(1, SeqCst)
+        };
         registry().insert(tid, crate::fork::pid());
         Thread {
             tp,
