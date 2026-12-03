@@ -358,13 +358,17 @@ pub(crate) fn call(c: &mut Cpu32, i: u32) -> R {
                 Va::list32(a(c, 3) as u64)
             };
             let args = jvalues(host_id(mid), &mut va)?;
-            let r = host_call(30, &[host(cls), host_id(mid), args.as_ptr() as u64])?;
+            let (k, m) = crate::jni::file_ctor(host(cls), host_id(mid))
+                .unwrap_or((host(cls), host_id(mid)));
+            let r = host_call(30, &[k, m, args.as_ptr() as u64])?;
             return ret(c, local(r));
         }
         30 => {
             let (cls, mid) = (a(c, 1), a(c, 2));
             let args = from_array(host_id(mid), a(c, 3))?;
-            let r = host_call(30, &[host(cls), host_id(mid), args.as_ptr() as u64])?;
+            let (k, m) = crate::jni::file_ctor(host(cls), host_id(mid))
+                .unwrap_or((host(cls), host_id(mid)));
+            let r = host_call(30, &[k, m, args.as_ptr() as u64])?;
             return ret(c, local(r));
         }
         34..=93 | 114..=143 => return method_call(c, i),

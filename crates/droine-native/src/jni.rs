@@ -167,6 +167,59 @@ fn find_class(name: u64) -> Result<u64, Trap> {
     Ok(found.map_or(0, |o| o.into_raw() as u64))
 }
 
+/// File classes and Droine's subclasses of them that take Android paths (/data/app/...,
+/// /data/user/0/..., /sdcard) to the Windows files; the translator makes the app's Java code
+/// construct these instead, and native code that constructs them through JNI gets them too.
+const FILE_CLASSES: [(&str, &str); 5] = [
+    ("java/io/File", "dev/droine/rt/AndroidFile"),
+    ("java/io/FileInputStream", "dev/droine/rt/AndroidFileInputStream"),
+    ("java/io/FileOutputStream", "dev/droine/rt/AndroidFileOutputStream"),
+    ("java/io/RandomAccessFile", "dev/droine/rt/AndroidRandomAccessFile"),
+    ("java/io/FileReader", "dev/droine/rt/AndroidFileReader"),
+];
+
+/// For NewObject: when `cls` is exactly one of `FILE_CLASSES` and `mid` a constructor whose
+/// signature Droine's subclass also has, that subclass and its constructor.
+pub(crate) fn file_ctor(cls: u64, mid: u64) -> Option<(u64, u64)> {
+    static PAIRS: OnceLock<Vec<(jni::objects::GlobalRef, jni::objects::GlobalRef)>> =
+        OnceLock::new();
+    let sig = sigs()
+        .lock()
+        .unwrap_or_else(|e| e.into_inner())
+        .get(&mid)
+        .cloned()?;
+    if !sig.ends_with(")V") {
+        return None;
+    }
+    java(|e| {
+        let pairs = match PAIRS.get() {
+            Some(p) => p,
+            None => {
+                let mut v = vec![];
+                for (from, to) in FILE_CLASSES {
+                    let f = e.find_class(from)?;
+                    let t = e.find_class(to)?;
+                    v.push((e.new_global_ref(&f)?, e.new_global_ref(&t)?));
+                    e.delete_local_ref(f)?;
+                    e.delete_local_ref(t)?;
+                }
+                PAIRS.get_or_init(|| v)
+            }
+        };
+        // SAFETY: `cls` is the guest's class reference, valid for this call.
+        let c = unsafe { jni::objects::JObject::from_raw(cls as _) };
+        for (from, to) in pairs {
+            if e.is_same_object(&c, from.as_obj())? {
+                let to = <&jni::objects::JClass>::from(to.as_obj());
+                let m = e.get_method_id(to, "<init>", &sig)?;
+                return Ok(Some((to.as_raw() as u64, m.into_raw() as u64)));
+            }
+        }
+        Ok(None)
+    })
+    .flatten()
+}
+
 /// ClassLoader.loadClass from native code. Android's loaders also give array classes, which
 /// native code such as Chromium's asks them for; Java's do not.
 fn load_class(loader: u64, name: u64) -> Result<u64, Trap> {
@@ -264,7 +317,8 @@ pub fn call(c: &mut Cpu, i: usize) -> R {
         6 => find_class(x[1])?,
         28..=30 => {
             let args = arg_array(c, i - 28, x[2], 3)?;
-            forward(30, [x[1], x[2], args.ptr(), 0, 0])?
+            let (cls, mid) = file_ctor(x[1], x[2]).unwrap_or((x[1], x[2]));
+            forward(30, [cls, mid, args.ptr(), 0, 0])?
         }
         // Call<T>Method, CallNonvirtual<T>Method, CallStatic<T>Method: ten types, three forms.
         34..=93 | 114..=143 => {
