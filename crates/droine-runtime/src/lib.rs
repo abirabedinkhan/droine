@@ -104,6 +104,7 @@ impl ExecutionBackend for JvmBackend {
         let settings = settings()?;
         let m = &s.meta;
         droine_native::files::set_app(m.package.clone(), s.data.display().to_string());
+        droine_native::files::set_install(&m.package, s.app.display().to_string());
         let acts: Vec<String> = m
             .activities
             .iter()
@@ -126,6 +127,12 @@ impl ExecutionBackend for JvmBackend {
             ("data", s.data.display().to_string()),
             ("lib", s.app.join("lib").display().to_string()),
             ("apk", s.app.join("base.apk").display().to_string()),
+            // The paths a device reports to the app (ApplicationInfo, getPackageCodePath). The host
+            // paths above stay for the framework's own file access; the native layer maps these
+            // back to the real files when the app opens them.
+            ("dataPath", format!("/data/user/0/{}", m.package)),
+            ("libPath", format!("/data/app/{}-1/lib/arm64", m.package)),
+            ("apkPath", format!("/data/app/{}-1/base.apk", m.package)),
         ];
         let mut b = InitArgsBuilder::new()
             .version(JNIVersion::V8)

@@ -110,5 +110,5 @@ public abstract class Context {
     public FileOutputStream openFileOutput(String n, int mode) throws FileNotFoundException { return new FileOutputStream(file(n), (mode & MODE_APPEND) != 0); }
     public boolean deleteFile(String n) { return file(n).delete(); }
     public String[] fileList() { String[] l = getFilesDir().list(); return l == null ? new String[0] : l; }
-    public String getPackageCodePath() { return System.getProperty("droine.apk"); }
+    public String getPackageCodePath() { return System.getProperty("droine.apkPath"); }
 }

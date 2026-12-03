@@ -37,7 +37,10 @@ fn hp(a: u64) -> String {
     hp_str(&cstr(a))
 }
 fn hp_str(s: &str) -> String {
-    if let Some(w) = shared_storage(s).or_else(|| private_storage(s)) {
+    if let Some(w) = shared_storage(s)
+        .or_else(|| private_storage(s))
+        .or_else(|| install_storage(s))
+    {
         return w;
     }
     let s = s.to_string();
@@ -79,6 +82,53 @@ fn private_storage(p: &str) -> Option<String> {
     } else {
         format!("{data}\\{}", rest.replace('/', "\\"))
     })
+}
+/// The app's install, which Android keeps at /data/app/<package>-1: the Android directory and the
+/// Windows folder that holds `base.apk` and `lib/`.
+static INSTALL: OnceLock<(String, String)> = OnceLock::new();
+/// Sets the app's install: its package and the Windows folder holding `base.apk` and `lib/`.
+pub fn set_install(package: &str, host_dir: String) {
+    let _ = INSTALL.set((format!("/data/app/{package}-1"), host_dir));
+}
+/// The Android directory the app is installed in (`/data/app/<package>-1`).
+pub fn install_dir() -> String {
+    INSTALL
+        .get()
+        .map_or_else(|| "/data/app/unknown-1".to_string(), |(a, _)| a.clone())
+}
+/// The Android path of a loaded library, as `/proc/self/maps` and `dl_iterate_phdr` report it on a
+/// device: app libraries under the install's `lib/<abi>`, replaced system libraries under
+/// `/system/lib[64]`.
+pub fn android_lib_path(name: &str, arm32: bool) -> String {
+    if crate::elf::is_system(name) {
+        return format!("/system/lib{}/{name}", if arm32 { "" } else { "64" });
+    }
+    format!(
+        "{}/lib/{}/{name}",
+        install_dir(),
+        if arm32 { "arm" } else { "arm64" }
+    )
+}
+/// An Android install path (/data/app/<package>-1/...) as a Windows path. The extracted native
+/// library directory `lib/<abi>` is the Windows `lib` folder, which has no per-ABI level.
+fn install_storage(p: &str) -> Option<String> {
+    let (android, host) = INSTALL.get()?;
+    let rest = p.strip_prefix(android.as_str())?;
+    let rest = match rest {
+        "" => return Some(host.clone()),
+        r if r.starts_with('/') => r.trim_start_matches('/'),
+        _ => return None,
+    };
+    // The extracted native library directory `lib/arm64` (or `lib/arm`) is the single Windows `lib`
+    // folder, which has no per-ABI level: `lib/arm64/x` -> `lib\x`, `lib/arm64` -> `lib`.
+    let rest = match rest {
+        "lib/arm64" | "lib/arm" => "lib".to_string(),
+        r => r
+            .strip_prefix("lib/arm64/")
+            .or_else(|| r.strip_prefix("lib/arm/"))
+            .map_or_else(|| r.to_string(), |tail| format!("lib/{tail}")),
+    };
+    Some(format!("{host}\\{}", rest.replace('/', "\\")))
 }
 /// An Android path into shared storage (/sdcard/...) as a Windows path.
 fn shared_storage(p: &str) -> Option<String> {
@@ -490,9 +540,8 @@ fn proc_file(path: &str) -> Option<Vec<u8>> {
 fn maps() -> String {
     let mut lines: Vec<(u64, String)> = Vec::new();
     for m in crate::elf::modules() {
-        let path = crate::elf::in_dir(&m.name)
-            .to_string_lossy()
-            .replace('\\', "/");
+        // The path a device shows: the extracted library, never the Windows file it loads from.
+        let path = android_lib_path(&m.name, m.arm32);
         let (at, n) = m.phdr;
         let mut segs = Vec::new();
         for i in 0..n as u64 {
@@ -1158,5 +1207,29 @@ mod tests {
             r"C:\D\com.a\files\usr\bin"
         );
         assert_eq!(hp_str("/data/data/com.ab/x"), "/data/data/com.ab/x");
+        // The install directory: base.apk and the extracted lib/<abi> folder map to the Windows
+        // app folder, so a device-shaped path the app reads still opens the real file.
+        set_install("com.a", r"C:\A\com.a".into());
+        assert_eq!(install_dir(), "/data/app/com.a-1");
+        assert_eq!(hp_str("/data/app/com.a-1"), r"C:\A\com.a");
+        assert_eq!(hp_str("/data/app/com.a-1/base.apk"), r"C:\A\com.a\base.apk");
+        assert_eq!(hp_str("/data/app/com.a-1/lib/arm64"), r"C:\A\com.a\lib");
+        assert_eq!(
+            hp_str("/data/app/com.a-1/lib/arm64/libfoo.so"),
+            r"C:\A\com.a\lib\libfoo.so"
+        );
+        assert_eq!(
+            hp_str("/data/app/com.a-1/lib/arm/libfoo.so"),
+            r"C:\A\com.a\lib\libfoo.so"
+        );
+        assert_eq!(hp_str("/data/app/com.ab-1/base.apk"), "/data/app/com.ab-1/base.apk");
+        // android_lib_path: app libraries sit under the install, replaced system libraries under
+        // /system, and neither reveals a Windows path.
+        assert_eq!(
+            android_lib_path("libsupercell.so", false),
+            "/data/app/com.a-1/lib/arm64/libsupercell.so"
+        );
+        assert_eq!(android_lib_path("libc.so", false), "/system/lib64/libc.so");
+        assert_eq!(android_lib_path("libc.so", true), "/system/lib/libc.so");
     }
 }

@@ -1386,7 +1386,8 @@ fn iterate_phdr(c: &mut Cpu) -> R {
     let mut r = 0;
     let mods = elf::modules();
     for m in &mods {
-        let name = leak(&m.name);
+        // dlpi_name is the path a device shows for the object, not the Windows file it loads from.
+        let name = leak(&crate::files::android_lib_path(&m.name, m.arm32));
         for (o, v) in [
             (0, m.base),
             (8, name),

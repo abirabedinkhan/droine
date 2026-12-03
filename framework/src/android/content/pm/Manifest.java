@@ -23,9 +23,9 @@ public final class Manifest {
     private static String qualify(String n) { return n == null ? null : n.startsWith(".") ? p("package") + n : n.contains(".") ? n : p("package") + "." + n; }
     private Manifest() {
         app.packageName = app.processName = app.taskAffinity = p("package");
-        app.dataDir = app.deviceProtectedDataDir = p("data");
-        app.sourceDir = app.publicSourceDir = p("apk");
-        app.nativeLibraryDir = p("lib");
+        app.dataDir = app.deviceProtectedDataDir = p("dataPath");
+        app.sourceDir = app.publicSourceDir = p("apkPath");
+        app.nativeLibraryDir = p("libPath");
         app.className = app.name = p("application").isEmpty() ? null : p("application");
         app.targetSdkVersion = Integer.parseInt(p("targetSdk"));
         app.theme = Integer.parseUnsignedInt(p("theme"));

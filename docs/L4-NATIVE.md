@@ -53,10 +53,15 @@ identical results; the native fixture app covers JNI end to end.
   `exec` or pseudo-terminal (`/dev/ptmx`): they fail, and the first attempt is logged once.
   Apps that are terminals for a Linux userland (Termux) open but cannot start their shell.
 - `fork` (see *Forked children* below) gives a child that runs the same code, not a program.
-- Paths: `/sdcard` and `/data/data/<package>` (also `/data/user/0/<package>`) are mapped to their
-  Windows folders.
+- Paths: `/sdcard` and `/data/data/<package>` (also `/data/user/0/<package>`), and the app's install
+  at `/data/app/<package>-1` (its `base.apk` and the extracted `lib/arm64`), are mapped to their
+  Windows folders. These are the Android-shaped paths the app reads from itself — `ApplicationInfo`'s
+  `sourceDir`, `nativeLibraryDir` and `dataDir`, `getPackageCodePath`, `/proc/self/maps` and
+  `dl_iterate_phdr` — so native code never sees a `/C:/...` host path for its own files; opening one
+  still reaches the real file. The framework's own file access keeps using the Windows paths.
 - `/proc` about the process is synthesised when `open`/`fopen` it: `self/maps` and `smaps` list the
-  loaded libraries (from their program headers) and the thread stack, `self/status` reports a
+  loaded libraries (from their program headers, at their `/data/app/<package>-1/lib/arm64` or
+  `/system/lib64` device paths) and the thread stack, `self/status` reports a
   `TracerPid` of 0, and `self/cmdline`, `self/comm` and `sys/kernel/yama/ptrace_scope` answer.
   The host's libc functions are exposed as a shared object at `/apex/.../bionic/libc.so`: its stubs
   are a real ELF image in guest memory with a dynamic symbol table, so `dladdr`, `/proc/self/maps`
