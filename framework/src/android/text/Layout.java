@@ -50,15 +50,30 @@ public abstract class Layout {
         float[] out = new float[e - b + 1];
         float x = 0;
         for (int at = b; at < e; ) {
-            int next = sp.nextSpanTransition(at, e, android.text.style.MetricAffectingSpan.class);
+            android.text.style.ReplacementSpan r = replacement(sp, at, e);
+            int next = r != null ? Math.min(e, sp.getSpanEnd(r)) : sp.nextSpanTransition(at, e, android.text.style.MetricAffectingSpan.class);
             TextPaint tp = new TextPaint(p);
-            for (android.text.style.MetricAffectingSpan m : sp.getSpans(at, next, android.text.style.MetricAffectingSpan.class)) m.updateMeasureState(tp);
-            float[] a = tp.advances(t.subSequence(at, next).toString());
-            for (int i = 1; i < a.length; i++) out[at - b + i] = x + a[i];
-            x += a[a.length - 1];
+            for (android.text.style.MetricAffectingSpan m : sp.getSpans(at, next, android.text.style.MetricAffectingSpan.class)) if (!(m instanceof android.text.style.ReplacementSpan)) m.updateMeasureState(tp);
+            if (r != null) {
+                // One object as wide as the span says; offsets inside it sit at its start.
+                float w = r.getSize(tp, t, at, next, null);
+                for (int i = at - b + 1; i < next - b; i++) out[i] = x;
+                x += w;
+                out[next - b] = x;
+            } else {
+                float[] a = tp.advances(t.subSequence(at, next).toString());
+                for (int i = 1; i < a.length; i++) out[at - b + i] = x + a[i];
+                x += a[a.length - 1];
+            }
             at = next;
         }
         return out;
+    }
+    /** The replacement span that covers the character at {@code at}, if one does. */
+    static android.text.style.ReplacementSpan replacement(Spanned sp, int at, int e) {
+        for (android.text.style.ReplacementSpan r : sp.getSpans(at, Math.min(e, at + 1), android.text.style.ReplacementSpan.class))
+            if (sp.getSpanStart(r) <= at && sp.getSpanEnd(r) > at) return r;
+        return null;
     }
     /** Breaks the text at the layout's width. */
     final void flow(int max, TextUtils.TruncateAt cut, int ellipsized) {
@@ -180,7 +195,8 @@ public abstract class Layout {
     }
     public float getSecondaryHorizontal(int at) { return getPrimaryHorizontal(at); }
     public int getOffsetForHorizontal(int i, float x) {
-        float[] a = paint.advances(line(i));
+        int ls = getLineStart(i);
+        float[] a = advances(text, ls, ls + line(i).length(), paint);
         float left = getLineLeft(i);
         int best = 0;
         for (int k = 1; k < a.length; k++) if (Math.abs(a[k] + left - x) < Math.abs(a[best] + left - x)) best = k;
@@ -234,11 +250,21 @@ public abstract class Layout {
             TextPaint last = paint;
             float x = getLineLeft(i);
             for (int at = b; at < e; ) {
-                int next = sp.nextSpanTransition(at, e, android.text.style.CharacterStyle.class);
+                android.text.style.ReplacementSpan r = replacement(sp, at, e);
+                int next = r != null ? Math.min(e, sp.getSpanEnd(r)) : sp.nextSpanTransition(at, e, android.text.style.CharacterStyle.class);
                 TextPaint tp = new TextPaint(paint);
                 for (android.text.style.CharacterStyle cs : sp.getSpans(at, next, android.text.style.CharacterStyle.class)) {
+                    if (cs instanceof android.text.style.ReplacementSpan) continue;
                     if (cs instanceof android.text.style.MetricAffectingSpan m) m.updateMeasureState(tp);
                     cs.updateDrawState(tp);
+                }
+                if (r != null) {
+                    float w = r.getSize(tp, text, at, next, null);
+                    r.draw(c, text, at, next, x, getLineTop(i), Math.round(y), getLineBottom(i), tp);
+                    x += w;
+                    at = next;
+                    last = tp;
+                    continue;
                 }
                 String run = text.subSequence(at, next).toString();
                 if (tp.bgColor != 0) {
