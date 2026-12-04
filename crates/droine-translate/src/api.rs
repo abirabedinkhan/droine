@@ -10,6 +10,8 @@ use std::io::Read;
 #[derive(Debug, Default)]
 struct Class {
     interface: bool,
+    /// The superclass; None for Object.
+    sup: Option<String>,
     supers: Vec<String>,
     members: HashSet<String>,
 }
@@ -35,6 +37,15 @@ impl ApiIndex {
             }
         }
         Ok(out)
+    }
+
+    /// Superclass of each class that has one.
+    pub(crate) fn superclasses(&self) -> HashMap<String, String> {
+        let i = self
+            .0
+            .iter()
+            .filter_map(|(n, c)| Some((n.clone(), c.sup.clone()?)));
+        i.collect()
     }
 
     pub(crate) fn interfaces(&self) -> HashSet<String> {
@@ -145,7 +156,8 @@ fn read_class(b: &[u8]) -> Option<(String, Class)> {
         interface: access & 0x200 != 0,
         ..Class::default()
     };
-    c.supers.extend(name(u2(&mut r)?));
+    c.sup = name(u2(&mut r)?);
+    c.supers.extend(c.sup.clone());
     for _ in 0..u2(&mut r)? {
         c.supers.extend(name(u2(&mut r)?));
     }

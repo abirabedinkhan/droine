@@ -695,6 +695,13 @@ impl Gen<'_, '_> {
 
     /// Loads a reference, inserting a cast if the verifier could not prove `want`.
     fn load_ref(&mut self, r: u32, want: &str) -> R<()> {
+        self.load_ref_as(r, want, false)
+    }
+
+    /// `lenient`: an object whose class extends a JDK class is taken to be a `want`, as ART's
+    /// verifier proved; casting it would break the JVM's check on protected fields, which
+    /// needs the object typed as the accessing class.
+    fn load_ref_as(&mut self, r: u32, want: &str, lenient: bool) -> R<()> {
         self.load(r, A)?;
         if let Ty::Ref(t) = &self.st[r as usize].ty {
             let t = t.clone();
@@ -705,7 +712,7 @@ impl Gen<'_, '_> {
                 && *t != *want
                 && !arrays
                 && !self.m.h.is_interface(want)
-                && !self.m.h.is_subclass(&t, want)
+                && !self.m.h.subclass(&t, want).unwrap_or(lenient)
             {
                 self.op_class(0xc0, want, 0)?;
             }
@@ -1301,12 +1308,12 @@ impl Gen<'_, '_> {
         let n = slots(c);
         match i.op {
             0x52..=0x58 => {
-                self.load_ref(i.b, cls)?;
+                self.load_ref_as(i.b, cls, true)?;
                 self.member(0xb4, 9, cls, &f.name, &f.ty, n - 1)?;
                 self.store(i.a, Reg::of(&f.ty))
             }
             0x59..=0x5f => {
-                self.load_ref(i.b, cls)?;
+                self.load_ref_as(i.b, cls, true)?;
                 self.load_desc(i.a, &f.ty)?;
                 self.member(0xb5, 9, cls, &f.name, &f.ty, -1 - n)
             }

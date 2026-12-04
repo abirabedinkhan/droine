@@ -61,7 +61,12 @@ struct Info {
 
 /// Class hierarchy of everything defined in the app's DEX files.
 #[derive(Debug, Default)]
-pub struct Hierarchy(HashMap<String, Info>, HashSet<String>);
+pub struct Hierarchy(
+    HashMap<String, Info>,
+    HashSet<String>,
+    /// Superclasses of framework classes.
+    HashMap<String, String>,
+);
 
 impl Hierarchy {
     /// Builds the hierarchy; the first definition of a class wins.
@@ -77,7 +82,7 @@ impl Hierarchy {
                     });
             }
         }
-        Self(h, api.interfaces())
+        Self(h, api.interfaces(), api.superclasses())
     }
     /// True if the app defines `c` (internal name).
     pub fn contains(&self, c: &str) -> bool {
@@ -114,16 +119,33 @@ impl Hierarchy {
         cur.starts_with("java/") && cur != "java/lang/Object"
     }
     pub(crate) fn is_subclass(&self, c: &str, of: &str) -> bool {
-        let mut cur = Some(c);
+        self.subclass(c, of).unwrap_or(false)
+    }
+    /// Whether `c` extends `of`, following the app's and the framework's classes; None when the
+    /// chain leaves them for a JDK class other than Object, whose superclasses are not known here.
+    pub(crate) fn subclass(&self, c: &str, of: &str) -> Option<bool> {
+        let mut cur = c;
         // The hop limit guards against cyclic input.
         for _ in 0..500 {
-            match cur {
-                Some(x) if x == of => return true,
-                Some(x) => cur = self.superclass(x),
-                None => return false,
+            if cur == of {
+                return Some(true);
+            }
+            match self
+                .superclass(cur)
+                .or_else(|| self.2.get(cur).map(String::as_str))
+            {
+                Some(s) => cur = s,
+                // A JDK class never extends an app or framework class.
+                None if cur != "java/lang/Object"
+                    && (cur.starts_with("java/") || cur.starts_with("javax/"))
+                    && (of.starts_with("java/") || of.starts_with("javax/")) =>
+                {
+                    return None
+                }
+                None => return Some(false),
             }
         }
-        false
+        Some(false)
     }
 }
 
