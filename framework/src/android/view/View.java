@@ -640,7 +640,14 @@ public class View implements Drawable.Callback, KeyEvent.Callback {
     public boolean isInTouchMode() { return true; }
     public boolean isOpaque() { return false; }
     public boolean hasOverlappingRendering() { return true; }
-    public int getWindowVisibility() { return attached ? VISIBLE : GONE; }
+    public int getWindowVisibility() { return attached && getRootView().windowVisibility == VISIBLE ? VISIBLE : GONE; }
+    /** Kept by the root: whether its window is shown. */
+    private int windowVisibility = VISIBLE;
+    public void dispatchWindowVisibilityChanged(int v) {
+        if (parent == null) windowVisibility = v;
+        onWindowVisibilityChanged(v);
+    }
+    protected void onWindowVisibilityChanged(int v) {}
     public int getSystemUiVisibility() { return 0; }
     public int getWindowSystemUiVisibility() { return 0; }
     public long getDrawingTime() { return android.os.SystemClock.uptimeMillis(); }

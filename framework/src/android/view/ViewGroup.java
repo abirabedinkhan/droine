@@ -125,6 +125,7 @@ public abstract class ViewGroup extends View implements ViewParent, ViewManager 
     public void setClipToPadding(boolean b) {}
     public void setMotionEventSplittingEnabled(boolean b) {}
     @Override public void dispatchAttachedToWindow() { super.dispatchAttachedToWindow(); for (View v : new ArrayList<>(kids)) v.dispatchAttachedToWindow(); }
+    @Override public void dispatchWindowVisibilityChanged(int v) { super.dispatchWindowVisibilityChanged(v); for (View k : new ArrayList<>(kids)) k.dispatchWindowVisibilityChanged(v); if (overlay != null) overlay.group.dispatchWindowVisibilityChanged(v); }
     @Override public void dispatchDetachedFromWindow() { for (View v : new ArrayList<>(kids)) v.dispatchDetachedFromWindow(); super.dispatchDetachedFromWindow(); }
     @Override protected void dispatchDraw(Canvas c) { for (int i = 0; i < kids.size(); i++) drawChild(c, kids.get(ordered ? Math.max(0, Math.min(kids.size() - 1, getChildDrawingOrder(kids.size(), i))) : i), 0); }
     protected boolean drawChild(Canvas c, View v, long t) { v.drawIn(c, clip); return false; }

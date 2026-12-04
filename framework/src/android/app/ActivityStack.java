@@ -240,7 +240,7 @@ public final class ActivityStack {
     }
 
     private void stop(Activity a) {
-        Screen.get().remove(a.window.getDecorView());
+        Screen.get().hide(a.window.getDecorView());
         stopped(a, 1);
         Bundle b = new Bundle();
         each(a, false, x -> x.onActivityPreSaveInstanceState(a, b));

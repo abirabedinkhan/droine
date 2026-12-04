@@ -84,6 +84,8 @@ public final class ViewTreeObserver {
         for (var l : new ArrayList<>(lScrollChanged)) l.onScrollChanged();
     }
     public void hostFocus(View old, View now) { for (var l : new ArrayList<>(lGlobalFocusChange)) l.onGlobalFocusChanged(old, now); }
+    /** Host hook. */
+    public void hostWindowVisibility(int v) { for (var l : new ArrayList<>(self().lWindowVisibilityChange)) l.onWindowVisibilityChanged(v); }
     public void hostWindowFocus(boolean on) { for (var l : new ArrayList<>(lWindowFocusChange)) l.onWindowFocusChanged(on); }
     void hostAttach(boolean on) { for (var l : new ArrayList<>(lWindowAttach)) if (on) l.onWindowAttached(); else l.onWindowDetached(); }
 }

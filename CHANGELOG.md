@@ -1,6 +1,7 @@
 # Changelog
 
 ## Unreleased
+- Fixed: a stopped activity's window is taken off the screen but stays attached, as on Android, and its views get `onWindowVisibilityChanged(GONE)`; it was detached and attached again on return, which made screens that dispose on detach start over. Instagram's inbox came back empty with a spinner after the Instants camera.
 - Added: `android.icu.text.DateFormat` (time, date and date-time instances in every style) and `SimpleDateFormat`, over `java.text`. Instagram's inbox stopped on `DateFormat.getTimeInstance`.
 - Fixed: native and Java EGL share a thread's context, as on Android: native `eglGetCurrentContext`/`eglGetCurrentSurface`/`eglQuerySurface` see what Java's `EGL14` made current, native `eglMakeCurrent` with it succeeds, and native `glBindFramebuffer(0)` binds the current surface's framebuffer. External textures and `samplerExternalOES` shaders are plain 2D ones in native code too. Instagram's Instants camera wrapped the Java context in native code, got none, and faulted on the first frame; the preview now shows, and the inbox no longer hangs on a spinner afterwards.
 - Added: `View.getOverlay` and `ViewGroup.getOverlay` (`ViewOverlay`, `ViewGroupOverlay`): drawables and views added to a view's overlay are drawn over its content, and a view moved there keeps its place on screen. `View.get/setCameraDistance` keep their value. Instagram crashed adding an animated avatar to an overlay.

@@ -23,6 +23,8 @@ public final class Screen {
     private static final Screen INSTANCE = new Screen();
     private static final class Layer { View view; Activity activity; Dialog dialog; boolean toast, ghost; Activity owner; android.widget.PopupWindow popup; int x, y; }
     private final List<Layer> layers = new ArrayList<>();
+    /** Windows of stopped activities: still attached, as on Android, but not shown. */
+    private final List<Layer> parked = new ArrayList<>();
     private final Handler handler = new Handler(Looper.getMainLooper());
     private boolean scheduled, layoutDirty = true;
     private Layer touched;
@@ -65,12 +67,26 @@ public final class Screen {
         int at = layers.size();
         while (at > 0 && rank(layers.get(at - 1)) > rank(l)) at--;
         layers.add(at, l);
-        l.view.dispatchAttachedToWindow();
+        if (parked.removeIf(x -> x.view == l.view)) { l.view.dispatchWindowVisibilityChanged(View.VISIBLE); l.view.getViewTreeObserver().hostWindowVisibility(View.VISIBLE); }
+        else l.view.dispatchAttachedToWindow();
         requestLayout();
+    }
+    /** Takes a stopped activity's window off the screen without detaching its views. */
+    public void hide(View v) {
+        for (Layer l : new ArrayList<>(layers))
+            if (l.view == v && !l.ghost) {
+                layers.remove(l);
+                parked.add(l);
+                if (touched == l) touched = null;
+                if (focused != null && focused.getRootView() == v) focused = null;
+                v.dispatchWindowVisibilityChanged(View.GONE);
+                v.getViewTreeObserver().hostWindowVisibility(View.GONE);
+                requestLayout();
+            }
     }
     /** Shows a removed activity's last content while it animates away. */
     public void leave(View v, android.view.animation.Animation a, boolean above) {
-        remove(v);
+        hide(v);
         int at = 0;
         for (int i = 0; i < layers.size(); i++) if (layers.get(i).activity != null) at = above ? i + 1 : i;
         ghost(v, a, at, 0, 0);
@@ -149,6 +165,7 @@ public final class Screen {
     public void addOverlay(View v) { Layer l = new Layer(); l.view = v; l.toast = true; add(l); }
     public boolean has(View v) { return layers.stream().anyMatch(l -> l.view == v && !l.ghost); }
     public void remove(View v) {
+        if (parked.removeIf(l -> l.view == v)) v.dispatchDetachedFromWindow();
         for (Layer l : new ArrayList<>(layers))
             if (l.view == v && !l.ghost) {
                 layers.remove(l);
