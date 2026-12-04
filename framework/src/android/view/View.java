@@ -230,6 +230,8 @@ public class View implements Drawable.Callback, KeyEvent.Callback {
     public void setPivotY(float v) { pivotY = v; }
     public float getElevation() { return elevation; }
     public void setElevation(float e) { elevation = e; }
+    /** Effects are not drawn yet; see RenderEffect. */
+    public void setRenderEffect(android.graphics.RenderEffect e) {}
     public void setTranslationZ(float z) {}
     public float getX() { return left + tx; }
     public float getY() { return top + ty; }
