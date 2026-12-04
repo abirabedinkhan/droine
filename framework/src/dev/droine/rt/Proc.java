@@ -24,7 +24,8 @@ public final class Proc {
             case "/proc/version" -> "Linux version 6.1.0 (droine@localhost) (clang) #1 SMP PREEMPT\n";
             case "/proc/self/cmdline" -> System.getProperty("droine.package", "app") + "\0";
             case "/proc/self/comm" -> name() + "\n";
-            case "/proc/self/maps", "/proc/self/smaps", "/proc/self/mounts", "/proc/mounts" -> "";
+            case "/proc/self/smaps" -> smaps();
+            case "/proc/self/maps", "/proc/self/mounts", "/proc/mounts" -> "";
             case "/proc/self/status" -> status();
             case "/proc/self/stat" -> android.os.Process.myPid() + " (" + name() + ") R 1 0 0 0 -1 4194624 0 0 0 0 " + (long) (uptime() * 100) + " 0 0 0 20 0 " + Thread.activeCount() + " 0 0 " + used() + " " + used() / 4096 + "\n";
             case "/proc/self/statm" -> used() / 4096 + " " + used() / 4096 + " 0 0 0 " + used() / 4096 + " 0\n";
@@ -35,6 +36,18 @@ public final class Proc {
             case "/sys/devices/system/cpu/kernel_max" -> (cpus - 1) + "\n";
             default -> cpuFile(p, cpus);
         };
+    }
+
+    /** A minimal smaps. Apps read it to learn the page size (the {@code KernelPageSize} field);
+     *  the Windows host, like arm64 Android, uses 4 kB pages. One mapping is enough for that. */
+    private static String smaps() {
+        return "12c00000-12c01000 rw-p 00000000 00:00 0 \n"
+            + "Size:                  4 kB\n"
+            + "KernelPageSize:        4 kB\n"
+            + "MMUPageSize:           4 kB\n"
+            + "Rss:                   4 kB\n"
+            + "Pss:                   4 kB\n"
+            + "VmFlags: rd wr mr mw me ac\n";
     }
 
     private static String name() {
