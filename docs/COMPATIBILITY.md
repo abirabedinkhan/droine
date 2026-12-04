@@ -34,7 +34,8 @@
 | IME | Partial | Committed text; no composition preview |
 | Animators, `ViewPropertyAnimator`, `Choreographer` | Partial | 60 Hz timer; no AnimatorSet |
 | `android.database.sqlite` | Partial | Bundled SQLite, one connection per database, cursors read in full |
-| WebView, media, camera, sensors, location | Missing | |
+| `android.hardware.Camera`, `camera2`, `ImageReader`, `CamcorderProfile` | Partial | The computer's camera, as a phone's front camera and (camera2) a back one that share the device; YUV, JPEG and surface outputs at up to 1080p and 30 frames a second; fixed focus, automatic exposure; no flash, zoom, face detection, reprocessing or extensions |
+| WebView, media, sensors, location | Missing | |
 | `com.google.android.gms` | Missing | The stub package from the brief is not written |
 | JNI, NDK libc/libm/libdl/liblog, AAsset | Partial | arm64-v8a, armeabi-v7a and armeabi; the build report lists missing native functions |
 | OpenGL ES, EGL, Vulkan, OpenSL ES, AAudio, NDK media, ANativeWindow, bitmaps | Missing | |

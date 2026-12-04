@@ -70,6 +70,7 @@ final class ContextImpl extends Context {
             case "vibrator": return VIBRATOR.getDefaultVibrator();
             case "vibrator_manager": return VIBRATOR;
             case "captioning": return new android.view.accessibility.CaptioningManager(this);
+            case "camera": return new android.hardware.camera2.CameraManager();
             default: return generated(n);
         }
     }
