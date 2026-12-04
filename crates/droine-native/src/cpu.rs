@@ -105,7 +105,8 @@ pub(crate) fn watch(a: u64, len: u64, v: u64, how: &str, pc: u64, lr: u64) {
         }
     }
     let mods = crate::elf::modules();
-    let Some(m) = mods.iter().find(|m| m.name.contains("supercell")) else {
+    let want = std::env::var("DROINE_WATCH_MODULE").unwrap_or_else(|_| "supercell".into());
+    let Some(m) = mods.iter().find(|m| m.name.contains(&want)) else {
         return;
     };
     let hit = |at: u64| a < at + 8 && a + len > at;
@@ -608,14 +609,7 @@ impl Cpu {
             None => unsafe { rd(pc) },
         };
         self.pc = pc.wrapping_add(4);
-        let r = match w >> 25 & 15 {
-            8 | 9 => self.dp_imm(w, pc),
-            10 | 11 => self.branch(w, pc),
-            4 | 6 | 12 | 14 => self.mem(w, pc),
-            5 | 13 => self.dp_reg(w),
-            7 | 15 => simd::exec(self, w),
-            _ => Err(Trap::Undefined(w, pc)),
-        };
+        let r = self.exec(w, pc);
         match r {
             // Report faults at the faulting instruction.
             Err(Trap::Undefined(w, _)) => Err(Trap::Undefined(w, pc)),
@@ -748,7 +742,7 @@ impl Cpu {
                 }
                 2 if w & 0x800 != 0 => self.pc = self.x[30],
                 2 => self.pc = to,
-                _ => return Err(Trap::Undefined(w, pc)),
+                _ => return self.undefined(w, pc),
             }
         } else if w & 0xffc0_0000 == 0xd500_0000 {
             self.system(w)?;
@@ -769,9 +763,45 @@ impl Cpu {
                 crate::bridge::place(pc)
             )));
         } else {
-            return Err(Trap::Undefined(w, pc));
+            return self.undefined(w, pc);
         }
         Ok(())
+    }
+
+    /// A genuinely unallocated encoding that no decoder matched: as the kernel does for an
+    /// illegal instruction, deliver SIGILL to the guest if it installed a handler (crash
+    /// reporters such as Breakpad poison a function's first word and catch the SIGILL to record
+    /// and recover); otherwise report it, so a decoder gap for a real instruction stays loud.
+    /// Decodes and runs one instruction word at `pc`; `self.pc` is already `pc + 4`.
+    fn exec(&mut self, w: u32, pc: u64) -> R {
+        match w >> 25 & 15 {
+            8 | 9 => self.dp_imm(w, pc),
+            10 | 11 => self.branch(w, pc),
+            4 | 6 | 12 | 14 => self.mem(w, pc),
+            5 | 13 => self.dp_reg(w),
+            7 | 15 => simd::exec(self, w),
+            _ => self.undefined(w, pc),
+        }
+    }
+
+    /// A word no decoder matched. A crash reporter may have poisoned a function's first
+    /// instruction in memory with an illegal word (Breakpad writes `0xf4ccffcc`) and rely on a
+    /// SIGILL handler to record the call, unpoison and resume — a handshake Droine does not run.
+    /// The file still holds the original instruction, so if memory was patched (the file differs)
+    /// run the original and carry on, as Droine already does for a broken patch on a libc stub.
+    /// Otherwise it is genuinely illegal: SIGILL to the guest if it has a handler, else report it,
+    /// so a decoder gap for a real instruction stays loud.
+    fn undefined(&mut self, w: u32, pc: u64) -> R {
+        if let Some(o) = crate::elf::original_code(pc) {
+            if o != w {
+                return self.exec(o, pc);
+            }
+        }
+        if self.illegal_signal(pc) {
+            Ok(())
+        } else {
+            Err(Trap::Undefined(w, pc))
+        }
     }
 
     fn system(&mut self, w: u32) -> R {

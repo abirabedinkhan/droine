@@ -15,6 +15,8 @@ use std::sync::Mutex;
 const SA_SIGINFO: u64 = 4;
 /// `si_code` of a `brk`.
 const TRAP_BRKPT: u32 = 1;
+const SIGILL: u64 = 4;
+const ILL_ILLOPC: u32 = 1;
 const SIGTRAP: u64 = 5;
 const SIGNALS: usize = 65;
 
@@ -127,6 +129,13 @@ impl Cpu {
     /// `brk`: SIGTRAP to the guest's handler if it has one.
     pub fn trap_signal(&mut self, at: u64) -> bool {
         self.raise_signal(SIGTRAP, TRAP_BRKPT, at)
+    }
+
+    /// An undefined instruction: SIGILL to the guest's handler if it has one, as the kernel does.
+    /// Crash reporters (Breakpad) poison a function's first instruction with an illegal word and a
+    /// SIGILL handler that records the call and recovers; without this they would abort Droine.
+    pub fn illegal_signal(&mut self, at: u64) -> bool {
+        self.raise_signal(SIGILL, ILL_ILLOPC, at)
     }
 }
 

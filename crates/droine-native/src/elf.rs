@@ -105,6 +105,21 @@ pub fn module_at(a: u64) -> Option<Arc<Module>> {
         .cloned()
 }
 
+/// The instruction word a module's file holds at a runtime code address, for recovering the
+/// original when a crash reporter has patched the code in memory. `None` if the address is not in
+/// a loaded module or its file cannot be read there. Code sits in the first segment, where the
+/// file offset equals the virtual address, so the module base maps it back.
+pub fn original_code(addr: u64) -> Option<u32> {
+    use std::io::{Read, Seek, SeekFrom};
+    let m = module_at(addr)?;
+    let off = addr.checked_sub(m.base)?;
+    let mut f = std::fs::File::open(in_dir(&m.name)).ok()?;
+    f.seek(SeekFrom::Start(off)).ok()?;
+    let mut b = [0u8; 4];
+    f.read_exact(&mut b).ok()?;
+    Some(u32::from_le_bytes(b))
+}
+
 /// Path of a file in the library directory.
 pub fn in_dir(n: &str) -> PathBuf {
     let l = lock();
