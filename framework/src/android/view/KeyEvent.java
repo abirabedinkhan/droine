@@ -21,7 +21,9 @@ public class KeyEvent extends InputEvent implements Parcelable {
         FLAG_VIRTUAL_HARD_KEY = 64, FLAG_LONG_PRESS = 128, FLAG_CANCELED_LONG_PRESS = 256, FLAG_TRACKING = 512, FLAG_FALLBACK = 1024;
     private static final int MODIFIERS = META_SHIFT_MASK | META_ALT_MASK | META_CTRL_MASK | META_META_MASK | META_SYM_ON | META_FUNCTION_ON;
 
-    private final int action, code, meta, repeat, deviceId, scanCode, flags, source;
+    private final int action, code, meta, repeat, deviceId, scanCode, source;
+    /** As AOSP names it: KeyEvent.DispatcherState, copied from AOSP, sets tracking flags. */
+    int mFlags;
     private final long downTime;
     private final String characters;
 
@@ -33,9 +35,9 @@ public class KeyEvent extends InputEvent implements Parcelable {
     public KeyEvent(long down, long t, int a, int c, int repeat, int m, int dev, int scan, int f) { this(down, t, a, c, repeat, m, dev, scan, f, 0x101, null); }
     public KeyEvent(long down, long t, int a, int c, int repeat, int m, int dev, int scan, int f, int src) { this(down, t, a, c, repeat, m, dev, scan, f, src, null); }
     public KeyEvent(long t, String chars, int dev, int f) { this(t, t, ACTION_MULTIPLE, KEYCODE_UNKNOWN, 0, 0, dev, 0, f, 0x101, chars); }
-    public KeyEvent(KeyEvent o) { this(o.downTime, o.time, o.action, o.code, o.repeat, o.meta, o.deviceId, o.scanCode, o.flags, o.source, o.characters); }
+    public KeyEvent(KeyEvent o) { this(o.downTime, o.time, o.action, o.code, o.repeat, o.meta, o.deviceId, o.scanCode, o.mFlags, o.source, o.characters); }
     private KeyEvent(long down, long t, int a, int c, int repeat, int m, int dev, int scan, int f, int src, String chars) {
-        downTime = down; time = t; action = a; code = c; this.repeat = repeat; meta = m; deviceId = dev; scanCode = scan; flags = f; source = src; characters = chars;
+        downTime = down; time = t; action = a; code = c; this.repeat = repeat; meta = m; deviceId = dev; scanCode = scan; mFlags = f; source = src; characters = chars;
     }
 
     public final int getAction() { return action; }
@@ -45,14 +47,14 @@ public class KeyEvent extends InputEvent implements Parcelable {
     public final int getRepeatCount() { return repeat; }
     public final long getDownTime() { return downTime; }
     public final int getScanCode() { return scanCode; }
-    public final int getFlags() { return flags; }
+    public final int getFlags() { return mFlags; }
     public final String getCharacters() { return characters; }
     @Override public int getDeviceId() { return deviceId; }
     @Override public int getSource() { return source; }
     public final KeyCharacterMap getKeyCharacterMap() { return KeyCharacterMap.load(deviceId); }
-    public final boolean isCanceled() { return (flags & FLAG_CANCELED) != 0; }
-    public final boolean isLongPress() { return (flags & FLAG_LONG_PRESS) != 0; }
-    public final boolean isTracking() { return (flags & FLAG_TRACKING) != 0; }
+    public final boolean isCanceled() { return (mFlags & FLAG_CANCELED) != 0; }
+    public final boolean isLongPress() { return (mFlags & FLAG_LONG_PRESS) != 0; }
+    public final boolean isTracking() { return (mFlags & FLAG_TRACKING) != 0; }
     public final void startTracking() {}
     public final boolean isSystem() { return isSystemKey(code); }
     public final boolean isCtrlPressed() { return (meta & META_CTRL_ON) != 0; }
@@ -82,9 +84,9 @@ public class KeyEvent extends InputEvent implements Parcelable {
         };
     }
 
-    public static KeyEvent changeAction(KeyEvent e, int a) { return new KeyEvent(e.downTime, e.time, a, e.code, e.repeat, e.meta, e.deviceId, e.scanCode, e.flags, e.source, e.characters); }
+    public static KeyEvent changeAction(KeyEvent e, int a) { return new KeyEvent(e.downTime, e.time, a, e.code, e.repeat, e.meta, e.deviceId, e.scanCode, e.mFlags, e.source, e.characters); }
     public static KeyEvent changeFlags(KeyEvent e, int f) { return new KeyEvent(e.downTime, e.time, e.action, e.code, e.repeat, e.meta, e.deviceId, e.scanCode, f, e.source, e.characters); }
-    public static KeyEvent changeTimeRepeat(KeyEvent e, long t, int r) { return new KeyEvent(e.downTime, t, e.action, e.code, r, e.meta, e.deviceId, e.scanCode, e.flags, e.source, e.characters); }
+    public static KeyEvent changeTimeRepeat(KeyEvent e, long t, int r) { return new KeyEvent(e.downTime, t, e.action, e.code, r, e.meta, e.deviceId, e.scanCode, e.mFlags, e.source, e.characters); }
     public static KeyEvent changeTimeRepeat(KeyEvent e, long t, int r, int f) { return new KeyEvent(e.downTime, t, e.action, e.code, r, e.meta, e.deviceId, e.scanCode, f, e.source, e.characters); }
     public static int getMaxKeyCode() { return 316; }
     public static int getDeadChar(int accent, int c) { return 0; }
@@ -107,7 +109,7 @@ public class KeyEvent extends InputEvent implements Parcelable {
     @Override public String toString() { return "KeyEvent { action=" + (action == ACTION_DOWN ? "ACTION_DOWN" : action == ACTION_UP ? "ACTION_UP" : "ACTION_MULTIPLE") + ", keyCode=" + keyCodeToString(code) + ", metaState=" + meta + ", repeatCount=" + repeat + " }"; }
     public int describeContents() { return 0; }
     public void writeToParcel(Parcel p, int f) {
-        p.writeInt(2); p.writeInt(deviceId); p.writeInt(source); p.writeInt(action); p.writeInt(code); p.writeInt(repeat); p.writeInt(meta); p.writeInt(scanCode); p.writeInt(flags);
+        p.writeInt(2); p.writeInt(deviceId); p.writeInt(source); p.writeInt(action); p.writeInt(code); p.writeInt(repeat); p.writeInt(meta); p.writeInt(scanCode); p.writeInt(mFlags);
         p.writeLong(downTime); p.writeLong(time); p.writeString(characters);
     }
     public static final Parcelable.Creator<KeyEvent> CREATOR = new Parcelable.Creator<>() {

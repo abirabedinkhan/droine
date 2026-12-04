@@ -8,6 +8,10 @@ public abstract class AbsSeekBar extends ProgressBar {
     private Drawable thumb, tick;
     private int offset, step = 1;
     private boolean split;
+    /** As AOSP names them: RatingBar, copied from AOSP, uses them directly. */
+    boolean mIsUserSeekable = true;
+    float mTouchProgressOffset;
+    int mSampleWidth;
     public AbsSeekBar(Context c) { super(c); }
     public AbsSeekBar(Context c, AttributeSet a) { super(c, a); }
     public AbsSeekBar(Context c, AttributeSet a, int d) { super(c, a); }

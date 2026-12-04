@@ -16,10 +16,21 @@ public class FrameLayout extends ViewGroup {
         public LayoutParams(ViewGroup.LayoutParams p) { super(p); if (p instanceof LayoutParams f) gravity = f.gravity; }
         public LayoutParams(Context c, AttributeSet a) { super(c, a); gravity = c.obtainStyledAttributes(a, LG).getInt(0, -1); }
     }
+    /** As AOSP names it: subclasses such as ViewAnimator set it directly. */
+    boolean mMeasureAllChildren;
+    /** Gone children count towards the size too, as for ViewAnimator's pages. */
+    public void setMeasureAllChildren(boolean b) { mMeasureAllChildren = b; }
+    public boolean getMeasureAllChildren() { return mMeasureAllChildren; }
+    @Deprecated public boolean getConsiderGoneChildrenWhenMeasuring() { return mMeasureAllChildren; }
     public FrameLayout(Context c) { super(c); }
     public FrameLayout(Context c, AttributeSet a, int d, int r) { this(c, a, d); }
-    public FrameLayout(Context c, AttributeSet a) { super(c, a); }
-    public FrameLayout(Context c, AttributeSet a, int d) { super(c, a, d); }
+    public FrameLayout(Context c, AttributeSet a) { this(c, a, 0); }
+    public FrameLayout(Context c, AttributeSet a, int d) {
+        super(c, a, d);
+        TypedArray t = c.obtainStyledAttributes(a, new int[] {android.R.attr.measureAllChildren}, d, 0);
+        mMeasureAllChildren = t.getBoolean(0, false);
+        t.recycle();
+    }
     @Override protected LayoutParams generateDefaultLayoutParams() { return new LayoutParams(-1, -1); }
     @Override public LayoutParams generateLayoutParams(AttributeSet a) { return new LayoutParams(getContext(), a); }
     @Override protected LayoutParams generateLayoutParams(ViewGroup.LayoutParams p) { return new LayoutParams(p); }
@@ -28,7 +39,7 @@ public class FrameLayout extends ViewGroup {
         int mw = 0, mh = 0;
         for (int i = 0; i < getChildCount(); i++) {
             View v = getChildAt(i);
-            if (v.getVisibility() == GONE) continue;
+            if (v.getVisibility() == GONE && !mMeasureAllChildren) continue;
             measureChildWithMargins(v, w, 0, h, 0);
             LayoutParams p = (LayoutParams) v.getLayoutParams();
             mw = Math.max(mw, v.getMeasuredWidth() + p.leftMargin + p.rightMargin);
