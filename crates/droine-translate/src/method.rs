@@ -1533,6 +1533,25 @@ impl Gen<'_, '_> {
                     "(Ljava/io/File;Ljava/lang/String;)V",
                 ],
             ),
+            // An app may open its own APK (the installed-looking sourceDir) as a zip or jar; these
+            // host-JVM classes would open the raw Android path, so map it like the File classes.
+            "java/util/zip/ZipFile" => (
+                Some("dev/droine/rt/AndroidZipFile"),
+                &[
+                    "(Ljava/lang/String;)V",
+                    "(Ljava/io/File;)V",
+                    "(Ljava/io/File;I)V",
+                ],
+            ),
+            "java/util/jar/JarFile" => (
+                Some("dev/droine/rt/AndroidJarFile"),
+                &[
+                    "(Ljava/lang/String;)V",
+                    "(Ljava/lang/String;Z)V",
+                    "(Ljava/io/File;)V",
+                    "(Ljava/io/File;Z)V",
+                ],
+            ),
             _ => (None, &[]),
         };
         let swap = by.is_some()
