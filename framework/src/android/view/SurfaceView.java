@@ -15,6 +15,14 @@ import java.util.ArrayList;
 public class SurfaceView extends View {
     private final ArrayList<SurfaceHolder.Callback> callbacks = new ArrayList<>();
     private final Handler main = new Handler(Looper.getMainLooper());
+    /**
+     * As on Android, the surface follows the view in the pre-draw of the next frame, after layout:
+     * an app that is attached again gets to set itself up before surfaceCreated.
+     */
+    private final ViewTreeObserver.OnPreDrawListener preDraw = () -> {
+        if (this.waiting) { this.waiting = false; update(); }
+        return true;
+    };
     private SurfaceTexture texture;
     private Surface surface = new Surface((dev.droine.host.Gl.Sink) null);
     private Bitmap picture;
@@ -46,7 +54,7 @@ public class SurfaceView extends View {
     private void ask() {
         if (waiting) return;
         waiting = true;
-        main.post(() -> { waiting = false; update(); });
+        postInvalidate();
     }
     private void update() {
         boolean want = isAttachedToWindow() && getVisibility() == VISIBLE && getWidth() > 0 && getHeight() > 0;
@@ -75,10 +83,14 @@ public class SurfaceView extends View {
         t.release();
         picture = null;
     }
-    @Override protected void onAttachedToWindow() { super.onAttachedToWindow(); ask(); }
+    @Override protected void onAttachedToWindow() { super.onAttachedToWindow(); getViewTreeObserver().addOnPreDrawListener(preDraw); ask(); }
     @Override protected void onSizeChanged(int w, int h, int ow, int oh) { super.onSizeChanged(w, h, ow, oh); ask(); }
-    @Override public void setVisibility(int v) { super.setVisibility(v); ask(); }
-    @Override protected void onDetachedFromWindow() { super.onDetachedFromWindow(); end(); }
+    @Override public void setVisibility(int v) {
+        super.setVisibility(v);
+        // Hiding destroys the surface at once, as on Android; showing waits for the next frame.
+        if (v != VISIBLE && Looper.myLooper() == Looper.getMainLooper()) update(); else ask();
+    }
+    @Override protected void onDetachedFromWindow() { getViewTreeObserver().removeOnPreDrawListener(preDraw); waiting = false; super.onDetachedFromWindow(); end(); }
     @Override protected void onDraw(Canvas c) {
         super.onDraw(c);
         if (texture != null) {
