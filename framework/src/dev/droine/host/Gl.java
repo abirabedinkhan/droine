@@ -32,8 +32,11 @@ public final class Gl {
         private int color, depth, made;
         public long time;
         public boolean dead;
+        /** How native EGL names this surface. */
+        final long id = 0x6a_0000_0000L + IDS.incrementAndGet();
         public Surf(Sink s, int w, int h) { sink = s; this.w = Math.max(1, w); this.h = Math.max(1, h); }
     }
+    private static final java.util.concurrent.atomic.AtomicLong IDS = new java.util.concurrent.atomic.AtomicLong();
     private static final class Cur { Ctx ctx; Surf draw; Map<Integer, ByteBuffer> kept = new HashMap<>(); }
     private static final ThreadLocal<Cur> CUR = ThreadLocal.withInitial(Cur::new);
     private static final ConcurrentHashMap<String, Long> FN = new ConcurrentHashMap<>();
@@ -76,7 +79,13 @@ public final class Gl {
             call("glViewport", 0, 0, 0, s.w, s.h);
             call("glScissor", 0, 0, 0, s.w, s.h);
         }
+        if (fresh) tell(t);
         return true;
+    }
+    /** Native code on this thread shares the context, and asks native EGL what is current. */
+    private static void tell(Cur t) {
+        Surf s = t.draw;
+        dev.droine.rt.NativeBridge.glCurrent(t.ctx == null ? 0 : t.ctx.h, s == null ? 0 : s.id, s == null ? 0 : framebuffer(0), s == null ? 0 : s.w, s == null ? 0 : s.h);
     }
     private static boolean resize(Surf s) {
         int w = s.sink.width(), h = s.sink.height();
@@ -120,7 +129,7 @@ public final class Gl {
         s.sink.frame(px, s.w, s.h, s.time != 0 ? s.time : System.nanoTime());
         s.time = 0;
         boolean again = bound == f || bound == 0;
-        if (resize(s)) f = framebuffer(0);
+        if (resize(s)) { f = framebuffer(0); tell(t); }
         call("glBindFramebuffer", 0, 0x8D40, again ? f : bound);
         return true;
     }

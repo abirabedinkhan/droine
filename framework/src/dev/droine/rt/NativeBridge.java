@@ -16,6 +16,9 @@ public final class NativeBridge {
     private static native int readFd0(int fd, byte[] b, int off, int len);
     private static native int writeFd0(int fd, byte[] b, int off, int len);
     private static native void closeFd0(int fd);
+    private static native void glCurrent0(long ctx, long surface, int fbo, int w, int h);
+    /** Tells native EGL what Java's EGL14 made current on this thread (ctx 0 for nothing). */
+    public static void glCurrent(long ctx, long surface, int fbo, int w, int h) { glCurrent0(ctx, surface, fbo, w, h); }
     /** Reads from a descriptor that native code made: the count, -1 at the end, or minus an errno. */
     public static int readFd(int fd, byte[] b, int off, int len) { return loaded ? readFd0(fd, b, off, len) : -9; }
     /** Writes to a descriptor that native code made: the count or minus an errno. */

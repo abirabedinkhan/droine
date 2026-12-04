@@ -101,8 +101,16 @@ framebuffer and posts it to the app's `Surface` the way `ANativeWindow_unlockAnd
 integer entry points are forwarded generically; the float-argument ones
 (`glUniform*f`, `glClearColor`, `glVertexAttrib*f`, …) carry an argument-shape string so their
 floats land in the right host registers. `eglGetProcAddress` resolves any entry point Droine
-provides. Covered: EGL 1.4/1.5 for window and pbuffer surfaces, and the OpenGL ES 2 and 3 core
-functions; not covered: EGLImage/`AHardwareBuffer` sharing, external textures, and GL calls whose
+provides. Framebuffer 0 stands for the current surface's framebuffer in `glBindFramebuffer` and
+in binding queries. Native and Java EGL share a thread's context, as they are one EGL on Android:
+when Java's `EGL14` makes a context current, `dev.droine.host.Gl` tells `gl::java_current`, so
+native `eglGetCurrentContext`/`eglGetCurrentSurface`/`eglQuerySurface` see it, native
+`eglMakeCurrent` with the same context and surface succeeds, and native code draws into the Java
+surface's framebuffer (Instagram's camera wraps the current Java context this way). External
+textures (`GL_TEXTURE_EXTERNAL_OES`, `samplerExternalOES`) are plain 2D textures, as on the Java
+side, so `SurfaceTexture` frames reach native shaders. Covered: EGL 1.4/1.5 for window and pbuffer
+surfaces, and the OpenGL ES 2 and 3 core functions; not covered: EGLImage/`AHardwareBuffer`
+sharing, binding a Java surface other than the current one from native code, and GL calls whose
 floats fall outside the shapes `gl::forward_shaped` lists.
 
 ## Signals

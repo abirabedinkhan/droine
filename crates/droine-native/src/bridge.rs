@@ -28,6 +28,7 @@ pub fn register(env: &mut JNIEnv) -> jni::errors::Result<()> {
             find as *mut c_void,
         ),
         m("pollLooper0", "()I", poll_looper as *mut c_void),
+        m("glCurrent0", "(JJIII)V", gl_current as *mut c_void),
         m("readFd0", "(I[BII)I", read_fd as *mut c_void),
         m("writeFd0", "(I[BII)I", write_fd as *mut c_void),
         m("closeFd0", "(I)V", close_fd as *mut c_void),
@@ -40,6 +41,19 @@ pub fn register(env: &mut JNIEnv) -> jni::errors::Result<()> {
     ];
     let c = env.find_class("dev/droine/rt/NativeBridge")?;
     env.register_native_methods(c, &list)
+}
+
+/// Java's EGL14 made a context current on this thread; native EGL queries see it.
+extern "system" fn gl_current(
+    _: JNIEnv,
+    _: JClass,
+    ctx: jlong,
+    surface: jlong,
+    fbo: jint,
+    w: jint,
+    h: jint,
+) {
+    crate::gl::java_current(ctx, surface as u64, fbo as u32, w, h);
 }
 
 fn text(env: &mut JNIEnv, s: &JString) -> String {

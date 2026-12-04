@@ -325,7 +325,50 @@ struct State {
     next_surface: u64,
     /// Per host thread: the current context and draw surface.
     current: HashMap<u64, (i64, u64)>,
+    /// Per host thread: what Java's EGL14 made current there, when native EGL did not.
+    java: HashMap<u64, JavaCurrent>,
     error: i32,
+}
+/// A context and surface made current through Java (`dev.droine.host.Gl`).
+#[derive(Clone, Copy)]
+struct JavaCurrent {
+    ctx: i64,
+    surface: u64,
+    fbo: u32,
+    w: i32,
+    h: i32,
+}
+
+/// Java's EGL14 made `ctx` current on this thread with `surface` (0 for none), drawn through
+/// framebuffer `fbo`. Native code shares the thread's context, so its EGL queries answer with
+/// these, as they do on Android where both are the same EGL.
+pub fn java_current(ctx: i64, surface: u64, fbo: u32, w: i32, h: i32) {
+    let mut s = state();
+    let t = thread();
+    if ctx == 0 {
+        s.java.remove(&t);
+        return;
+    }
+    s.current.remove(&t);
+    s.java.insert(
+        t,
+        JavaCurrent {
+            ctx,
+            surface,
+            fbo,
+            w,
+            h,
+        },
+    );
+}
+/// The context and draw surface current on this thread, made by native or Java EGL.
+fn current() -> Option<(i64, u64)> {
+    let s = state();
+    let t = thread();
+    s.current
+        .get(&t)
+        .copied()
+        .or_else(|| s.java.get(&t).map(|j| (j.ctx, j.surface)))
 }
 fn state() -> std::sync::MutexGuard<'static, State> {
     static S: OnceLock<Mutex<State>> = OnceLock::new();
@@ -413,6 +456,10 @@ fn egl_create_context(c: &mut Cpu) -> R {
 fn egl_destroy_context(c: &mut Cpu) -> R {
     let h = c.x[1] as i64;
     let mut s = state();
+    // Contexts of Java's EGL14 belong to it.
+    if !s.contexts.contains(&h) {
+        return ret(c, TRUE);
+    }
     s.contexts.retain(|x| *x != h);
     if !s.current.values().any(|(ctx, _)| *ctx == h) {
         drop(s);
@@ -678,6 +725,23 @@ unsafe fn build_fbo(w: i32, h: i32) -> u32 {
 
 fn egl_make_current(c: &mut Cpu) -> R {
     let (draw, ctx) = (c.x[1], c.x[3] as i64);
+    let java = state().java.get(&thread()).copied();
+    if let Some(j) = java {
+        // Java's context stays Java's: what it made current is kept, and other Java surfaces
+        // cannot be bound from here.
+        if ctx == 0 || ctx == j.ctx && (draw == j.surface || draw == NO_SURFACE) {
+            return ret(c, TRUE);
+        }
+        if ctx == j.ctx {
+            crate::libc::rt_log(
+                3,
+                "droine-native",
+                "eglMakeCurrent: a Java EGL14 surface other than the current one is not supported",
+            );
+            state().error = 0x3009; // EGL_BAD_MATCH
+            return ret(c, FALSE);
+        }
+    }
     if ctx == 0 {
         host::make_current(0);
         state().current.remove(&thread());
@@ -687,7 +751,11 @@ fn egl_make_current(c: &mut Cpu) -> R {
         state().error = 0x3002; // EGL_BAD_ACCESS
         return ret(c, FALSE);
     }
-    state().current.insert(thread(), (ctx, draw));
+    {
+        let mut s = state();
+        s.java.remove(&thread());
+        s.current.insert(thread(), (ctx, draw));
+    }
     // Bind the surface's framebuffer and set the viewport to its size.
     if draw != NO_SURFACE {
         let fbo = surface_fbo(draw, ctx);
@@ -717,6 +785,15 @@ fn egl_swap_buffers(c: &mut Cpu) -> R {
     let (window, w, h, fbo) = {
         let s = state();
         let Some(surf) = s.surfaces.get(&id) else {
+            if s.java.values().any(|j| j.surface == id) {
+                drop(s);
+                crate::libc::rt_log(
+                    3,
+                    "droine-native",
+                    "eglSwapBuffers on a Java EGL14 surface is not supported; Java swaps it",
+                );
+                return ret(c, TRUE);
+            }
             return ret(c, FALSE);
         };
         if surf.pbuffer || surf.window == 0 {
@@ -779,12 +856,20 @@ fn present(window: u64, w: i32, h: i32, fbo: u32) {
 fn egl_query_surface(c: &mut Cpu) -> R {
     let (id, attr, out) = (c.x[1], c.x[2] as i32, c.x[3]);
     let s = state();
-    let Some(surf) = s.surfaces.get(&id) else {
-        return ret(c, FALSE);
+    let size = match s.surfaces.get(&id) {
+        Some(surf) => (surf.w, surf.h),
+        None => match s
+            .java
+            .values()
+            .find(|j| j.surface == id && id != NO_SURFACE)
+        {
+            Some(j) => (j.w, j.h),
+            None => return ret(c, FALSE),
+        },
     };
     let v = match attr {
-        0x3057 => surf.w, // WIDTH
-        0x3056 => surf.h, // HEIGHT
+        0x3057 => size.0, // WIDTH
+        0x3056 => size.1, // HEIGHT
         _ => 0,
     };
     put_i32(out, v);
@@ -807,18 +892,149 @@ fn egl_get_proc_address(c: &mut Cpu) -> R {
     ret(c, crate::libc::raw_symbol(&name).unwrap_or(0))
 }
 fn egl_get_current_context(c: &mut Cpu) -> R {
-    ret(
-        c,
-        state()
-            .current
-            .get(&thread())
-            .map(|x| x.0 as u64)
-            .unwrap_or(0),
-    )
+    ret(c, current().map(|x| x.0 as u64).unwrap_or(0))
 }
 fn egl_get_current_surface(c: &mut Cpu) -> R {
-    ret(c, state().current.get(&thread()).map(|x| x.1).unwrap_or(0))
+    ret(c, current().map(|x| x.1).unwrap_or(0))
 }
+
+/// The framebuffer that stands for number 0: the current surface's.
+fn default_fbo() -> u32 {
+    let (ctx, draw, java) = {
+        let s = state();
+        let t = thread();
+        match (s.current.get(&t), s.java.get(&t)) {
+            (Some(&(ctx, draw)), _) => (ctx, draw, None),
+            (None, Some(j)) => (j.ctx, j.surface, Some(j.fbo)),
+            (None, None) => return 0,
+        }
+    };
+    match java {
+        Some(fbo) => fbo,
+        None if draw != NO_SURFACE => surface_fbo(draw, ctx),
+        None => 0,
+    }
+}
+fn gl_bind_framebuffer(c: &mut Cpu) -> R {
+    if c.x[1] == 0 {
+        c.x[1] = default_fbo() as u64;
+    }
+    forward_int(c, "glBindFramebuffer")
+}
+/// Queries of the bound framebuffer answer 0 for the surface's, as on Android.
+fn gl_get_integerv(c: &mut Cpu) -> R {
+    let (what, out) = (c.x[0] as u32, c.x[1]);
+    forward_int(c, "glGetIntegerv")?;
+    // FRAMEBUFFER_BINDING (draw) and READ_FRAMEBUFFER_BINDING.
+    if (what == 0x8ca6 || what == 0x8caa) && out != 0 {
+        let fbo = default_fbo();
+        if fbo != 0 && read::<u32>(out) == fbo {
+            write(out, &0u32.to_le_bytes());
+        }
+    }
+    Ok(())
+}
+/// Android's external textures (camera and video frames) are ordinary 2D textures here, as on the
+/// Java side: `SurfaceTexture` fills them with `glTexImage2D`.
+const GL_TEXTURE_EXTERNAL_OES: u64 = 0x8d65;
+fn plain_target(c: &mut Cpu, name: &str) -> R {
+    if c.x[0] == GL_TEXTURE_EXTERNAL_OES {
+        c.x[0] = GL_TEXTURE_2D;
+    }
+    forward_int(c, name)
+}
+fn gl_bind_texture(c: &mut Cpu) -> R {
+    plain_target(c, "glBindTexture")
+}
+fn gl_tex_parameteri(c: &mut Cpu) -> R {
+    plain_target(c, "glTexParameteri")
+}
+fn gl_tex_parameteriv(c: &mut Cpu) -> R {
+    plain_target(c, "glTexParameteriv")
+}
+fn gl_tex_parameterfv(c: &mut Cpu) -> R {
+    plain_target(c, "glTexParameterfv")
+}
+fn gl_get_tex_parameteriv(c: &mut Cpu) -> R {
+    plain_target(c, "glGetTexParameteriv")
+}
+fn gl_get_tex_parameterfv(c: &mut Cpu) -> R {
+    plain_target(c, "glGetTexParameterfv")
+}
+fn gl_tex_parameterf(c: &mut Cpu) -> R {
+    if c.x[0] == GL_TEXTURE_EXTERNAL_OES {
+        c.x[0] = GL_TEXTURE_2D;
+    }
+    forward_shaped(c, "glTexParameterf", "iif")
+}
+/// glShaderSource with external samplers made plain ones, as the Java side does.
+fn gl_shader_source(c: &mut Cpu) -> R {
+    let (shader, count, strings, lengths) = (c.x[0], c.x[1] as i32, c.x[2], c.x[3]);
+    let mut src = String::new();
+    for i in 0..count.max(0) as u64 {
+        let p: u64 = read(strings + 8 * i);
+        let n: i32 = if lengths == 0 {
+            -1
+        } else {
+            read(lengths + 4 * i)
+        };
+        if p == 0 {
+            continue;
+        }
+        if n < 0 {
+            src.push_str(&crate::rt::cstr(p));
+        } else {
+            let mut b = vec![0u8; n as usize];
+            for (k, x) in b.iter_mut().enumerate() {
+                *x = read(p + k as u64);
+            }
+            src.push_str(&String::from_utf8_lossy(&b));
+        }
+    }
+    if !src.contains("samplerExternalOES") && !src.contains("OES_EGL_image") {
+        return forward_int(c, "glShaderSource");
+    }
+    let f = gl_addr("glShaderSource");
+    let Ok(text) = std::ffi::CString::new(plain_samplers(&src)) else {
+        return ret(c, 0);
+    };
+    if f != 0 {
+        let list = [text.as_ptr()];
+        // SAFETY: one terminated string, which the driver copies.
+        unsafe {
+            let g: unsafe extern "system" fn(u32, i32, *const *const std::ffi::c_char, *const i32) =
+                std::mem::transmute(f);
+            g(shader as u32, 1, list.as_ptr(), std::ptr::null());
+        }
+    }
+    ret(c, 0)
+}
+/// Drops the external-image extension and makes its samplers 2D ones.
+fn plain_samplers(s: &str) -> String {
+    let mut out: Vec<String> = s
+        .lines()
+        .filter(|l| !(l.trim_start().starts_with("#extension") && l.contains("OES_EGL_image")))
+        .map(|l| l.replace("samplerExternalOES", "sampler2D"))
+        .collect();
+    if s.ends_with('\n') {
+        out.push(String::new());
+    }
+    out.join("\n")
+}
+
+/// GL entry points that need more than forwarding; they come before the forwarded tables.
+const GLES_SPECIAL: &[Entry] = &[
+    ("glBindFramebuffer", gl_bind_framebuffer),
+    ("glGetIntegerv", gl_get_integerv),
+    ("glBindTexture", gl_bind_texture),
+    ("glTexParameteri", gl_tex_parameteri),
+    ("glTexParameteriv", gl_tex_parameteriv),
+    ("glTexParameterfv", gl_tex_parameterfv),
+    ("glTexParameterf", gl_tex_parameterf),
+    ("glGetTexParameteriv", gl_get_tex_parameteriv),
+    ("glGetTexParameterfv", gl_get_tex_parameterfv),
+    ("glShaderSource", gl_shader_source),
+];
 
 /// EGL entry points.
 pub const EGL: &[Entry] = &[
@@ -950,12 +1166,30 @@ gles_int! {
 pub fn entries() -> Vec<Entry> {
     let mut v: Vec<Entry> = Vec::new();
     v.extend_from_slice(EGL);
+    v.extend_from_slice(GLES_SPECIAL);
     v.extend_from_slice(GLES_FLOAT);
     v.extend_from_slice(GLES_INT);
     // Drop accidental duplicate names, keeping the first.
     let mut seen = std::collections::HashSet::new();
     v.retain(|e| seen.insert(e.0));
     v
+}
+
+#[cfg(test)]
+mod tests {
+    #[test]
+    fn external_samplers_become_plain() {
+        let s = "#version 300 es
+#extension GL_OES_EGL_image_external_essl3 : require
+uniform samplerExternalOES t;
+";
+        assert_eq!(
+            super::plain_samplers(s),
+            "#version 300 es
+uniform sampler2D t;
+"
+        );
+    }
 }
 
 #[cfg(test)]
