@@ -95,6 +95,8 @@ public abstract class ViewGroup extends View implements ViewParent, ViewManager 
     }
     public void onViewAdded(View v) {}
     public void onViewRemoved(View v) {}
+    @Override public ViewGroupOverlay getOverlay() { return (ViewGroupOverlay) super.getOverlay(); }
+    @Override ViewOverlay newOverlay() { return new ViewGroupOverlay(this); }
     public void setOnHierarchyChangeListener(OnHierarchyChangeListener l) { hierarchy = l; }
     public void updateViewLayout(View v, LayoutParams p) { v.setLayoutParams(p); }
     public void removeView(View v) { int i = kids.indexOf(v); if (i >= 0) { take(i); requestLayout(); } }

@@ -28,7 +28,7 @@
 | `android.graphics.Canvas`, `Paint`, `Path`, `Matrix` | Partial | Linear gradients; blend modes except for text; colour filters for one colour; no caps/joins |
 | `Bitmap`, `BitmapFactory` | Partial | Decode PNG, JPEG, WebP, GIF, BMP; bounds from the header, `inSampleSize` decodes small; resources scaled to the screen density; no encode |
 | Drawables | Partial | shape (rings too), vector, selector, layer-list, ripple (static), bitmap; inset, clip, rotate, frame animation, shapes; no nine-patch |
-| `View`, `ViewGroup` | Partial | Single pointer; `LayoutTransition` keeps its settings and tells its listeners, but changes are not animated; `alpha` is not applied except when fully transparent; elevation, accessibility, RTL, hardware layers: Stub |
+| `View`, `ViewGroup` | Partial | Single pointer; `getOverlay()` drawables and views are drawn over the content; `LayoutTransition` keeps its settings and tells its listeners, but changes are not animated; `alpha` is not applied except when fully transparent; elevation, camera distance, accessibility, RTL, hardware layers: Stub |
 | Widgets | Partial | TextView, EditText, Button, ImageView, CheckBox, RadioButton, Switch, ToggleButton, ProgressBar, SeekBar, Spinner, ListView, ScrollView, Linear/Relative/FrameLayout |
 | Spans, `Html` | Partial | Text only, styling dropped |
 | IME | Partial | Committed text; no composition preview |

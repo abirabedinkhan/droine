@@ -320,6 +320,7 @@ public class View implements Drawable.Callback, KeyEvent.Callback {
         }
         forced = false;
         laidOut = true;
+        if (overlay != null) overlay.group.layout(0, 0, w, h);
         if (due && layoutListeners != null) for (OnLayoutChangeListener x : new java.util.ArrayList<>(layoutListeners)) x.onLayoutChange(this, l, t, r, b, ol, ot, or, ob);
     }
     protected void onLayout(boolean c, int l, int t, int r, int b) {}
@@ -336,7 +337,7 @@ public class View implements Drawable.Callback, KeyEvent.Callback {
     public void addOnAttachStateChangeListener(OnAttachStateChangeListener l) { if (attachListeners == null) attachListeners = new java.util.ArrayList<>(); attachListeners.add(l); }
     public void removeOnAttachStateChangeListener(OnAttachStateChangeListener l) { if (attachListeners != null) attachListeners.remove(l); }
     /** Host hook. */
-    public void dispatchAttachedToWindow() { if (attached) return; attached = true; if (observer != null) { ViewTreeObserver o = observer, w = getViewTreeObserver(); if (w != o) { w.merge(o); observer = null; } else w.hostAttach(true); } onAttachedToWindow(); if (attachListeners != null) for (var l : new java.util.ArrayList<>(attachListeners)) l.onViewAttachedToWindow(this); }
+    public void dispatchAttachedToWindow() { if (attached) return; attached = true; if (observer != null) { ViewTreeObserver o = observer, w = getViewTreeObserver(); if (w != o) { w.merge(o); observer = null; } else w.hostAttach(true); } onAttachedToWindow(); if (attachListeners != null) for (var l : new java.util.ArrayList<>(attachListeners)) l.onViewAttachedToWindow(this); if (overlay != null) overlay.group.dispatchAttachedToWindow(); }
     /** Host hook. */
     public void dispatchDetachedFromWindow() {
         if (!attached || detaching) return;
@@ -344,6 +345,7 @@ public class View implements Drawable.Callback, KeyEvent.Callback {
         detaching = true;
         HANDLER.removeCallbacks(longPress);
         if (pressed) setPressed(false);
+        if (overlay != null) overlay.group.dispatchDetachedFromWindow();
         onDetachedFromWindow();
         if (attachListeners != null) for (var l : new java.util.ArrayList<>(attachListeners)) l.onViewDetachedFromWindow(this);
         detaching = attached = false;
@@ -359,7 +361,17 @@ public class View implements Drawable.Callback, KeyEvent.Callback {
         onDraw(c);
         dispatchDraw(c);
         onDrawForeground(c);
+        if (overlay != null && !overlay.isEmpty()) overlay.group.drawOver(c);
     }
+    ViewOverlay overlay;
+    public ViewOverlay getOverlay() {
+        if (overlay != null) return overlay;
+        overlay = newOverlay();
+        if (attached) overlay.group.dispatchAttachedToWindow();
+        overlay.group.layout(0, 0, getWidth(), getHeight());
+        return overlay;
+    }
+    ViewOverlay newOverlay() { return new ViewOverlay(this); }
     protected void onDraw(Canvas c) {}
     protected void dispatchDraw(Canvas c) {}
     public void onDrawForeground(Canvas c) {
@@ -641,6 +653,10 @@ public class View implements Drawable.Callback, KeyEvent.Callback {
     public void setRotationX(float v) { rotX = v; }
     public float getRotationY() { return rotY; }
     public void setRotationY(float v) { rotY = v; }
+    /** Kept for 3D rotations, which are not drawn. As on Android the default is 8 inches (1280 at 160 dpi). */
+    public float getCameraDistance() { return Float.isNaN(cameraDistance) ? 8f * getResources().getDisplayMetrics().densityDpi : cameraDistance; }
+    public void setCameraDistance(float d) { cameraDistance = Math.abs(d); }
+    private float cameraDistance = Float.NaN;
     public float getZ() { return elevation + z; }
     public void setZ(float v) { z = v - elevation; }
     public float getTranslationZ() { return z; }
