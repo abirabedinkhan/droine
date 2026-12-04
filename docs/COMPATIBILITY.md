@@ -33,6 +33,7 @@
 | Spans, `Html` | Partial | Text only, styling dropped |
 | IME | Partial | Committed text; no composition preview |
 | Animators, `ViewPropertyAnimator`, `Choreographer` | Partial | 60 Hz timer; no AnimatorSet |
+| `android.icu.text` `NumberFormat`, `DecimalFormat`, `DateFormat`, `SimpleDateFormat` | Partial | Carried out by `java.text`: relative date styles format as plain ones; ICU time zones, calendars and skeleton patterns: Missing |
 | `android.database.sqlite` | Partial | Bundled SQLite, one connection per database, cursors read in full |
 | `android.hardware.Camera`, `camera2`, `ImageReader`, `CamcorderProfile` | Partial | The computer's camera, as a phone's front camera and (camera2) a back one that share the device; YUV, JPEG and surface outputs at up to 1080p and 30 frames a second; fixed focus, automatic exposure; no flash, zoom, face detection, reprocessing or extensions |
 | WebView, media, sensors, location | Missing | |
