@@ -142,7 +142,14 @@ public class Resources {
     public CharSequence[] getTextArray(int id) { return bag(id).items.values().stream().map(v -> deref(v).coerceToString()).toArray(CharSequence[]::new); }
     public int[] getIntArray(int id) { return bag(id).items.values().stream().mapToInt(v -> deref(v).data).toArray(); }
     public TypedArray obtainTypedArray(int id) { return new TypedArray(this, bag(id).items.values().stream().map(this::deref).toArray(TypedValue[]::new), null); }
-    private TypedValue deref(TypedValue v) { return v.type == TypedValue.TYPE_REFERENCE && v.data != 0 ? resolve(v.data, null) : v; }
+    /** Follows a reference to its value; one to a bag (another array, a style) stays a reference, as on Android. */
+    private TypedValue deref(TypedValue v) {
+        if (v.type != TypedValue.TYPE_REFERENCE || v.data == 0) return v;
+        int cur = v.data;
+        for (int i = 0; i < 20 && raw(cur) instanceof TypedValue r && r.type == TypedValue.TYPE_REFERENCE && r.data != 0; i++) cur = r.data;
+        if (raw(cur) instanceof Bag) { TypedValue o = new TypedValue(TypedValue.TYPE_REFERENCE, cur, null); o.resourceId = cur; return o; }
+        return resolve(cur, null);
+    }
     /** The lookup; the other forms call it, as on Android, so subclasses can override either. */
     public CharSequence getQuantityText(int id, int n) {
         Bag b = bag(id);
